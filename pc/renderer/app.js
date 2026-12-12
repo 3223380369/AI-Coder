@@ -933,8 +933,18 @@ function fillSettings() {
   $('#setScanDepth').value = s.modelScanDepth || 12;
   $('#setScanLimit').value = s.modelScanLimit || 2000;
   $('#setToolOutCap').value = s.toolOutputCap || 24000;
+  $('#setDownloadCap').value = s.downloadCapMb || 0;
   $('#setWriteCap').value = s.writeCapMb || 2;
   $('#setListCap').value = s.listCap || 300;
+  $('#setAllowCodeExec').checked = !!s.allowCodeExec;
+  $('#setCodeTimeout').value = s.codeTimeoutSec || 120;
+  $('#setApkDir').value = s.apkProjectDir || '';
+  $('#setApkTask').value = s.apkTask || 'assembleDebug';
+  $('#setApkTimeout').value = s.apkBuildTimeoutSec || 1800;
+  $('#setImageApiUrl').value = s.imageApiUrl || '';
+  $('#setImageApiKey').value = s.imageApiKey || '';
+  $('#setImageModel').value = s.imageApiModel || '';
+  $('#setImageSampler').value = s.imageSampler || 'Euler a';
   $('#setAgentSteps').value = s.agentSteps || 8;
   $('#setDeepThinking').checked = !!s.deepThinking;
   $('#setShowThinking').checked = s.showThinking !== false;
@@ -975,7 +985,7 @@ async function refreshTools() {
   const r = await api.invoke('tools:list');
   const list = Array.isArray(r) ? r : [];
   const box = $('#toolList');
-  if (box) box.textContent = list.map(t => '• ' + t.name + ' — ' + (t.description || '') + '  [' + (t.source || '').split(/[\\/]/).pop() + ']').join('\n') || '没有加载到扩展工具';
+  if (box) box.textContent = list.map(t => '• ' + t.name + ' — ' + (t.description || '').slice(0, 64)).join('\n') || '没有加载到扩展工具';
   const hint = $('#toolListHint');
   if (hint) hint.textContent = list.length ? '已加载 ' + list.length + ' 个可调用工具' : '';
 }
@@ -1077,8 +1087,18 @@ function collectSettings() {
     modelScanDepth: Number($('#setScanDepth').value) || 12,
     modelScanLimit: Number($('#setScanLimit').value) || 2000,
     toolOutputCap: Number($('#setToolOutCap').value) || 24000,
+    downloadCapMb: Number($('#setDownloadCap').value) || 0,
     writeCapMb: Number($('#setWriteCap').value) || 2,
     listCap: Number($('#setListCap').value) || 300,
+    allowCodeExec: $('#setAllowCodeExec').checked,
+    codeTimeoutSec: Number($('#setCodeTimeout').value) || 120,
+    apkProjectDir: $('#setApkDir').value.trim(),
+    apkTask: $('#setApkTask').value.trim() || 'assembleDebug',
+    apkBuildTimeoutSec: Number($('#setApkTimeout').value) || 1800,
+    imageApiUrl: $('#setImageApiUrl').value.trim(),
+    imageApiKey: $('#setImageApiKey').value.trim(),
+    imageApiModel: $('#setImageModel').value.trim(),
+    imageSampler: $('#setImageSampler').value.trim() || 'Euler a',
     agentSteps: Number($('#setAgentSteps').value) || 8,
     deepThinking: $('#setDeepThinking').checked,
     showThinking: $('#setShowThinking').checked,
@@ -1130,6 +1150,10 @@ $('#btnPackTools').addEventListener('click', async () => {
   toast(r && r.ok ? '工具包已更新 · ' + (r.count || 0) + ' 个' : '工具包下载失败：' + ((r && r.error) || '未知错误'));
 });
 $('#btnModelEval').addEventListener('click', refreshModelProfile);
+$('#btnPickApkDir').addEventListener('click', async () => {
+  const dir = await api.invoke('dialog:folder');
+  if (dir) $('#setApkDir').value = dir;
+});
 $('#btnAddModelDir').addEventListener('click', async () => {
   S.settings = await api.invoke('models:addDir');
   renderModelDirs(); refreshModels();

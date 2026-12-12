@@ -218,8 +218,24 @@
                   <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="50" step="50" /></div>
                 </div>
                 <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><span class="muted" id="toolListHint"></span></div>
-                <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6"></div>
+                <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>
                 <div class="muted">只填可信的 https 清单；远程工具会在本机执行，等同安装插件。</div>
+              </div>
+
+              <div class="setting-card">
+                <div class="card-head"><h3>执行、媒体与构建</h3><span>高风险能力默认关闭</span></div>
+                <div class="grid2">
+                  <div class="row"><label>下载上限（MB）</label><input id="setDownloadCap" type="number" min="0" step="100" placeholder="0 = 按磁盘余量" /></div>
+                  <div class="row"><label>代码执行超时（秒）</label><input id="setCodeTimeout" type="number" min="1" step="10" /></div>
+                  <div class="row"><label>Gradle 任务</label><input id="setApkTask" type="text" placeholder="assembleDebug" /></div>
+                  <div class="row"><label>APK 构建超时（秒）</label><input id="setApkTimeout" type="number" min="30" step="30" /></div>
+                  <div class="row"><label>图像生成服务 URL</label><input id="setImageApiUrl" type="text" placeholder="http://127.0.0.1:7860" /></div>
+                  <div class="row"><label>图像服务 Token</label><input id="setImageApiKey" type="text" placeholder="可选 Bearer token" /></div>
+                </div>
+                <div class="row"><label>APK 工程目录</label><div style="display:flex;gap:6px"><input id="setApkDir" type="text" class="grow" placeholder="含 gradlew.bat 的 Android 工程根目录" /><button id="btnPickApkDir" class="small-btn">选择</button></div></div>
+                <div class="row"><label>图像模型 / 采样器</label><div style="display:flex;gap:6px"><input id="setImageModel" type="text" class="grow" placeholder="模型 checkpoint（可空）" /><input id="setImageSampler" type="text" placeholder="采样器 Euler a" style="max-width:160px" /></div></div>
+                <div class="row"><label class="check"><input id="setAllowCodeExec" type="checkbox" /> 允许代码执行工具（高风险，仅在你信任的代码上使用）</label></div>
+                <div class="muted">代码执行会以当前用户权限运行；默认关闭。APK 构建只调用本机 Gradle Wrapper。</div>
               </div>
 
               <div class="setting-card">

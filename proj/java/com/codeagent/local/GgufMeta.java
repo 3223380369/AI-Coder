@@ -311,18 +311,26 @@ public final class GgufMeta {
 
     private static void skipValue(RandomAccessFile raf, int type) throws java.io.IOException {
         if (type == T_STRING) {
-            readStr(raf);
+            skipStr(raf);
         } else if (type == T_ARRAY) {
             int et = readU32(raf);
             long n = readU64(raf);
             if (et == T_STRING) {
-                for (long i = 0; i < n; i++) readStr(raf);
+                // 词表可能有十几万条字符串：只跳过长度的字节，不逐条分配 String。
+                for (long i = 0; i < n; i++) skipStr(raf);
             } else {
                 skip(raf, fixedSize(et) * n);
             }
         } else {
             skip(raf, fixedSize(type));
         }
+    }
+
+    /** 跳过 UTF-8 字符串：只读长度并 seek，不分配大 byte[]。 */
+    private static void skipStr(RandomAccessFile raf) throws java.io.IOException {
+        long n = readU64(raf);
+        if (n < 0 || n > 32L * 1024 * 1024) throw new java.io.IOException("bad string len " + n);
+        skip(raf, n);
     }
 
     private static void skip(RandomAccessFile raf, long n) throws java.io.IOException {

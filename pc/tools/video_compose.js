@@ -1,0 +1,59 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const media = require('../core/media');
+const { inside, run } = require('./_common');
+
+function quote(p) { return String(p).replace(/\\/g, '/').replace(/'/g, "'\\''"); }
+
+module.exports = {
+  name: 'video_compose',
+  description: '用本地 ffmpeg 把多张图片按顺序合成 mp4，可叠加一段音频；支持设定每张停留秒数、画面尺寸、帧率。用于把分镜、商品图、截图做成视频。',
+  parameters: {
+    type: 'object',
+    properties: {
+      images: { type: 'array', items: { type: 'string' }, description: '工作区内图片路径，按顺序播放' },
+      audio: { type: 'string', description: '可选背景音频路径' },
+      out: { type: 'string', description: '输出 mp4 路径，默认 out/video.mp4' },
+      duration: { type: 'number', description: '每张图片停留秒数，默认 3' },
+      width: { type: 'integer', description: '画面宽，默认 1280' },
+      height: { type: 'integer', description: '画面高，默认 720' },
+      fps: { type: 'integer', description: '帧率，默认 30' },
+    },
+    required: ['images'],
+  },
+  async run(args, ctx) {
+    if (!media.ffmpegPath || !fs.existsSync(media.ffmpegPath)) return { ok: false, output: '内置 ffmpeg 不可用' };
+    const ws = path.resolve(ctx.workspace || '.');
+    const out = inside(ws, args.out || 'out/video.mp4');
+    const imgs = (Array.isArray(args.images) ? args.images : [args.images]).filter(Boolean).map(p => inside(ws, p));
+    if (!imgs.length) return { ok: false, output: '至少给一张图片' };
+    for (const f of imgs) if (!fs.existsSync(f)) return { ok: false, output: '图片不存在：' + f };
+    const audio = args.audio ? inside(ws, args.audio) : '';
+    if (audio && !fs.existsSync(audio)) return { ok: false, output: '音频不存在：' + audio };
+    const dur = Math.max(0.5, Math.min(60, Number(args.duration) || 3));
+    const w = Math.max(64, Math.min(3840, Number(args.width) || 1280));
+    const h = Math.max(64, Math.min(2160, Number(args.height) || 720));
+    const fps = Math.max(1, Math.min(60, Number(args.fps) || 30));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const tmp = path.join(ws, 'tmp');
+    fs.mkdirSync(tmp, { recursive: true });
+    const list = path.join(tmp, 'compose-' + Date.now() + '.txt');
+    const lines = [];
+    for (const f of imgs) { lines.push("file '" + quote(f) + "'"); lines.push('duration ' + dur); }
+    lines.push("file '" + quote(imgs[imgs.length - 1]) + "'");
+    fs.writeFileSync(list, lines.join('\n'), 'utf8');
+    const vf = 'scale=' + w + ':' + h + ':force_original_aspect_ratio=decrease,pad=' + w + ':' + h + ':(ow-iw)/2:(oh-ih)/2:color=black';
+    const a = ['-hide_banner', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', list];
+    if (audio) a.push('-i', audio);
+    a.push('-vf', vf, '-r', String(fps), '-c:v', 'libx264', '-pix_fmt', 'yuv420p');
+    if (audio) a.push('-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-shortest');
+    else a.push('-t', String(imgs.length * dur));
+    a.push('-movflags', '+faststart', out);
+    const r = await run(media.ffmpegPath, a, { timeout: 30 * 60, cap: 16000 });
+    try { fs.unlinkSync(list); } catch (_) {}
+    if (!r.ok || !fs.existsSync(out)) return { ok: false, output: '合成失败：' + (r.stderr || r.error || '').split(/\r?\n/).slice(-6).join(' | ') };
+    return { ok: true, output: '已生成 ' + path.relative(ws, out) + '（' + (fs.statSync(out).size / 1048576).toFixed(2) + ' MB，' + imgs.length + ' 张图，每张 ' + dur + ' 秒）' };
+  },
+};

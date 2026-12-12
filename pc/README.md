@@ -21,7 +21,16 @@ npm start
 
 ## 可调用工具
 
-内置工具随 EXE 打包（`tools/*.js`），启动即加载：`glob_files`、`grep_files`、`download_file`、`media_probe`、`tts_file`。用户也可以把自己的工具放进 `%APPDATA%/AICoder/tools`，或在「设置 → 工具与动态参数」填一个可信的 https 清单 URL，首次启动/保存时按清单下载到该目录。
+内置工具随 EXE 打包（`tools/*.js`），启动即加载，目前包括：
+
+- 文件/代码：`glob_files`、`grep_files`、`code_outline`、`binary_inspect`、`download_file`
+- 安全审计（防御性）：`security_audit`、`dependency_audit`、`http_audit`
+- 媒体：`media_probe`、`tts_file`、`image_edit`、`image_generate`、`video_compose`、`video_edit`、`audio_edit`
+- 执行与构建：`run_code`（默认关闭，需在设置里勾选高风险开关）、`apk_build`
+
+用户也可以把自己的工具放进 `%APPDATA%/AICoder/tools`，或在「设置 → 工具与动态参数」填一个可信的 https 清单 URL，首次启动/保存时按清单下载到该目录。
+
+`download_file` 采用流式写入和断点续传，默认按磁盘余量，不再有固定的 100MB/2GB 上限；需要硬上限时在工具参数 `max_mb` 或设置里的「下载上限」填值。
 
 清单格式：
 
