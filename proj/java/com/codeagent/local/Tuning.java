@@ -30,7 +30,7 @@ public final class Tuning {
     }
 
     private int maxTok() {
-        return Math.max(64, prefs.i(Prefs.K_MAXTOK, 768));
+        return Math.max(64, prefs.i(Prefs.K_MAXTOK, 2048));
     }
 
     /** 给 HTTP API 用：请求没带 num_predict 时按本地设置给一个默认值。 */
@@ -55,12 +55,14 @@ public final class Tuning {
         return base + perLevel * big();
     }
 
-    /** 单次生成的看门狗上限：上下文越大、要生成的 token 越多，给的时间越长。 */
+    /**
+     * 单次生成的看门狗上限。默认 0 = 不设上限，由用户手动停止；
+     * 不再按“怕等太久”替用户砍上下文或砍输出。
+     */
     public int genTimeoutMs() {
         int manual = prefs.i(Prefs.K_GEN_TIMEOUT, 0);
-        if (manual > 0) return clamp(manual, 60000, 3600000);
-        long ms = 120000L + (long) maxTok() * 220L + (long) (ctx() / 1024) * 7000L;
-        return (int) clamp(ms, 120000, hi(900000, 300000));
+        if (manual > 0) return Math.max(1000, manual);
+        return 0;
     }
 
     /** 重复提问判定的时间窗：上下文越大，一段对话持续得越久，窗口跟着放大（不写死 30 分钟）。 */
@@ -164,9 +166,9 @@ public final class Tuning {
         return clamp(room / 6, 1500, hi(6000, 6000));
     }
 
-    /** 一轮对话可用的提示预算。 */
+    /** 一轮对话可用的提示预算（除系统提示与本次输出之外的余量）。 */
     public int promptBudget() {
-        return Math.max(600, ctx() - maxTok() - 1100);
+        return Math.max(1200, ctx() - maxTok() - 2600);
     }
 
     /** 知识库分块长度：内存大、上下文长就切大一点，减少 embedding 次数；小机切小保持命中率。 */

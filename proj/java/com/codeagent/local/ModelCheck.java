@@ -335,7 +335,10 @@ public final class ModelCheck {
     /** 这份内存给定了权重体积和 KV，最多能开多少上下文（不超过模型原生窗口）。 */
     public static int ctxCap(long availMb, long totalMb, long weightMb, int kvBytes, int nativeCtx) {
         if (kvBytes <= 0) return 0;
-        long free = availMb - sysReserve(totalMb) - weightMb - 500;
+        // 模型可能已经加载：只看 availMem 会把权重重复扣一次，于是 16G 机被算成只能开 2K。
+        // 内存池取「可用」与「总内存 55%」的较大值，再扣系统预留、权重、计算缓冲。
+        long pool = Math.max(availMb, (long) (totalMb * 0.55));
+        long free = pool - sysReserve(totalMb) - weightMb - 500;
         if (free <= 0) return 0;
         long byMem = free * 1024 * 1024 / kvBytes;
         int cap = nativeCtx > 0 ? Math.min((int) Math.min(byMem, Integer.MAX_VALUE), nativeCtx) : (int) Math.min(byMem, Integer.MAX_VALUE);

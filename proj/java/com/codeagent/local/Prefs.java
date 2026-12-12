@@ -230,6 +230,8 @@ public class Prefs {
         setI(K_MAXTOK, p.maxTokens);
         setI(K_DRILL, p.drillPages);
         setI(K_RESEARCH_ROUNDS, p.rounds);
+        // 子智能体上下文只抬不压：低于 4K 会把子任务的材料截成半套。
+        setI("sub_ctx", Math.max(i("sub_ctx", 4096), 4096));
     }
 
     // ------------------------------------------------ 音频（语音转写 / 朗读 / 原生音频理解）

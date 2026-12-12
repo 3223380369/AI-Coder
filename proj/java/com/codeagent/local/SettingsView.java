@@ -139,6 +139,7 @@ public class SettingsView extends LinearLayout {
     private EditText topPEt;
     private EditText repeatEt;
     private EditText maxTokEt;
+    private EditText genTimeoutEt;
     private EditText baseEt;
     private EditText keyEt;
     private EditText rmodelEt;
@@ -700,6 +701,8 @@ public class SettingsView extends LinearLayout {
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         maxTokEt = fieldGroup(body, "单步最大输出 tokens", String.valueOf(prefs.i(Prefs.K_MAXTOK, 768)),
                 InputType.TYPE_CLASS_NUMBER);
+        genTimeoutEt = fieldGroup(body, "生成超时毫秒（0 = 不限制，只能手动停止）",
+                String.valueOf(prefs.i(Prefs.K_GEN_TIMEOUT, 0)), InputType.TYPE_CLASS_NUMBER);
         noThinkCb = check("关闭 Qwen3 思考模式（更快、省 token）", prefs.noThink());
         body.addView(noThinkCb);
         extraEt = fieldGroup(body, "附加系统提示（可选）", prefs.str(Prefs.K_EXTRA, ""),
@@ -902,22 +905,22 @@ public class SettingsView extends LinearLayout {
             }
         }));
         body.addView(tuneRow);
-        roundsEt = fieldGroup(body, "最多检索轮数（1–6）", String.valueOf(prefs.researchRounds()),
+        roundsEt = fieldGroup(body, "最多检索轮数（≥1，按需填）", String.valueOf(prefs.researchRounds()),
                 InputType.TYPE_CLASS_NUMBER);
-        budgetEt = fieldGroup(body, "证据包字符预算（1500–12000）", String.valueOf(prefs.evidenceBudget()),
+        budgetEt = fieldGroup(body, "证据包字符预算（≥500，按需填）", String.valueOf(prefs.evidenceBudget()),
                 InputType.TYPE_CLASS_NUMBER);
-        segsEt = fieldGroup(body, "证据段数上限（2–14）", String.valueOf(prefs.evidenceSegments()),
+        segsEt = fieldGroup(body, "证据段数上限（≥1，按需填）", String.valueOf(prefs.evidenceSegments()),
                 InputType.TYPE_CLASS_NUMBER);
-        drillEt = fieldGroup(body, "摘要不足时下钻正文页数（0–4）", String.valueOf(prefs.drillPages()),
+        drillEt = fieldGroup(body, "摘要不足时下钻正文页数（0=不下钻）", String.valueOf(prefs.drillPages()),
                 InputType.TYPE_CLASS_NUMBER);
-        timeoutEt = fieldGroup(body, "单次搜索超时（毫秒，8000–40000）", String.valueOf(prefs.searchTimeout()),
+        timeoutEt = fieldGroup(body, "单次搜索超时（毫秒，≥1000）", String.valueOf(prefs.searchTimeout()),
                 InputType.TYPE_CLASS_NUMBER);
         firstPartyCb = check("优先限定一手站点（site:github.com 等）", prefs.firstPartyFirst());
         body.addView(firstPartyCb);
-        autoTuneCb = check("启动时按内存自动匹配（换大内存机型自动放大）", prefs.autoTune());
+        autoTuneCb = check("仅首次启动按内存匹配（之后以手填值为准）", prefs.autoTune());
         body.addView(autoTuneCb);
-        body.addView(hint("预算越大答案越准，但预填更慢。16G 可用 8G 的机型：证据 4200 字 / 6 段 / 3 轮；"
-                + "32G 机型可放到 8000 字 / 10 段 / 4 轮，上下文也可上 32K 以上。"));
+        body.addView(hint("这些性能参数以你填的为准，保存后启动不会再被自动覆盖。"
+                + "填得越大越吃内存、越慢；超过物理内存时，加载失败会直接报内存不足。"));
 
         body.addView(groupLabel("智能体"));
         stepsEt = fieldGroup(body, "最多工具调用步数", String.valueOf(prefs.maxSteps()),
@@ -2516,20 +2519,20 @@ public class SettingsView extends LinearLayout {
         prefs.setF(Prefs.K_TEMP, parseFloat(tempEt, prefs.f(Prefs.K_TEMP, 0.7f)));
         prefs.setF(Prefs.K_TOPP, parseFloat(topPEt, prefs.f(Prefs.K_TOPP, 0.9f)));
         prefs.setF(Prefs.K_REPEAT, parseFloat(repeatEt, prefs.f(Prefs.K_REPEAT, 1.1f)));
-        prefs.setI(Prefs.K_MAXTOK, Math.max(64, parseInt(maxTokEt, prefs.i(Prefs.K_MAXTOK, 768))));
+        prefs.setI(Prefs.K_MAXTOK, Math.max(1, parseInt(maxTokEt, prefs.i(Prefs.K_MAXTOK, 768))));
+        // 生成超时只认用户填的值：0 = 不限制，不在保存时偷偷加回上限。
+        prefs.setI(Prefs.K_GEN_TIMEOUT, Math.max(0, parseInt(genTimeoutEt, prefs.i(Prefs.K_GEN_TIMEOUT, 0))));
         prefs.setStr(Prefs.K_BASE, editStr(baseEt, prefs.str(Prefs.K_BASE, "")));
         prefs.setStr(Prefs.K_KEY, editStr(keyEt, prefs.str(Prefs.K_KEY, "")));
         prefs.setStr(Prefs.K_RMODEL, editStr(rmodelEt, prefs.str(Prefs.K_RMODEL, "")));
         prefs.setI(Prefs.K_RESULTS, Math.max(1, parseInt(resultsEt, prefs.i(Prefs.K_RESULTS, 5))));
         prefs.setI(Prefs.K_STEPS, Math.max(1, parseInt(stepsEt, prefs.i(Prefs.K_STEPS, 4))));
-        // 上限按机器余量给：8G 机器别让人误配到爆内存，32G 机器也别被写死卡住
-        long avail = new DeviceProfile(ctx).availMb;
-        int bigN = avail >= 12000 ? 2 : (avail >= 7000 ? 1 : 0);
-        prefs.setI(Prefs.K_RESEARCH_ROUNDS, Math.max(1, Math.min(3 + bigN * 3, parseInt(roundsEt, prefs.i(Prefs.K_RESEARCH_ROUNDS, 3)))));
-        prefs.setI(Prefs.K_EV_BUDGET, Math.max(1500, Math.min(12000 + bigN * 9000, parseInt(budgetEt, prefs.i(Prefs.K_EV_BUDGET, 4200)))));
-        prefs.setI(Prefs.K_EV_SEGS, Math.max(2, Math.min(6 + bigN * 6, parseInt(segsEt, prefs.i(Prefs.K_EV_SEGS, 6)))));
-        prefs.setI(Prefs.K_DRILL, Math.max(0, Math.min(2 + bigN * 3, parseInt(drillEt, prefs.i(Prefs.K_DRILL, 1)))));
-        prefs.setI(Prefs.K_SEARCH_TIMEOUT, Math.max(8000, Math.min(40000 + bigN * 20000, parseInt(timeoutEt, prefs.i(Prefs.K_SEARCH_TIMEOUT, 22000)))));
+        // 这些是用户手填的性能参数：只保证为正，不再按机型加天花板。
+        prefs.setI(Prefs.K_RESEARCH_ROUNDS, Math.max(1, parseInt(roundsEt, prefs.i(Prefs.K_RESEARCH_ROUNDS, 3))));
+        prefs.setI(Prefs.K_EV_BUDGET, Math.max(500, parseInt(budgetEt, prefs.i(Prefs.K_EV_BUDGET, 4200))));
+        prefs.setI(Prefs.K_EV_SEGS, Math.max(1, parseInt(segsEt, prefs.i(Prefs.K_EV_SEGS, 6))));
+        prefs.setI(Prefs.K_DRILL, Math.max(0, parseInt(drillEt, prefs.i(Prefs.K_DRILL, 1))));
+        prefs.setI(Prefs.K_SEARCH_TIMEOUT, Math.max(1000, parseInt(timeoutEt, prefs.i(Prefs.K_SEARCH_TIMEOUT, 22000))));
         prefs.setStr(Prefs.K_PROXY, editStr(proxyEt, prefs.str(Prefs.K_PROXY, "")));
         Util.configureProxy(prefs.str(Prefs.K_PROXY, ""));
         if (visionCb != null) prefs.setB(Prefs.K_VISION, visionCb.isChecked());

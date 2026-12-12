@@ -31,6 +31,16 @@
 *.log
 *.hprof
 
+# ---- 电脑版构建产物 / 本机运行时（不入库）----
+/pc/node_modules/
+/pc/dist/
+/pc/runtime/
+/pc/tmp/
+/pc/electron.zip
+/pc/*.log
+/pc/shot-*.png
+/pc/screen-*.png
+
 # ---- 系统 / 编辑器 ----
 Thumbs.db
 .DS_Store

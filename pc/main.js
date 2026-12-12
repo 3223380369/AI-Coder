@@ -1,0 +1,902 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, shell, session, net, clipboard, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const store = require('./core/store');
+const models = require('./core/models');
+const research = require('./core/research');
+const kb = require('./core/kb');
+const agent = require('./core/agent');
+const runner = require('./core/runner');
+const media = require('./core/media');
+
+app.setName('AI码匠');
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+
+let win = null;
+let chatSvc = null;
+let embedSvc = null;
+const aborts = new Map();
+let adblock = { rules: [], allow: [], count: 0, blocked: 0 };
+let researchSession = null;
+let localApiServer = null;
+
+function dataDir() { return store.dirs().data; }
+
+function dirSize(dir) {
+  let total = 0;
+  try {
+    const walk = (p) => {
+      for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+        const f = path.join(p, e.name);
+        if (e.isDirectory()) walk(f);
+        else { try { total += fs.statSync(f).size; } catch (_) {} }
+        if (total > 500 * 1024 * 1024) return;
+      }
+    };
+    walk(dir);
+  } catch (_) {}
+  return total;
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 880,
+    minWidth: 980,
+    minHeight: 620,
+    backgroundColor: '#101216',
+    title: 'AI码匠',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true,
+      spellcheck: false,
+    },
+  });
+  Menu.setApplicationMenu(null);
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.on('closed', () => { win = null; });
+  if (process.env.SHOT_PATH) {
+    win.webContents.on('did-finish-load', () => {
+      setTimeout(async () => {
+        try { const img = await win.capturePage(); fs.writeFileSync(process.env.SHOT_PATH, img.toPNG()); } catch (_) {}
+      }, 2500);
+    });
+  }
+}
+
+// ---------------------------------------------------------------- 广告拦截
+
+function compileAdblock() {
+  const file = path.join(__dirname, 'assets', 'easylistchina.txt');
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch (_) {}
+  const allowDomains = new Set();
+  const allowFragments = [];
+  const domains = new Set();
+  const regexRules = [];
+  const fragments = [];
+  let total = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('!') || line.startsWith('[')) continue;
+    // 外观规则（## / #@# / #?#）不属于网络请求拦截；APK 也明确例外规则不完整
+    if (line.includes('##') || line.includes('#@#') || line.includes('#?#')) continue;
+    if (line.startsWith('@@')) {
+      const body = line.slice(2);
+      const dm = body.match(/^\|\|([a-z0-9.-]+)\^?$/i);
+      if (dm) allowDomains.add(dm[1].toLowerCase());
+      else allowFragments.push(body.replace(/[|^]/g, '').replace(/\*/g, ''));
+      continue;
+    }
+    if (line.length > 260) continue;
+    total++;
+    const dm = line.match(/^\|\|([a-z0-9.-]+)\^?$/i);
+    if (dm) { domains.add(dm[1].toLowerCase()); continue; }
+    // 没有通配/锚点的普通片段，用包含匹配，避免编译几千个正则
+    if (!/[|^$*]/.test(line) && line.length >= 4) { fragments.push(line); continue; }
+    try { regexRules.push(ruleToRegex(line)); } catch (_) {}
+  }
+  adblock = { rules: regexRules, domains, fragments, allowDomains, allowFragments, count: total, blocked: 0 };
+  return adblock;
+}
+
+function ruleToRegex(rule) {
+  let s = rule.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  if (s.startsWith('||')) s = '^https?://([^/]+\\.)?' + s.slice(2);
+  else if (s.startsWith('|http')) s = '^' + s.slice(1);
+  else if (s.startsWith('|')) s = '^' + s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1) + '$';
+  return new RegExp(s, 'i');
+}
+
+let adblockReady = false;
+function ensureAdblock() {
+  if (!adblockReady) { compileAdblock(); adblockReady = true; }
+  return adblock;
+}
+
+function setupAdblock() {
+  const ses = session.fromPartition('persist:browser');
+  ses.webRequest.onBeforeRequest((details, cb) => {
+    try {
+      const u = details.url || '';
+      if (details.resourceType === 'mainFrame') return cb({ cancel: false });
+      ensureAdblock();
+      let host = '';
+      try { host = new URL(u).hostname.toLowerCase(); } catch (_) {}
+      if (host && adblock.allowDomains.has(host)) return cb({ cancel: false });
+      for (const a of adblock.allowFragments) {
+        if (a && u.includes(a)) return cb({ cancel: false });
+      }
+      if (host) {
+        let h = host;
+        while (h) {
+          if (adblock.domains.has(h)) { adblock.blocked++; return cb({ cancel: true }); }
+          const idx = h.indexOf('.');
+          if (idx < 0) break;
+          h = h.slice(idx + 1);
+        }
+      }
+      for (const f of adblock.fragments) {
+        if (f && u.includes(f)) { adblock.blocked++; return cb({ cancel: true }); }
+      }
+      for (const re of adblock.rules) {
+        if (re.test(u)) { adblock.blocked++; return cb({ cancel: true }); }
+      }
+    } catch (_) {}
+    cb({ cancel: false });
+  });
+  ses.setPermissionRequestHandler((wc, permission, cb) => cb(false));
+}
+
+function setupResearchSession() {
+  researchSession = session.fromPartition('persist:research');
+  const s = store.getSettings();
+  if (s.proxy) {
+    researchSession.setProxy({ proxyRules: s.proxy }).catch(() => {});
+  } else {
+    researchSession.setProxy({ mode: 'system' }).catch(() => {});
+  }
+}
+
+async function fetchText(url, timeout, headers) {
+  let u;
+  try { u = new URL(url); } catch (_) { throw new Error('无效 URL'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只支持 http/https');
+  if (research.isPrivateHost(u.hostname)) throw new Error('拒绝访问本机或内网地址');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout || 22000);
+  try {
+    const r = await researchSession.fetch(u.toString(), {
+      headers: Object.assign({
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.6',
+      }, headers || {}),
+      signal: ctrl.signal,
+      redirect: 'follow',
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (/application\/pdf/.test(ct)) return '[PDF 链接，未直接解析]';
+    return await r.text();
+  } finally { clearTimeout(timer); }
+}
+
+// ---------------------------------------------------------------- 模型服务
+
+async function startChat(patch) {
+  const s = Object.assign(store.getSettings(), patch || {});
+  if (!s.chatModel) throw new Error('还没有选择模型，去「设置 → 模型」添加 GGUF 文件');
+  chatSvc = chatSvc || new models.LlamaService('chat');
+  chatSvc.removeAllListeners('status');
+  chatSvc.on('status', st => win && win.webContents.send('model:status', st));
+  const r = await chatSvc.start({
+    model: s.chatModel, ctx: s.ctx, gpuLayers: s.gpuLayers, threads: s.threads,
+    batch: s.batch, mmproj: s.mmproj, port: s.port, kind: 'chat',
+  });
+  return Object.assign({}, r, { hardware: models.hardware() });
+}
+
+async function startEmbed(patch) {
+  const s = Object.assign(store.getSettings(), patch || {});
+  if (!s.embeddingModel) throw new Error('还没有选择嵌入模型');
+  embedSvc = embedSvc || new models.LlamaService('embed');
+  embedSvc.removeAllListeners('status');
+  embedSvc.on('status', st => win && win.webContents.send('model:status', st));
+  return embedSvc.start({
+    model: s.embeddingModel, ctx: 1024, gpuLayers: s.gpuLayers, threads: s.threads,
+    batch: 512, port: (s.port || 18080) + 1, kind: 'embed',
+  });
+}
+
+function chatBase() {
+  if (chatSvc && chatSvc.info().alive) return chatSvc.base;
+  return '';
+}
+
+function embedBase() {
+  if (embedSvc && embedSvc.info().alive) return embedSvc.base;
+  return '';
+}
+
+async function ensureChat() {
+  if (chatBase()) return chatBase();
+  const s = store.getSettings();
+  if (s.provider === 'remote' && s.remoteBase) return s.remoteBase;
+  await startChat();
+  return chatBase();
+}
+
+// ---------------------------------------------------------------- IPC
+
+function registerIpc() {
+  ipcMain.handle('app:info', () => {
+    const d = store.dirs();
+    return {
+      version: app.getVersion(),
+      data: d.data, workspace: store.workspace(),
+      hardware: models.hardware(), settings: store.getSettings(),
+      adblock: { rules: adblock.count, blocked: adblock.blocked },
+      runtime: models.RUNTIME_DIR,
+    };
+  });
+
+  ipcMain.handle('settings:get', () => store.getSettings());
+  ipcMain.handle('settings:save', (e, patch) => {
+    const s = store.saveSettings(patch);
+    setupResearchSession();
+    return s;
+  });
+
+  ipcMain.handle('dialog:folder', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    return r.canceled ? '' : r.filePaths[0];
+  });
+  ipcMain.handle('dialog:file', async (e, opts) => {
+    const r = await dialog.showOpenDialog(win, Object.assign({ properties: ['openFile'] }, opts || {}));
+    return r.canceled ? '' : r.filePaths[0];
+  });
+  ipcMain.handle('dialog:save', async (e, opts) => {
+    const r = await dialog.showSaveDialog(win, opts || {});
+    return r.canceled ? '' : r.filePath;
+  });
+  ipcMain.handle('dialog:media', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '选择音频或视频（本地离线转写，不上传）',
+      properties: ['openFile'],
+      filters: [
+        { name: '音频/视频', extensions: ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wma', 'amr', 'mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'm4v', 'ts'] },
+        { name: '所有文件', extensions: ['*'] }
+      ]
+    });
+    return r.canceled ? '' : r.filePaths[0];
+  });
+  ipcMain.handle('media:transcribe', async (e, p) => {
+    try {
+      const send = (text) => { if (win && !win.isDestroyed()) win.webContents.send('media:progress', { file: path.basename(String(p || '')), text }); };
+      const r = await media.transcribe(p, { onProgress: send });
+      const dir = path.join(dataDir(), 'transcripts');
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        const base = path.basename(String(p || 'media')).replace(/\.[^.]+$/, '');
+        fs.writeFileSync(path.join(dir, base + '-' + Date.now() + '.txt'), r.text, 'utf8');
+      } catch (_) {}
+      return r;
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  // ---- 本地音视频生成（TTS / 图+音频合成视频 / 抽帧 / 媒体信息）----
+  ipcMain.handle('dialog:mediaAction', async () => {
+    const r = await dialog.showMessageBox(win, {
+      type: 'question',
+      title: '本地音视频工具',
+      message: '要做什么？（全部离线，不上传）',
+      buttons: ['文字转语音', '图片+文字生成视频', '视频抽帧', '查看媒体信息', '取消'],
+      cancelId: 4, defaultId: 0, noLink: true
+    });
+    return r.response;
+  });
+  ipcMain.handle('media:tts', async (e, text, outFile, opts) => {
+    try { return await media.tts(text, outFile, opts || {}); } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('media:probe', async (e, p) => {
+    try { return await media.probe(p); } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('media:frames', async (e, p, dir, opts) => {
+    try {
+      const send = (n, all) => { if (win && !win.isDestroyed()) win.webContents.send('media:progress', { file: path.basename(String(p || '')), text: `抽帧 ${n}/${all}…` }); };
+      return await media.extractFrames(p, dir, opts || {});
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('media:makeVideo', async (e, image, audio, outFile, opts) => {
+    try { return await media.makeVideo(image, audio, outFile, opts || {}); } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('media:narrationVideo', async (e, text, image, outFile, opts) => {
+    try { return await media.narrationVideo(text, image, outFile, opts || {}); } catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('file:readData', async (e, p) => {
+    try {
+      if (!p || !fs.existsSync(p)) throw new Error('文件不存在');
+      const st = fs.statSync(p);
+      if (st.size > 20 * 1024 * 1024) throw new Error('文件超过 20MB');
+      const ext = path.extname(p).toLowerCase();
+      const mimes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.webm': 'audio/webm', '.ogg': 'audio/ogg' };
+      const mime = mimes[ext] || 'application/octet-stream';
+      return { ok: true, data: 'data:' + mime + ';base64,' + fs.readFileSync(p).toString('base64'), mime, size: st.size };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('models:scan', (e, dirs) => {
+    try { return models.scanModels(dirs || store.getSettings().modelDirs); } catch (err) { return { error: err.message }; }
+  });
+  ipcMain.handle('models:profile', (e, file) => {
+    try {
+      const p = file || store.getSettings().chatModel;
+      if (!p || !fs.existsSync(p)) return { ok: false, error: '模型文件不存在' };
+      return { ok: true, profile: models.modelProfile(p, models.hardware()) };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('models:addDir', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    if (r.canceled) return store.getSettings();
+    const s = store.getSettings();
+    const dirs = Array.from(new Set((s.modelDirs || []).concat(r.filePaths)));
+    return store.saveSettings({ modelDirs: dirs });
+  });
+  ipcMain.handle('models:removeDir', (e, dir) => {
+    const s = store.getSettings();
+    return store.saveSettings({ modelDirs: (s.modelDirs || []).filter(x => x !== dir) });
+  });
+  ipcMain.handle('models:start', async (e, patch) => {
+    try { return { ok: true, ...(await startChat(patch)) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('models:stop', async () => { if (chatSvc) await chatSvc.stop(); return true; });
+  ipcMain.handle('models:status', () => ({ chat: chatSvc ? chatSvc.info() : null, embed: embedSvc ? embedSvc.info() : null, hardware: models.hardware() }));
+  ipcMain.handle('models:embedStart', async (e, patch) => {
+    try { return { ok: true, ...(await startEmbed(patch)) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('models:embedStop', async () => { if (embedSvc) await embedSvc.stop(); return true; });
+
+  ipcMain.handle('sessions:list', () => store.listSessions());
+  ipcMain.handle('sessions:get', (e, id) => store.getSession(id));
+  ipcMain.handle('sessions:save', (e, { id, messages, title }) => store.saveSession(id, messages, title));
+  ipcMain.handle('sessions:new', () => store.saveSession(store.newId(), [], '新对话'));
+  ipcMain.handle('sessions:delete', (e, id) => store.removeSession(id));
+  ipcMain.handle('sessions:rename', (e, { id, title }) => {
+    try { return { ok: true, ...(store.renameSession(id, title)) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('sessions:export', async (e, id) => {
+    try {
+      const entry = (store.listSessions().items || []).find(x => x.id === id);
+      const name = (entry && entry.title || '对话').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(os.homedir(), 'Desktop', name + '.json'), filters: [{ name: 'JSON', extensions: ['json'] }] });
+      if (r.canceled) return { ok: false };
+      return store.exportSession(id, r.filePath);
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('sessions:restore', (e, file) => store.restoreSession(file));
+  ipcMain.handle('sessions:trash', () => store.listTrash());
+  ipcMain.handle('sessions:purge', (e, file) => {
+    try { return { ok: true, ...(store.purgeTrash(file)) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('sessions:purgeAll', () => {
+    try { return store.purgeAllTrash(); }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('chat:send', async (e, payload) => {
+    const id = payload.id || ('r' + Date.now());
+    const s = store.getSettings();
+    let base = chatBase();
+    let remote = s.provider === 'remote' && s.remoteBase;
+    try {
+      if (s.provider === 'remote' && s.remoteBase) {
+        base = s.remoteBase.replace(/\/+$/, '');
+      } else {
+        base = await ensureChat();
+      }
+      if (!base) throw new Error('模型没有启动，去设置里加载模型');
+      let extra = '';
+      let sources = [];
+      let researchResult = null;
+      if (payload.useResearch) {
+        const r = await research.collect(payload.text, {
+          fetchText, settings: s, sources: s.searchSources, maxPages: 5, pages: s.searchPages,
+          budget: Math.min(60000, Math.max(12000, Number(s.ctx || 16384) * 2)), siteBlacklist: s.siteBlacklist,
+        });
+        sources = r.items;
+        researchResult = r;
+        if (r.items.length) {
+          const sourceText = research.sourceBlock(r.items, {
+            maxCharsPerItem: 900,
+            maxBytes: Math.min(16000, Math.max(5000, Math.round(Number(s.ctx || 16384) * 0.85))),
+          });
+          extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
+        } else {
+          extra += '\n\n[联网检索]\n本轮没有抓到可用资料。请直接说明“没有检索到可用结果”，不要编造来源。';
+        }
+        if (win) win.webContents.send('chat:event', { id, type: 'research', items: r.items, health: r.ledger.sources, issues: r.issues });
+      }
+      let kbHits = [];
+      if (payload.useKb && s.useKb) {
+        const hits = kb.search(payload.text, embedBase(), 4);
+        kbHits = hits;
+        if (hits.length) {
+          extra += '\n\n[知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}\n${h.text}`).join('\n\n');
+        }
+      }
+      const ctrl = new AbortController();
+      aborts.set(id, ctrl);
+      let userContent = payload.text;
+      if (payload.attachments && payload.attachments.length) {
+        const parts = [];
+        if (payload.text) parts.push({ type: 'text', text: payload.text });
+        for (const a of payload.attachments) {
+          if (a.type === 'image') parts.push({ type: 'image_url', image_url: { url: a.data } });
+          else if (a.type === 'audio') parts.push({ type: 'input_audio', input_audio: { data: String(a.data).replace(/^data:[^,]*,/, ''), format: (a.mime || 'audio/wav').split('/')[1] || 'wav' } });
+        }
+        userContent = parts;
+      }
+      const opts = {
+        base,
+        settings: s,
+        history: payload.history || [],
+        userText: payload.text,
+        userContent,
+        workspace: store.workspace(),
+        agentMode: payload.agentMode !== false,
+        fetchText,
+        signal: ctrl.signal,
+        context: extra,
+        onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
+        onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+        onTool: (t) => win && win.webContents.send('chat:event', { id, type: 'tool', tool: t }),
+      };
+      if (remote) {
+        const r = await remoteChat({ base, key: s.remoteKey, model: s.remoteModel || 'local', messages: agent.normMessages(payload.history).concat([{ role: 'user', content: userContent }]), settings: s, signal: ctrl.signal, onDelta: opts.onDelta });
+        const validation = research.validateAnswer(r, sources, researchResult && researchResult.ledger);
+        if (win) win.webContents.send('chat:event', { id, type: 'done', text: r, sources, validation, ledger: researchResult ? researchResult.ledger : null });
+        return { id, text: r, sources, validation };
+      }
+      const r = await agent.runTurn(opts);
+      const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger);
+      if (researchResult) {
+        research.appendLedger(path.join(dataDir(), 'ledger'), {
+          ts: new Date().toISOString(), sessionId: payload.sessionId || '', query: payload.text || '',
+          sources: researchResult.ledger.sources, items: researchResult.ledger.items,
+          cited: validation.cited, validation, answer: String(r.answer || '').slice(0, 2000),
+        });
+      }
+      if (win) win.webContents.send('chat:event', {
+        id, type: 'done', text: r.answer, sources, validation,
+        ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.tools,
+      });
+      return { id, text: r.answer, sources, validation, kb: kbHits.length, tools: r.tools };
+    } catch (err) {
+      const msg = err.name === 'AbortError' ? '已停止生成' : err.message;
+      if (win) win.webContents.send('chat:event', { id, type: 'error', error: msg });
+      return { id, error: msg };
+    } finally { aborts.delete(id); }
+  });
+
+  ipcMain.on('chat:abort', (e, id) => {
+    const c = aborts.get(id);
+    if (c) c.abort();
+  });
+
+  ipcMain.handle('research:search', async (e, q) => {
+    const s = store.getSettings();
+    try {
+      const r = await research.collect(q, {
+        fetchText, settings: s, sources: s.searchSources, maxPages: 5, pages: s.searchPages,
+        budget: 60000, siteBlacklist: s.siteBlacklist,
+      });
+      return { ok: true, ...r };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('research:health', async (e, q) => {
+    const s = store.getSettings();
+    try {
+      const health = await research.searchHealth(q || 'llama.cpp', { fetchText, settings: s, sources: s.searchSources });
+      return { ok: health.some(x => x.ok), health };
+    } catch (err) { return { ok: false, error: err.message, health: [] }; }
+  });
+
+  ipcMain.handle('kb:list', () => ({ docs: kb.loadDocs(), stats: kb.stats() }));
+  ipcMain.handle('kb:addText', async (e, { title, text }) => {
+    try { return { ok: true, doc: await kb.addDoc({ title, text, base: embedBase() }) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('kb:addFile', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '资料', extensions: ['txt', 'md', 'json', 'js', 'ts', 'java', 'py', 'html', 'csv', 'log', 'xml', 'yml', 'yaml'] }],
+    });
+    if (r.canceled) return { ok: false, canceled: true };
+    const added = [];
+    const failed = [];
+    for (const p of r.filePaths) {
+      try {
+        const text = fs.readFileSync(p, 'utf8');
+        if (!text.trim()) { failed.push(path.basename(p) + '：空文件'); continue; }
+        added.push(await kb.addDoc({ title: path.basename(p), text, source: p, base: embedBase() }));
+      } catch (err) { failed.push(path.basename(p) + '：' + err.message); }
+    }
+    return { ok: added.length > 0, added: added.length, failed, docs: added };
+  });
+  ipcMain.handle('kb:read', (e, id) => kb.readDoc(id));
+  ipcMain.handle('kb:openDir', async () => {
+    const err = await shell.openPath(kb.kbDir());
+    return err ? { ok: false, error: err } : { ok: true, path: kb.kbDir() };
+  });
+  ipcMain.handle('kb:clear', () => ({ ok: true, removed: kb.clearAll() }));
+  ipcMain.handle('kb:remove', (e, id) => { kb.removeDoc(id); return true; });
+  ipcMain.handle('kb:search', (e, q) => kb.search(q, embedBase(), 5));
+
+  ipcMain.handle('workspace:tree', (e, rel) => {
+    try { return { ok: true, ...store.tree(null, rel || '.', 4) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('workspace:read', (e, rel) => {
+    try { return { ok: true, text: store.readFile(rel) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('workspace:write', (e, { rel, text }) => {
+    try { return { ok: true, path: store.writeFile(rel, text) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('workspace:delete', (e, rel) => {
+    try { return { ok: true, path: store.deletePath(rel) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('workspace:set', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    if (r.canceled) return { ok: false };
+    try { return { ok: true, root: store.setWorkspace(r.filePaths[0]) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('run:js', async (e, { code, cwd }) => runner.runJs(code, cwd || store.workspace()));
+  ipcMain.handle('run:command', async (e, { cmd, cwd }) => runner.runCommand(cmd, cwd || store.workspace()));
+
+  ipcMain.handle('tts:speak', async (e, { text }) => {
+    try {
+      const dir = path.join(dataDir(), 'tts');
+      fs.mkdirSync(dir, { recursive: true });
+      const wav = path.join(dir, 'speak-' + Date.now() + '.wav');
+      const b64 = Buffer.from(String(text || ''), 'utf8').toString('base64');
+      const ps = `$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')); Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('${wav.replace(/\\/g, '\\\\')}'); $s.Speak($t); $s.Dispose()`;
+      const r = await runner.runCommand(`powershell -NoProfile -ExecutionPolicy Bypass -Command "${ps.replace(/"/g, '\\"')}"`, dataDir(), 60000);
+      if (!fs.existsSync(wav)) return { ok: false, error: r.output || '没有生成语音' };
+      return { ok: true, data: 'data:audio/wav;base64,' + fs.readFileSync(wav).toString('base64') };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('voice:transcribe', async (e, { data, mime }) => {
+    try {
+      const raw = String(data || '').replace(/^data:[^,]*,/, '');
+      if (!raw) return { ok: false, error: '没有音频数据' };
+      const buf = Buffer.from(raw, 'base64');
+      if (buf.length > 40 * 1024 * 1024) return { ok: false, error: '录音超过 40MB' };
+      const dir = path.join(dataDir(), 'voice');
+      fs.mkdirSync(dir, { recursive: true });
+      const stamp = Date.now();
+      const wav = path.join(dir, 'voice-' + stamp + '.wav');
+      const outTxt = path.join(dir, 'voice-' + stamp + '.txt');
+      const ps1 = path.join(dir, 'stt-' + stamp + '.ps1');
+      fs.writeFileSync(wav, buf);
+      const esc = (p) => String(p).replace(/'/g, "''");
+      fs.writeFileSync(ps1, [
+        "$ErrorActionPreference='Stop'",
+        'Add-Type -AssemblyName System.Speech',
+        '$rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine',
+        `$rec.SetInputToWaveFile('${esc(wav)}')`,
+        '$rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))',
+        '$result = $rec.Recognize()',
+        'if ($null -eq $result) { throw "没有识别到语音，请靠近麦克风重说" }',
+        `[IO.File]::WriteAllText('${esc(outTxt)}', $result.Text, (New-Object System.Text.UTF8Encoding($false)))`,
+        '$rec.Dispose()',
+      ].join('\r\n'), 'utf8');
+      const r = await runner.runCommand(`powershell -NoProfile -ExecutionPolicy Bypass -File "${ps1}"`, dir, 90000);
+      const text = fs.existsSync(outTxt) ? fs.readFileSync(outTxt, 'utf8').trim() : '';
+      try { fs.unlinkSync(ps1); } catch (_) {}
+      if (!text) return { ok: false, error: (r.output || '没有识别到语音').slice(0, 500) };
+      return { ok: true, text, engine: 'Windows 离线语音识别（zh-CN）' };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });  ipcMain.handle('check:run', async () => {
+    const s = store.getSettings();
+    ensureAdblock();
+    const out = [];
+    out.push({ name: '内置推理运行时', ok: fs.existsSync(models.SERVER_EXE), detail: models.SERVER_EXE });
+    out.push({ name: '模型文件', ok: !!s.chatModel && fs.existsSync(s.chatModel), detail: s.chatModel || '未选择' });
+    if (s.chatModel && fs.existsSync(s.chatModel)) {
+      try {
+        const p = models.modelProfile(s.chatModel, models.hardware());
+        out.push({ name: '模型适配', ok: p.stars >= 3, detail: `${'★'.repeat(p.stars)}${'☆'.repeat(5 - p.stars)} · ${p.arch} · 建议 ctx ${p.recommendedCtx} / 线程 ${p.threads}` + (p.warnings.length ? ' · ' + p.warnings.join('；') : '') });
+      } catch (err) { out.push({ name: '模型适配', ok: false, detail: err.message }); }
+    }
+    out.push({ name: '工作区', ok: fs.existsSync(store.workspace()), detail: store.workspace() });
+    out.push({ name: '数据目录', ok: fs.existsSync(store.dirs().data), detail: store.dirs().data });
+    out.push({ name: '广告规则', ok: adblock.count > 0, detail: adblock.count + ' 条网络规则（' + adblock.domains.size + ' 域名 · ' + adblock.rules.length + ' 正则） · 已拦 ' + adblock.blocked });
+    try {
+      const health = await research.searchHealth('llama.cpp', { fetchText, settings: s, sources: s.searchSources });
+      const ok = health.filter(x => x.ok).length;
+      out.push({ name: '联网检索', ok: ok > 0, detail: ok + '/' + health.length + ' 路可用' });
+      for (const h of health) out.push({ name: '  ' + h.name, ok: h.ok, detail: h.ok ? h.count + ' 条 · ' + h.ms + 'ms · ' + String(h.sample || '').slice(0, 60) : (h.error || '0 条') + ' · ' + h.ms + 'ms' });
+    } catch (e) {
+      out.push({ name: '联网检索', ok: false, detail: e.message });
+    }
+    out.push({ name: '模型服务', ok: !!chatBase(), detail: chatBase() ? chatBase() : '未加载（模型文件正常时可手动加载）' });
+    out.push({ name: '本地 API', ok: !!localApiServer, detail: localApiServer ? '监听 ' + s.apiHost + ':' + s.apiPort : '未开启' });
+    try {
+      const ps1 = path.join(dataDir(), 'check-stt.ps1');
+      fs.writeFileSync(ps1, [
+        "$ErrorActionPreference='Stop'",
+        'Add-Type -AssemblyName System.Speech',
+        '([System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | ForEach-Object { $_.Culture.Name }) -join ","',
+      ].join('\r\n'), 'utf8');
+      const r = await runner.runCommand(`powershell -NoProfile -ExecutionPolicy Bypass -File "${ps1}"`, dataDir(), 20000);
+      try { fs.unlinkSync(ps1); } catch (_) {}
+      out.push({ name: '离线语音识别', ok: /zh-CN/i.test(r.output || ''), detail: (r.output || '未检测到中文识别器').trim() });
+    } catch (e) { out.push({ name: '离线语音识别', ok: false, detail: e.message }); }
+    return out;
+  });
+
+  ipcMain.handle('backup:export', async () => {
+    const s = store.getSettings();
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(dataDir(), 'AI码匠备份-' + new Date().toISOString().slice(0, 10) + '.zip'), filters: [{ name: 'ZIP', extensions: ['zip'] }] });
+    if (r.canceled) return { ok: false };
+    const tmp = path.join(os.tmpdir(), 'aicoder-backup-' + Date.now());
+    fs.mkdirSync(tmp, { recursive: true });
+    try {
+      fs.copyFileSync(path.join(dataDir(), 'settings.json'), path.join(tmp, 'settings.json'));
+      fs.cpSync(store.dirs().sessions, path.join(tmp, 'sessions'), { recursive: true });
+      fs.cpSync(store.dirs().kb, path.join(tmp, 'knowledge'), { recursive: true });
+      let includeWorkspace = !!s.backupWorkspace;
+      let workspaceBytes = 0;
+      if (includeWorkspace) {
+        workspaceBytes = dirSize(store.workspace());
+        if (workspaceBytes > 400 * 1024 * 1024) includeWorkspace = false;
+      }
+      if (includeWorkspace) fs.cpSync(store.workspace(), path.join(tmp, 'workspace'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify({
+        app: 'AI码匠 PC', version: 1, createdAt: new Date().toISOString(),
+        includeWorkspace, workspaceBytes, sessions: true, knowledge: true,
+      }, null, 2), 'utf8');
+      const ps = `Compress-Archive -Path '${tmp.replace(/'/g, "''")}\\*' -DestinationPath '${r.filePath.replace(/'/g, "''")}' -Force`;
+      const x = await runner.runCommand('powershell -NoProfile -Command "' + ps.replace(/"/g, '\\"') + '"', tmp, 120000);
+      return { ok: x.ok, path: r.filePath, includeWorkspace, workspaceBytes, output: x.output };
+    } catch (err) { return { ok: false, error: err.message }; }
+    finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {} }
+  });
+
+  ipcMain.handle('backup:import', async () => {
+    const pick = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'AI码匠备份', extensions: ['zip'] }] });
+    if (pick.canceled) return { ok: false };
+    const zipFile = pick.filePaths[0];
+    const tmp = path.join(os.tmpdir(), 'aicoder-restore-' + Date.now());
+    fs.mkdirSync(tmp, { recursive: true });
+    try {
+      const ps1 = path.join(tmp, 'unzip.ps1');
+      const esc = (p) => String(p).replace(/'/g, "''");
+      fs.writeFileSync(ps1, [
+        "$ErrorActionPreference='Stop'",
+        `$z=[IO.Compression.ZipFile]::OpenRead('${esc(zipFile)}')`,
+        '$sum=0',
+        'foreach($e in $z.Entries){ if($e.FullName.Contains("..") -or [IO.Path]::IsPathRooted($e.FullName)){ throw "压缩包包含越界路径：$($e.FullName)" }; if($e.Length -gt 67108864){ throw "单个条目超过 64MB：$($e.FullName)" }; $sum += $e.Length }',
+        'if($sum -gt 2147483648){ throw "压缩包超过 2GB，已拒绝" }',
+        '$z.Dispose()',
+        `Expand-Archive -LiteralPath '${esc(zipFile)}' -DestinationPath '${esc(tmp)}' -Force`,
+      ].join('\r\n'), 'utf8');
+      const x = await runner.runCommand(`powershell -NoProfile -ExecutionPolicy Bypass -File "${ps1}"`, tmp, 120000);
+      if (!x.ok) return { ok: false, error: (x.output || '解压失败').slice(0, 800) };
+      const manifest = fs.existsSync(path.join(tmp, 'manifest.json')) ? store.readJson(path.join(tmp, 'manifest.json'), {}) : {};
+      if (!manifest.app || manifest.app !== 'AI码匠 PC') return { ok: false, error: '不是 AI码匠 备份包' };
+      if (fs.existsSync(path.join(tmp, 'settings.json'))) {
+        const imported = store.readJson(path.join(tmp, 'settings.json'), {});
+        const keep = ['modelDirs', 'chatModel', 'mmproj', 'embeddingModel'];
+        // 模型路径是本机相关的，保留本机设置，不盲目覆盖
+        for (const k of keep) delete imported[k];
+        store.saveSettings(imported);
+      }
+      if (fs.existsSync(path.join(tmp, 'sessions'))) fs.cpSync(path.join(tmp, 'sessions'), store.dirs().sessions, { recursive: true, force: true });
+      if (fs.existsSync(path.join(tmp, 'knowledge'))) fs.cpSync(path.join(tmp, 'knowledge'), store.dirs().kb, { recursive: true, force: true });
+      if (manifest.includeWorkspace && fs.existsSync(path.join(tmp, 'workspace'))) {
+        const ws = store.workspace();
+        fs.cpSync(path.join(tmp, 'workspace'), ws, { recursive: true, force: true });
+      }
+      return { ok: true, includeWorkspace: !!manifest.includeWorkspace, importedSettings: fs.existsSync(path.join(tmp, 'settings.json')) };
+    } catch (err) { return { ok: false, error: err.message }; }
+    finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {} }
+  });
+
+  ipcMain.handle('app:openPath', (e, p) => { shell.openPath(p); return true; });
+  ipcMain.handle('app:reveal', (e, p) => { try { shell.showItemInFolder(p); } catch (_) {} return true; });
+  ipcMain.handle('app:openExternal', (e, u) => { shell.openExternal(u); return true; });
+  ipcMain.handle('browser:stats', () => ({ rules: adblock.count, blocked: adblock.blocked }));
+  ipcMain.handle('clipboard:read', () => clipboard.readText());
+
+  ipcMain.handle('localapi:start', async () => {
+    if (localApiServer) return { ok: true, port: store.getSettings().apiPort, host: store.getSettings().apiHost };
+    const s = store.getSettings();
+    const port = Number(s.apiPort) || 11434;
+    const host = s.apiHost || '0.0.0.0';
+    localApiServer = http.createServer(async (req, res) => {
+      const cors = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      };
+      for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
+      if (req.method === 'OPTIONS') { res.statusCode = 204; res.end(); return; }
+      const token = store.getSettings().apiToken;
+      if (token && req.headers.authorization !== 'Bearer ' + token) {
+        res.statusCode = 401; res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: { message: 'Invalid API token', type: 'invalid_request_error' } })); return;
+      }
+      try {
+        if (req.url === '/health') {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: true, model: chatSvc ? chatSvc.info() : null })); return;
+        }
+        if (req.url === '/v1/models' && req.method === 'GET') {
+          const m = chatSvc && chatSvc.info().model ? path.basename(chatSvc.info().model) : 'local';
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ object: 'list', data: [{ id: m, object: 'model', owned_by: 'AI码匠', created: Math.floor((chatSvc && chatSvc.startedAt || Date.now()) / 1000) }] })); return;
+        }
+        if (req.url === '/v1/chat/completions' && req.method === 'POST') {
+          let raw = '';
+          for await (const chunk of req) { raw += chunk; if (raw.length > 2 * 1024 * 1024) throw new Error('请求体超过 2MB'); }
+          let body = {};
+          try { body = JSON.parse(raw || '{}'); } catch (_) { throw new Error('请求体不是合法 JSON'); }
+          if (!body.messages || !Array.isArray(body.messages)) throw new Error('缺少 messages');
+          let base = chatBase();
+          if (!base) base = await ensureChat();
+          if (!base) throw new Error('模型没有加载');
+          const upstream = Object.assign({}, body, {
+            model: 'local',
+            stream: !!body.stream,
+            max_tokens: Number(body.max_tokens) > 0 ? Number(body.max_tokens) : undefined,
+          });
+          if (store.getSettings().deepThinking === false && !upstream.chat_template_kwargs) upstream.chat_template_kwargs = { enable_thinking: false };
+          if (store.getSettings().deepThinking === true && !upstream.chat_template_kwargs) upstream.chat_template_kwargs = { enable_thinking: true };
+          if (!upstream.max_tokens) delete upstream.max_tokens;
+          const r = await fetch(base + '/v1/chat/completions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upstream),
+          });
+          if (!r.ok) {
+            const t = await r.text().catch(() => '');
+            res.statusCode = r.status; res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: { message: t || ('HTTP ' + r.status), type: 'upstream_error' } })); return;
+          }
+          if (body.stream) {
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+            const reader = r.body.getReader();
+            const dec = new TextDecoder();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              res.write(dec.decode(value, { stream: true }));
+            }
+            res.end(); return;
+          }
+          res.setHeader('Content-Type', 'application/json');
+          res.end(await r.text());
+          return;
+        }
+        res.statusCode = 404; res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: { message: 'not found' } }));
+      } catch (err) {
+        res.statusCode = 500; res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: { message: err.message, type: 'server_error' } }));
+      }
+    });
+    await new Promise((resolve, reject) => {
+      localApiServer.once('error', reject);
+      localApiServer.listen(port, host, resolve);
+    });
+    return { ok: true, port, host };
+  });
+  ipcMain.handle('localapi:stop', async () => {
+    if (localApiServer) await new Promise(r => localApiServer.close(r));
+    localApiServer = null; return true;
+  });
+}
+
+async function remoteChat({ base, key, model, messages, settings, signal, onDelta }) {
+  const url = base.endsWith('/chat/completions') ? base : base.replace(/\/+$/, '') + '/chat/completions';
+  const body = { model, messages, stream: true, temperature: Number(settings.temperature) || 0.7 };
+  if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
+  else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
+  if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, key ? { Authorization: 'Bearer ' + key } : {}),
+    body: JSON.stringify(body), signal,
+  });
+  if (!res.ok) throw new Error('远端 HTTP ' + res.status + ' ' + (await res.text().catch(() => '')));
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ''; let full = '';
+  while (true) {
+    const { done, value } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n'); buf = lines.pop();
+    for (const line of lines) {
+      const s = line.trim(); if (!s.startsWith('data:')) continue;
+      const d = s.slice(5).trim(); if (d === '[DONE]') continue;
+      try { const j = JSON.parse(d); const c = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content; if (c) { full += c; onDelta && onDelta(full, c); } } catch (_) {}
+    }
+  }
+  return full;
+}
+
+function startDebugServer() {
+  const port = 8790;
+  http.createServer(async (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    try {
+      if (req.url === '/shot' && win) {
+        win.show();
+        win.webContents.invalidate();
+        await new Promise(r => setTimeout(r, 120));
+        const img = await win.capturePage();
+        res.setHeader('Content-Type', 'image/png');
+        res.end(img.toPNG());
+        return;
+      }
+      if (req.url === '/state' && win) {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ settings: store.getSettings(), chat: chatSvc ? chatSvc.info() : null, embed: embedSvc ? embedSvc.info() : null }));
+        return;
+      }
+      if (req.url === '/eval' && req.method === 'POST' && win) {
+        let body = '';
+        req.on('data', d => body += d);
+        req.on('end', async () => {
+          try {
+            const out = await win.webContents.executeJavaScript(body, true);
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ ok: true, result: out }));
+          } catch (e) {
+            res.statusCode = 500; res.end(JSON.stringify({ ok: false, error: e.message }));
+          }
+        });
+        return;
+      }
+      res.statusCode = 404; res.end('not found');
+    } catch (e) { res.statusCode = 500; res.end(e.message); }
+  }).listen(port, '127.0.0.1');
+}
+
+app.whenReady().then(() => {
+  store.init(app);
+  setupAdblock();
+  setupResearchSession();
+  registerIpc();
+  createWindow();
+  if (process.env.AICODER_DEBUG === '1') startDebugServer();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => {
+  if (chatSvc) chatSvc.stop();
+  if (embedSvc) embedSvc.stop();
+  if (localApiServer) localApiServer.close();
+});

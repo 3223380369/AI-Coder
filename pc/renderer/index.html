@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI码匠</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <header class="titlebar">
+    <div class="brand"><span class="logo">AI</span><span class="brand-name">AI 码匠</span><span class="edition">PC</span></div>
+    <nav class="menubar">
+      <button id="menuFile" title="打开工作区">文件</button>
+      <button id="menuEdit" title="聚焦当前编辑区">编辑</button>
+      <button id="menuView" title="显示/隐藏侧栏">视图</button>
+      <button id="menuHelp" title="关于">帮助</button>
+    </nav>
+    <div class="title-right">
+      <button id="modelPill" class="model-pill" title="点击管理模型">
+        <span class="dot" id="modelDot"></span><span id="modelPillText">模型未加载</span>
+      </button>
+      <button id="btnHistory" class="title-btn" title="历史与回收站">历史</button>
+      <button id="btnNew" class="title-btn primary" title="新建对话">＋ 新建对话</button>
+    </div>
+  </header>
+
+  <div class="workbench">
+    <aside class="activitybar">
+      <button class="nav-btn active" data-view="chat" title="对话">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5z"/></svg><span>对话</span>
+      </button>
+      <button class="nav-btn" data-view="code" title="代码">
+        <svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M15 7l5 5-5 5"/></svg><span>代码</span>
+      </button>
+      <button class="nav-btn" data-view="browser" title="浏览器">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2 2 2 14 0 16M12 4c-2 2-2 14 0 16"/></svg><span>浏览器</span>
+      </button>
+      <div class="activity-space"></div>
+      <button class="nav-btn" data-view="settings" title="设置">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a7 7 0 0 0-1.7-1L14.5 3h-4l-.4 2.7a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6 10.9a7 7 0 0 0 0 2.2l-2 1.5 2 3.4 2.4-1a7 7 0 0 0 1.7 1L10.5 21h4l.4-2.7a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.5c.1-.3.1-.7.1-1z"/><circle cx="12" cy="12" r="3"/></svg><span>设置</span>
+      </button>
+    </aside>
+
+    <div class="editor-shell">
+      <div class="tabsbar">
+        <button class="view-tab active" data-view="chat">对话</button>
+        <button class="view-tab" data-view="code">代码</button>
+        <button class="view-tab" data-view="browser">浏览器</button>
+        <button class="view-tab" data-view="settings">设置</button>
+        <div class="tab-spacer"></div>
+        <span class="tab-path" id="tabPath">AI 码匠 · 本地工作台</span>
+        <button id="btnToggleSide" class="tab-icon" title="显示/隐藏会话侧栏">▤</button>
+      </div>
+
+      <main class="main">
+        <!-- 对话 -->
+        <section class="view active" id="view-chat">
+          <div class="chat-layout">
+            <aside class="chat-side" id="chatSide">
+              <div class="side-head"><span>会话</span><button id="btnSideNew" title="新建对话">＋</button></div>
+              <div class="side-list" id="sessionList"></div>
+              <div class="side-foot"><button id="btnSideHistory">历史 · 回收站</button></div>
+            </aside>
+            <div class="chat-wrap">
+              <div class="chat-top">
+                <span class="chat-title" id="chatTitle">新对话</span>
+                <span class="chat-sub" id="chatSub">本地推理 · 文件可读写</span>
+              </div>
+              <div class="messages" id="messages">
+                <div class="welcome" id="welcome">
+                  <div class="welcome-title">本地模型，随时开工</div>
+                  <div class="welcome-sub" id="welcomeSub">先在「设置 → 模型」里选一个 GGUF 文件，然后直接说需求。</div>
+                  <div class="quick-row">
+                    <button class="quick" data-prompt="联网查一下今天最新的 AI 编程工具动态，并给出来源">联网查资料</button>
+                    <button class="quick" data-prompt="看一下我的工作区代码结构，告诉我主要文件是做什么的">看看我的代码</button>
+                    <button class="quick" data-prompt="帮我在工作区写一个新文件，并说明用途">写个新文件</button>
+                    <button class="quick" data-prompt="解释下面这段报错，并给出修复步骤：">解释报错</button>
+                  </div>
+                </div>
+              </div>
+              <div class="composer-wrap">
+                <div class="attach-row" id="attachRow"></div>
+                <div class="composer">
+                  <button class="tool-btn" id="btnAttach" title="添加图片（视觉理解）">图片</button>
+                  <button class="tool-btn" id="btnMedia" title="导入音频/视频，离线转写成文字">音视频</button>
+                  <button class="tool-btn" id="btnGen" title="本地生成：文字转语音 / 图片+文字成片 / 抽帧 / 媒体信息">生成</button>
+                  <button class="tool-btn" id="btnMic" title="录音并转写">录音</button>
+                  <textarea id="input" rows="1" placeholder="问、写代码、读文件、查资料……"></textarea>
+                  <button class="send-btn" id="btnSend">发送</button>
+                  <button class="send-btn stop hidden" id="btnStop">停止</button>
+                </div>
+                <div class="composer-tools">
+                  <button class="chip" id="chipResearch" title="本轮联网检索">联网</button>
+                  <button class="chip on" id="chipKb" title="使用知识库">知识库</button>
+                  <button class="chip on" id="chipAgent" title="允许读写工作区文件">改文件</button>
+                  <span class="hint" id="composerHint">Enter 发送 · Shift+Enter 换行</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 代码 -->
+        <section class="view" id="view-code">
+          <div class="code-wrap">
+            <aside class="file-pane">
+              <div class="pane-head">
+                <span>资源管理器</span>
+                <div class="pane-actions">
+                  <button id="btnOpenWorkspace" title="打开文件夹">目录</button>
+                  <button id="btnRefreshTree" title="刷新">刷新</button>
+                  <button id="btnNewFile" title="新建文件">＋</button>
+                </div>
+              </div>
+              <div class="tree" id="fileTree"></div>
+              <div class="workspace-path" id="workspacePath"></div>
+            </aside>
+            <div class="editor-pane">
+              <div class="editor-bar">
+                <span id="editorName">未打开文件</span>
+                <div class="editor-actions">
+                  <button id="btnAskExplain" class="small-btn">解释</button>
+                  <button id="btnAskFix" class="small-btn">查错</button>
+                  <button id="btnAskNote" class="small-btn">注释</button>
+                  <button id="btnDeleteFile" class="small-btn danger">删除</button>
+                  <button id="btnSaveFile" class="small-btn">保存</button>
+                  <button id="btnRunJs" class="small-btn">运行 JS</button>
+                  <button id="btnRunCmd" class="small-btn">运行命令</button>
+                </div>
+              </div>
+              <div class="editor-body">
+                <div id="editor" class="monaco-host"></div>
+              </div>
+              <div class="console-head"><span>终端 / 输出</span><button id="btnClearOut" class="small-btn">清空</button></div>
+              <pre class="console" id="console"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- 浏览器 -->
+        <section class="view" id="view-browser">
+          <div class="browser-wrap">
+            <div class="browser-bar">
+              <button id="bBack" class="icon-btn" title="后退">←</button>
+              <button id="bForward" class="icon-btn" title="前进">→</button>
+              <button id="bReload" class="icon-btn" title="刷新">⟳</button>
+              <input id="bUrl" class="url-input" placeholder="输入网址或搜索关键词" />
+              <button id="bGo" class="small-btn">打开</button>
+              <button id="bNewTab" class="icon-btn" title="新标签页">＋</button>
+              <button id="bExternal" class="icon-btn" title="用系统浏览器打开">↗</button>
+            </div>
+            <div class="browser-tabs" id="browserTabs"></div>
+            <div class="webview-host" id="webviewHost"></div>
+            <div class="browser-foot"><span id="browserStatus">内置 Chromium · 广告拦截已开启</span><span id="browserBlocked"></span></div>
+          </div>
+        </section>
+
+        <!-- 设置 -->
+        <section class="view" id="view-settings">
+          <div class="settings-wrap">
+            <div class="settings-main">
+              <div class="setting-card">
+                <div class="card-head"><h3>模型</h3><button id="btnScanModels" class="small-btn">重新扫描</button></div>
+                <div class="model-dirs" id="modelDirs"></div>
+                <div class="row">
+                  <label>对话模型</label>
+                  <select id="setChatModel" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>视觉投影 mmproj</label>
+                  <select id="setMmproj" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>嵌入模型</label>
+                  <select id="setEmbedModel" class="grow"></select>
+                </div>
+                <div class="model-list" id="modelList"></div>
+                <div class="row actions">
+                  <button id="btnAddModelDir" class="small-btn">添加模型目录</button>
+                  <button id="btnLoadModel" class="small-btn primary">加载模型</button>
+                  <button id="btnUnloadModel" class="small-btn">卸载</button>
+                  <button id="btnModelEval" class="small-btn">适配评估</button>
+                  <span class="status-text" id="modelStatus"></span>
+                </div>
+                <pre class="model-eval" id="modelEvalOut"></pre>
+              </div>
+
+              <div class="setting-card">
+                <div class="card-head"><h3>推理参数</h3><span class="muted">全部可覆盖，不设人为上限</span></div>
+                <div class="grid2">
+                  <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=模型默认</span></div>
+                  <div class="row"><label>GPU 层数</label><input id="setGpu" type="number" step="1" /><span class="unit">-1=全部</span></div>
+                  <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" min="0" step="1" /><span class="unit">0=自动</span></div>
+                  <div class="row"><label>批大小</label><input id="setBatch" type="number" min="0" step="64" /><span class="unit">0=自动</span></div>
+                  <div class="row"><label>温度</label><input id="setTemp" type="number" step="0.01" min="0" max="2" /></div>
+                  <div class="row"><label>Top P</label><input id="setTopP" type="number" step="0.01" min="0" max="1" /></div>
+                  <div class="row"><label>Top K</label><input id="setTopK" type="number" step="1" min="0" /></div>
+                  <div class="row"><label>重复惩罚</label><input id="setRepeat" type="number" step="0.01" min="0" /></div>
+                  <div class="row"><label>最大生成</label><input id="setMaxTokens" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>智能体步数</label><input id="setAgentSteps" type="number" min="1" max="20" step="1" /></div>
+                </div>
+                <div class="row"><label class="check"><input id="setDeepThinking" type="checkbox" /> 深度思考（更慢，推理型模型会先输出思考过程）</label></div>
+                <div class="row"><label class="check"><input id="setShowThinking" type="checkbox" /> 显示思考过程（可折叠）</label></div>
+                <div class="row"><label>系统提示词</label><textarea id="setSystem" rows="5"></textarea></div>
+                <div class="row actions"><button id="btnSaveSettings" class="small-btn primary">保存设置</button><span class="muted" id="saveHint"></span></div>
+              </div>
+
+              <div class="setting-card">
+                <div class="card-head"><h3>联网与检索</h3><span class="muted">多路并发 · 一手源优先</span></div>
+                <div class="grid2">
+                  <div class="row"><label>默认引擎</label><select id="setEngine"><option value="bing">Bing</option><option value="so">360 搜索</option><option value="ddg">DuckDuckGo</option></select></div>
+                  <div class="row"><label>代理</label><input id="setProxy" placeholder="http://127.0.0.1:7890（留空走系统代理）" /></div>
+                  <div class="row"><label>每路翻页</label><input id="setSearchPages" type="number" min="1" max="3" step="1" /></div>
+                  <div class="row"><label>GitHub Token</label><input id="setGithubToken" placeholder="可选，提高 API 限额" /></div>
+                </div>
+                <div class="row"><label>检索通道</label><div class="src-grid">
+                  <label class="check"><input id="srcBing" type="checkbox" /> Bing</label>
+                  <label class="check"><input id="srcSo" type="checkbox" /> 360</label>
+                  <label class="check"><input id="srcDdg" type="checkbox" /> DuckDuckGo</label>
+                  <label class="check"><input id="srcHn" type="checkbox" /> Hacker News</label>
+                  <label class="check"><input id="srcStack" type="checkbox" /> Stack Overflow</label>
+                  <label class="check"><input id="srcGithub" type="checkbox" /> GitHub</label>
+                  <label class="check"><input id="setSearchRss" type="checkbox" /> RSS 补量</label>
+                </div></div>
+                <div class="row"><label>站点黑名单</label><textarea id="setBlacklist" rows="3" placeholder="每行一个域名或路径片段，例如 360doc.com"></textarea></div>
+                <div class="row"><label class="check"><input id="setAdblock" type="checkbox" /> 浏览器广告拦截（完整 EasyList China）</label></div>
+                <div class="row"><label class="check"><input id="setUseKb" type="checkbox" /> 对话自动使用知识库</label></div>
+                <div class="row actions"><button id="btnCheck" class="small-btn">一键自检</button><button id="btnResearchHealth" class="small-btn">检测检索通道</button><span class="muted" id="checkHint"></span></div>
+                <pre class="check-out" id="checkOut"></pre>
+              </div>
+
+              <div class="setting-card">
+                <div class="card-head"><h3>工作区与数据</h3></div>
+                <div class="row"><label>工作区</label><span class="grow path" id="setWorkspace"></span><button id="btnChangeWorkspace" class="small-btn">更改</button></div>
+                <div class="row"><label class="check"><input id="setTts" type="checkbox" /> 语音朗读</label></div>
+                <div class="row"><label class="check"><input id="setLocalApi" type="checkbox" /> 开启本地 API</label><span class="muted" id="apiHint"></span></div>
+                <div class="grid2">
+                  <div class="row"><label>API 端口</label><input id="setApiPort" type="number" min="1024" max="65535" step="1" /></div>
+                  <div class="row"><label>API Token</label><input id="setApiToken" placeholder="可选 Bearer token" /></div>
+                </div>
+                <div class="row"><label>监听地址</label><span class="grow path">0.0.0.0（局域网可访问，建议设置 Token）</span></div>
+                <div class="row"><label class="check"><input id="setBackupWorkspace" type="checkbox" /> 备份时包含工作区（超过 400MB 自动跳过）</label></div>
+                <div class="row actions">
+                  <button id="btnOpenData" class="small-btn">打开数据目录</button>
+                  <button id="btnBackup" class="small-btn">备份</button>
+                  <button id="btnRestore" class="small-btn">导入备份</button>
+                  <button id="btnLogs" class="small-btn">日志</button>
+                </div>
+              </div>
+
+              <div class="setting-card">
+                <div class="card-head"><h3>知识库</h3><span class="muted" id="kbStats"></span></div>
+                <div class="row actions kb-actions">
+                  <button id="btnAddKbFile" class="small-btn">添加文件（可多选）</button>
+                  <button id="btnAddKbText" class="small-btn">粘贴文本</button>
+                  <button id="btnOpenKbDir" class="small-btn">打开资料目录</button>
+                  <button id="btnClearKb" class="small-btn danger">清空知识库</button>
+                  <button id="btnRefreshKb" class="small-btn">刷新</button>
+                  <input id="kbQuery" class="grow" placeholder="搜索知识库…" />
+                  <button id="btnKbSearch" class="small-btn">搜索</button>
+                </div>
+                <div class="kb-list" id="kbList"></div>
+                <pre class="check-out" id="kbResult"></pre>
+              </div>
+            </div>
+            <aside class="about-card">
+              <div class="about-logo">AI</div>
+              <div class="about-name">AI 码匠 PC</div>
+              <div class="about-ver" id="aboutVer">v0.1.1</div>
+              <div class="about-line">本地推理 · 内置 llama.cpp</div>
+              <div class="about-line">对话 / 代码 / 浏览器 / 知识库</div>
+              <div class="about-sep"></div>
+              <div class="about-line" id="aboutHw">检测硬件…</div>
+              <div class="about-line muted">模型由用户选择，不设上限</div>
+            </aside>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <footer class="statusbar">
+    <div class="status-left">
+      <span class="status-item"><span class="dot" id="statusDot"></span><span id="statusModel">模型未加载</span></span>
+      <span class="status-item" id="statusPort">端口 —</span>
+      <span class="status-item" id="statusCtx">ctx —</span>
+    </div>
+    <div class="status-right">
+      <span class="status-item" id="statusWs">工作区 —</span>
+      <span class="status-item">Ctrl+K 命令</span>
+      <span class="status-item">llama.cpp · 本地</span>
+      <span class="status-item" id="footVer">v0.1.2</span>
+    </div>
+  </footer>
+</div>
+
+<!-- 命令面板 -->
+<div class="modal palette-modal hidden" id="paletteModal">
+  <div class="palette-card">
+    <div class="palette-input-row">
+      <span class="palette-mark">›</span>
+      <input id="paletteInput" placeholder="输入命令，例如：加载模型、打开工作区、新建对话" autocomplete="off" />
+      <span class="palette-esc">Esc</span>
+    </div>
+    <div class="palette-list" id="paletteList"></div>
+  </div>
+</div>
+
+<!-- 历史记录 -->
+<div class="modal hidden" id="historyModal">
+  <div class="modal-card">
+    <div class="modal-head"><h2>历史对话</h2><button class="icon-btn" data-close="historyModal">✕</button></div>
+    <div class="history-list" id="historyList"></div>
+    <div class="trash-head"><span>回收站</span><div class="trash-acts"><button id="btnPurgeTrash" class="small-btn danger">清空</button><button id="btnShowTrash" class="small-btn">查看</button></div></div>
+    <div class="history-list" id="trashList"></div>
+  </div>
+</div>
+
+<!-- 通用输入弹窗 -->
+<div class="modal hidden" id="promptModal">
+  <div class="modal-card small">
+    <div class="modal-head"><h2 id="promptTitle">输入</h2><button class="icon-btn" data-close="promptModal">✕</button></div>
+    <div class="prompt-body">
+      <label id="promptLabel"></label>
+      <input id="promptInput" />
+      <div class="modal-actions"><button class="small-btn" data-close="promptModal">取消</button><button id="promptOk" class="small-btn primary">确定</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="confirmModal">
+  <div class="modal-card small">
+    <div class="modal-head"><h2>确认</h2><button class="icon-btn" data-close="confirmModal">✕</button></div>
+    <div class="prompt-body">
+      <p id="confirmText"></p>
+      <div class="modal-actions"><button class="small-btn" data-close="confirmModal">取消</button><button id="confirmOk" class="small-btn danger">确定</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<audio id="ttsAudio" class="hidden"></audio>
+<script src="../assets/monaco/vs/loader.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -78,19 +78,26 @@ public final class ModelProfile {
     }
 
     /**
-     * 给定当前可用内存，能开多大上下文（不超过模型原生上限）。
-     * 保守口径：可用内存先留 1.2GB 给系统与 App，再扣除权重体积与约 500MB 计算缓冲。
+     * 给定当前可用内存/总内存，能开多大上下文（不超过模型原生上限）。
+     * 口径：内存池取「当前可用」和「总内存 55%」的较大值（模型可能已加载，只看 avail 会把权重重复扣一次），
+     * 再留 1GB 给系统/App、扣除权重体积、留 500MB 计算缓冲。
      */
-    public static int maxCtxFor(long availMb) {
+    public static int maxCtxFor(long availMb, long totalMb) {
         if (!known) return 0;
         int kv = kvBytesPerToken();
         if (kv <= 0) return 0;
         long weightMb = sizeBytes > 0 ? sizeBytes / (1024 * 1024) : 0;
-        long freeForKv = availMb - 1200 - weightMb - 500;
+        long poolMb = Math.max(availMb, (long) (totalMb * 0.55));
+        long freeForKv = poolMb - 1000 - weightMb - 500;
         if (freeForKv <= 0) return 0;
         long byMem = freeForKv * 1024 * 1024 / kv;
         int cap = ctxTrain > 0 ? ctxTrain : 32768;
         return (int) Math.max(0, Math.min(byMem, cap));
+    }
+
+    /** 老调用点：没有总内存时退回只按可用内存估算。 */
+    public static int maxCtxFor(long availMb) {
+        return maxCtxFor(availMb, 0);
     }
 
     /** 一行的自我说明，设置页与研究日志都用它，不再出现写死的型号口径。 */

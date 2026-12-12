@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  html,body{height:100%;margin:0;background:#0f1218;color:#dbe4f5;font-family:"Microsoft YaHei UI",Segoe UI,sans-serif}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track{background:#0f1218}
+  ::-webkit-scrollbar-thumb{background:#333d50;border-radius:6px;border:2px solid #0f1218}
+  .wrap{max-width:640px;margin:12vh auto;text-align:center}
+  .logo{width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,#4f7cff,#8b5cf6);display:grid;place-items:center;font-size:30px;margin:0 auto 18px}
+  h1{font-size:20px;margin:0 0 8px}
+  p{color:#8794aa;font-size:13px;margin:0 0 22px}
+  input{width:100%;height:42px;border-radius:10px;border:1px solid #2c3545;background:#151a23;color:#fff;padding:0 13px;font-size:14px;outline:0}
+  input:focus{border-color:#4f7cff}
+  .tip{margin-top:12px;font-size:12px;color:#5f6a7e}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">⌘</div>
+  <h1>AI 码匠 浏览器</h1>
+  <p>输入网址，或直接输入关键词搜索</p>
+  <input id="q" placeholder="例如：llama.cpp 文档 / https://github.com" autofocus />
+  <div class="tip">Enter 打开 · 内置 Chromium · 广告拦截生效</div>
+</div>
+<script>
+  const q = document.getElementById('q');
+  q.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    let v = q.value.trim();
+    if (!v) return;
+    if (/^https?:\/\//i.test(v)) location.href = v;
+    else if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(v)) location.href = 'https://' + v;
+    else location.href = 'https://www.bing.com/search?q=' + encodeURIComponent(v);
+  });
+</script>
+</body>
+</html>

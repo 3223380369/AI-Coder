@@ -1,0 +1,577 @@
+'use strict';
+
+const { URL } = require('url');
+const fs = require('fs');
+const path = require('path');
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const SOURCE_NAMES = {
+  bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo',
+  hn: 'Hacker News', stackoverflow: 'Stack Overflow', github: 'GitHub',
+};
+const ALL_SOURCES = Object.keys(SOURCE_NAMES);
+const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'];
+
+function decode(s) {
+  return String(s || '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+}
+
+function stripHtml(html) {
+  return decode(String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim());
+}
+
+// 保留正文、去掉导航/推荐/广告/登录/版权等噪音
+function extractText(html, url) {
+  let s = String(html || '');
+  const titleM = s.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || s.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+  const title = titleM ? stripHtml(titleM[1]) : '';
+  const article = s.match(/<article[^>]*>([\s\S]*?)<\/article>/i) || s.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
+  if (article && article[1].length > s.length * 0.15) s = article[1];
+  s = s
+    .replace(/<(script|style|noscript|svg|canvas|template|iframe|form|nav|header|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<div[^>]*(?:class|id)=["'][^"']*(?:comment|recommend|related|footer|header|nav|breadcrumb|sidebar|advert|cookie|share|login|subscribe|popup|modal|toolbar|pagination)[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, ' ')
+    .replace(/<[^>]+>/g, '\n');
+  s = decode(s)
+    .replace(/\r/g, '\n')
+    .replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  const lines = [];
+  const seen = new Set();
+  for (let line of s.split(/\n+/)) {
+    line = line.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+    if (line.length < 2 && !/[，。！？；：]/.test(line)) continue;
+    if (/^(登录|注册|下载[AP]P|扫码|关注|分享|收藏|点赞|评论|广告|Copyright|©|版权所有|免责声明|相关阅读|推荐阅读|热门推荐|上一篇|下一篇|返回顶部|更多精彩|点击查看)/i.test(line)) continue;
+    if (/^(首页|上一页|下一页|搜索|菜单|导航)$/i.test(line)) continue;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    lines.push(line);
+    if (lines.join('\n').length > 8000) break;
+  }
+  return { title, text: lines.join('\n').slice(0, 8000) };
+}
+
+function canonicalUrl(u, base) {
+  try {
+    const x = new URL(decode(u), base || undefined);
+    if (x.protocol !== 'http:' && x.protocol !== 'https:') return '';
+    // Bing 跳转链接里的 u 是 base64url 编码的真实地址
+    if (/bing\.com$/i.test(x.hostname) || /\.bing\.com$/i.test(x.hostname)) {
+      const raw = x.searchParams.get('u') || x.searchParams.get('url');
+      if (raw && /^a1/i.test(raw)) {
+        try {
+          const b = raw.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+          const decoded = Buffer.from(b, 'base64').toString('utf8');
+          if (/^https?:\/\//i.test(decoded)) return canonicalUrl(decoded);
+        } catch (_) {}
+      }
+    }
+    if (/so\.com|sogou\.com|duckduckgo\.com/i.test(x.hostname)) {
+      const real = x.searchParams.get('url') || x.searchParams.get('u') || x.searchParams.get('target');
+      if (real && /^https?:\/\//i.test(real)) return canonicalUrl(real);
+    }
+    x.hash = '';
+    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'spm', 'from'].forEach(k => x.searchParams.delete(k));
+    return x.toString();
+  } catch (_) { return ''; }
+}
+
+function cleanUrl(u, base) { return canonicalUrl(u, base); }
+
+function hostOf(u) {
+  try { return new URL(u).hostname.replace(/^www\./i, '').toLowerCase(); } catch (_) { return ''; }
+}
+
+function isPrivateHost(host) {
+  const h = String(host || '').toLowerCase();
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.local')) return true;
+  if (/^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  if (h === '0.0.0.0' || h === '[::1]' || h === '::1') return true;
+  return false;
+}
+
+function searchUrl(engine, q, page) {
+  const e = encodeURIComponent(q);
+  const p = Math.max(1, Number(page) || 1);
+  if (engine === 'so' || engine === '360') return `https://www.so.com/s?q=${e}&pn=${p}`;
+  if (engine === 'ddg') return `https://html.duckduckgo.com/html/?q=${e}${p > 1 ? '&s=' + ((p - 1) * 10) : ''}`;
+  return `https://www.bing.com/search?format=rss&q=${e}&setlang=zh-Hans&cc=cn&first=${(p - 1) * 10 + 1}`;
+}
+
+// 对话里常带“查一下/给出来源”，直接丢给搜索引擎会把整句当关键词，结果跑偏
+function normalizeQuery(q) {
+  let s = String(q || '').replace(/\s+/g, ' ').trim();
+  // 模型常把系统时间原样拼进检索式；绝对日期会把「金价」挤成「2026年」百科。
+  const noDate = s
+    .replace(/(?:19|20)\d{2}\s*年\s*(?:1[0-2]|0?[1-9])\s*月\s*(?:3[01]|[12]?\d)\s*[日号]?/g, ' ')
+    .replace(/(?:19|20)\d{2}\s*[-/.]\s*(?:1[0-2]|0?[1-9])\s*[-/.]\s*(?:3[01]|[12]?\d)/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  if (noDate.length >= 2) s = noDate;
+  s = s.replace(/^(?:请|麻烦|帮我|帮忙|我想|我要|能否|可以)?\s*/i, '');
+  s = s.replace(/^(?:查一下|查一查|查询一下|查询|搜索一下|搜一下|搜索|搜|找一下|找找|看看|了解一下|介绍一下|介绍|讲讲|说说|介绍下)\s*/i, '');
+  s = s.replace(/^[，,。:：\s]+/g, '');
+  s = s.replace(/[，,]?\s*(?:并|然后|再)?\s*(?:给出|附上|带上|注明|标注)?\s*(?:来源|出处|引用)\s*$/i, '');
+  s = s.replace(/^(?:一下|下)\s*/i, '');
+  return s.trim() || String(q || '').trim();
+}
+
+function parseBingRss(xml) {
+  const out = [];
+  const re = /<item>([\s\S]*?)<\/item>/gi;
+  let m;
+  while ((m = re.exec(String(xml))) && out.length < 12) {
+    const b = m[1];
+    const t = b.match(/<title>([\s\S]*?)<\/title>/i);
+    const l = b.match(/<link>([\s\S]*?)<\/link>/i);
+    const d = b.match(/<description>([\s\S]*?)<\/description>/i);
+    if (!l) continue;
+    out.push({ title: stripHtml(t ? t[1] : ''), url: cleanUrl(stripHtml(l[1]), 'https://www.bing.com'), snippet: stripHtml(d ? d[1] : '') });
+  }
+  return out.filter(x => x.url && x.title);
+}
+
+function parseBing(html, base) {
+  const out = [];
+  const blocks = String(html).split(/<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>/i).slice(1);
+  for (const blk of blocks) {
+    const m = blk.match(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!m) continue;
+    const url = cleanUrl(m[1], base);
+    const title = stripHtml(m[2]);
+    if (!url || !title) continue;
+    const sn = blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '' });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function parseSo(html, base) {
+  const out = [];
+  const blocks = String(html).split(/<li[^>]*class="[^"]*(?:res-list|result)[^"]*"[^>]*>/i).slice(1);
+  for (const blk of blocks) {
+    // 360 的真实地址在 data-mdurl，href 只是 so.com/link?m=...
+    const a = blk.match(/<a[^>]*data-mdurl="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
+      || blk.match(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!a) continue;
+    const url = cleanUrl(a[1].replace(/&amp;/g, '&'), base);
+    const title = stripHtml(a[2]);
+    if (!url || !title) continue;
+    if (/so\.com\/link|sogou\.com\/link/i.test(url)) continue;
+    if (/^(360浏览器|360搜索|360导航|广告|推广)$/i.test(title)) continue;
+    if (/^https?:\/\/(browser|hao|www)\.360\.cn/i.test(url)) continue;
+    const sn = blk.match(/<p[^>]*class="[^"]*res-desc[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
+      || blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i)
+      || blk.match(/<span[^>]*class="[^"]*(?:res-desc|desc)[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '' });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function parseDdg(html) {
+  const out = [];
+  const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(String(html))) && out.length < 12) {
+    const url = cleanUrl(m[1], 'https://duckduckgo.com');
+    const title = stripHtml(m[2]);
+    if (url && title) out.push({ title, url, snippet: stripHtml(m[3]) });
+  }
+  return out;
+}
+
+async function searchBing(q, page, opts) {
+  const rssUrl = searchUrl('bing', q, page);
+  try {
+    const xml = await opts.fetchText(rssUrl, 15000, { Accept: 'application/rss+xml,application/xml,text/xml' });
+    const items = parseBingRss(xml);
+    if (items.length) return items;
+  } catch (_) {}
+  const html = await opts.fetchText(searchUrl('bing', q, 1), 18000);
+  return parseBing(html, 'https://www.bing.com');
+}
+
+async function search360(q, page, opts) {
+  const url = searchUrl('so', q, page);
+  const html = await opts.fetchText(url, 18000);
+  let items = parseSo(html, url);
+  if (!items.length) {
+    const bing = await opts.fetchText(searchUrl('bing', q, 1), 15000);
+    items = parseBingRss(bing);
+  }
+  return items;
+}
+
+async function searchDdg(q, page, opts) {
+  const htmlUrl = searchUrl('ddg', q, page);
+  const liteUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}${page > 1 ? '&s=' + ((page - 1) * 10) : ''}`;
+  // html 和 lite 并行，避免第一个超时后再等第二个，把单路拖到 30 秒
+  const [htmlRes, liteRes] = await Promise.allSettled([
+    opts.fetchText(htmlUrl, 9000),
+    opts.fetchText(liteUrl, 9000),
+  ]);
+  if (htmlRes.status === 'fulfilled') {
+    const items = parseDdg(htmlRes.value);
+    if (items.length) return items;
+  }
+  if (liteRes.status === 'fulfilled') {
+    const out = [];
+    const html = liteRes.value;
+    const re = /<a[^>]+href="([^"]+)"[^>]*class="[^"]*result-link[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
+    let m;
+    while ((m = re.exec(html)) && out.length < 12) {
+      const url = cleanUrl(m[1], 'https://lite.duckduckgo.com');
+      const title = stripHtml(m[2]);
+      if (url && title) out.push({ title, url, snippet: '' });
+    }
+    if (out.length) return out;
+    // lite 页面结构变化时，退化为找连续的结果链接，至少保证可用的真实地址
+    const re2 = /<a[^>]+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]{2,120})<\/a>/gi;
+    while ((m = re2.exec(html)) && out.length < 12) {
+      const u = cleanUrl(m[1], 'https://lite.duckduckgo.com');
+      const t = stripHtml(m[2]);
+      if (u && t && !/duckduckgo\.com/i.test(u)) out.push({ title: t, url: u, snippet: '' });
+    }
+    if (out.length) return out;
+  }
+  const err = (htmlRes.status === 'rejected' && htmlRes.reason) || (liteRes.status === 'rejected' && liteRes.reason) || new Error('DuckDuckGo 没有返回可用结果');
+  throw err;
+}
+
+async function searchHn(q, page, opts) {
+  const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(q)}&tags=story&hitsPerPage=10&page=${Math.max(0, page - 1)}`;
+  const txt = await opts.fetchText(url, 15000, { Accept: 'application/json' });
+  const j = JSON.parse(txt);
+  return (j.hits || []).map(h => ({
+    title: String(h.title || h.story_title || ''),
+    url: h.url || (h.objectID ? `https://news.ycombinator.com/item?id=${h.objectID}` : ''),
+    snippet: String(h.story_text || h.comment_text || '').slice(0, 600),
+    points: h.points, createdAt: h.created_at,
+  })).filter(x => x.title && x.url);
+}
+
+async function searchStack(q, page, opts) {
+  const url = `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${encodeURIComponent(q)}&site=stackoverflow&pagesize=10&page=${Math.max(1, page)}&filter=withbody`;
+  const txt = await opts.fetchText(url, 15000, { Accept: 'application/json' });
+  const j = JSON.parse(txt);
+  return (j.items || []).map(it => ({
+    title: String(it.title || ''),
+    url: it.link,
+    snippet: stripHtml(it.body || '').slice(0, 600),
+    points: it.score, createdAt: it.creation_date ? new Date(it.creation_date * 1000).toISOString() : '',
+  })).filter(x => x.title && x.url);
+}
+
+function githubTargets(q) {
+  const out = [];
+  const re = /github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/g;
+  let m;
+  while ((m = re.exec(q))) out.push(m[1] + '/' + m[2].replace(/\.git$/, ''));
+  const re2 = /(?:^|\s)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?=\s|$|版本|release|发布)/gi;
+  while ((m = re2.exec(q))) {
+    if (!/^(http|https|www)$/i.test(m[1]) && !out.includes(m[1])) out.push(m[1]);
+  }
+  return out.slice(0, 3);
+}
+
+function releaseQuery(q) {
+  return /(最新版本|版本号|版本|release|releases|发布|更新|tag|github)/i.test(q);
+}
+
+async function searchGithub(q, page, opts) {
+  const settings = opts.settings || {};
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (settings.githubToken) headers.Authorization = 'Bearer ' + settings.githubToken;
+  const out = [];
+  const targets = githubTargets(q);
+  // 明确提到仓库或问版本时，直接查一手 Releases
+  if (targets.length && releaseQuery(q)) {
+    for (const repo of targets) {
+      try {
+        const txt = await opts.fetchText(`https://api.github.com/repos/${repo}/releases/latest`, 12000, headers);
+        const j = JSON.parse(txt);
+        out.push({
+          title: `${repo} 最新版本 ${j.tag_name || ''}`,
+          url: `https://github.com/${repo}/releases`,
+          snippet: `发布：${j.name || j.tag_name || ''}\n${String(j.body || '').slice(0, 900)}`,
+          source: 'github-release', official: true, points: 100,
+          createdAt: j.published_at || '',
+        });
+      } catch (_) {}
+    }
+  }
+  let query = q.replace(/github\.com\/[^\s]+/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!query) query = targets[0] || q;
+  const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=stars&order=desc&per_page=10&page=${Math.max(1, page)}`;
+  const txt = await opts.fetchText(url, 18000, headers);
+  const j = JSON.parse(txt);
+  for (const it of j.items || []) {
+    out.push({
+      title: it.full_name + (it.description ? ' · ' + it.description : ''),
+      url: it.html_url,
+      snippet: `${it.description || ''}\n★ ${it.stargazers_count || 0} · ${it.language || ''} · 更新 ${it.updated_at || ''}`,
+      source: 'github', official: true, points: 90, createdAt: it.updated_at || '',
+    });
+    if (releaseQuery(q) && out.length < 2) {
+      try {
+        const rt = await opts.fetchText(`https://api.github.com/repos/${it.full_name}/releases/latest`, 10000, headers);
+        const rj = JSON.parse(rt);
+        out.push({
+          title: `${it.full_name} 最新版本 ${rj.tag_name || ''}`,
+          url: `https://github.com/${it.full_name}/releases`,
+          snippet: `发布：${rj.name || rj.tag_name || ''}\n${String(rj.body || '').slice(0, 700)}`,
+          source: 'github-release', official: true, points: 100, createdAt: rj.published_at || '',
+        });
+      } catch (_) {}
+    }
+  }
+  return out;
+}
+
+const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, hn: searchHn, stackoverflow: searchStack, github: searchGithub };
+
+function authority(url, source) {
+  if (source === 'github-release') return 100;
+  const h = hostOf(url);
+  if (h === 'github.com') return 94;
+  if (h === 'stackoverflow.com') return 90;
+  if (h === 'news.ycombinator.com') return 82;
+  if (/^(docs|developer|developers)\./.test(h) || /\.dev$/.test(h)) return 85;
+  if (/\.gov$/.test(h) || /\.edu$/.test(h)) return 85;
+  if (source === 'bing') return 62;
+  if (source === 'ddg') return 58;
+  if (source === 'so') return 52;
+  return 50;
+}
+
+function blacklisted(url, list) {
+  const host = hostOf(url);
+  const full = host + (() => { try { const x = new URL(url); return x.pathname; } catch (_) { return ''; } })();
+  // 360 的搜索结果中转页/聚合页没有正文，直接丢弃，避免把搜索页当资料
+  if (host === 'ai.so.com' || (host.endsWith('so.com') && /^\/search\//.test(full.slice(host.length)))) return true;
+  return (list || []).some(x => {
+    const t = String(x || '').trim().toLowerCase();
+    if (!t) return false;
+    return full.includes(t) || host.endsWith(t);
+  });
+}
+
+function scoreItem(it, rank, settings) {
+  const base = authority(it.url, it.source || '');
+  const points = Number(it.points) || 0;
+  const pointsBonus = it.source === 'hn' ? Math.min(8, points / 200)
+    : it.source === 'stackoverflow' ? Math.min(8, points / 100)
+    : 0;
+  const recency = it.createdAt ? Math.min(6, Math.max(0, (Date.now() - new Date(it.createdAt).getTime()) / (1000 * 60 * 60 * 24 * 30))) : 0;
+  return base + pointsBonus + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency;
+}
+
+async function searchSource(source, q, page, opts) {
+  const fn = SEARCHERS[source];
+  if (!fn) return [];
+  return fn(q, page, opts);
+}
+
+async function search(question, opts) {
+  const source = (opts && (opts.source || opts.engine)) || 'bing';
+  const raw = String(question || '').trim();
+  const q = normalizeQuery(raw);
+  const items = await searchSource(source, q, 1, opts || {});
+  return { engine: source, query: q, items };
+}
+
+function dedupe(items) {
+  const seen = new Set();
+  const out = [];
+  for (const it of items) {
+    let key = '';
+    try {
+      const x = new URL(it.url);
+      key = (x.hostname.replace(/^www\./i, '') + x.pathname.replace(/\/$/, '')).toLowerCase();
+    } catch (_) { key = String(it.url || '').toLowerCase(); }
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(it);
+  }
+  return out;
+}
+
+function pickDiverse(items, max) {
+  const out = [];
+  const perSource = {};
+  for (const it of items) {
+    if (out.length >= max) break;
+    const key = it.source || 'web';
+    perSource[key] = perSource[key] || 0;
+    if (perSource[key] >= 2) continue;
+    perSource[key]++;
+    out.push(it);
+  }
+  if (out.length < max) {
+    for (const it of items) {
+      if (out.length >= max) break;
+      if (!out.includes(it)) out.push(it);
+    }
+  }
+  return out;
+}
+
+async function collect(question, opts) {
+  const rawQuestion = String(question || '').trim();
+  const q = normalizeQuery(rawQuestion);
+  const settings = opts.settings || {};
+  const sources = (opts.sources && opts.sources.length ? opts.sources : DEFAULT_SOURCES)
+    .filter(s => ALL_SOURCES.includes(s));
+  const pages = Math.max(1, Math.min(3, Number(opts.pages || settings.searchPages) || 2));
+  const maxPages = Math.max(1, Math.min(10, Number(opts.maxPages) || 6));
+  const budget = Number(opts.budget) || 180000;
+  const blacklist = opts.siteBlacklist || settings.siteBlacklist || [];
+  const ledger = { query: q, startedAt: new Date().toISOString(), sources: {}, items: [], issues: [] };
+  if (!q) return { engine: settings.searchEngine || 'bing', query: '', sources: [], items: [], ledger, issues: [] };
+
+  const tasks = [];
+  for (const source of sources) {
+    for (let page = 1; page <= pages; page++) {
+      const t0 = Date.now();
+      tasks.push(searchSource(source, q, page, { fetchText: opts.fetchText, settings }).then(list => {
+        const st = ledger.sources[source] || (ledger.sources[source] = { ok: false, count: 0, ms: 0, error: '' });
+        st.ok = true; st.count += list.length; st.ms = Math.max(st.ms, Date.now() - t0);
+        return list.map((it, i) => Object.assign(it, { source, page, rank: i }));
+      }).catch(err => {
+        const st = ledger.sources[source] || (ledger.sources[source] = { ok: false, count: 0, ms: 0, error: '' });
+        st.error = err.message;
+        st.ms = Date.now() - t0;
+        ledger.issues.push(SOURCE_NAMES[source] + '：' + err.message);
+        return [];
+      }));
+    }
+  }
+  const gathered = dedupe((await Promise.all(tasks)).flat()
+    .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist)));
+  const scored = gathered.map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings) }))
+    .sort((a, b) => b.score - a.score);
+  const candidates = pickDiverse(scored, Math.max(maxPages, Number(opts.maxResults) || 8));
+
+  const items = [];
+  let chars = 0;
+  // 并行抓正文；某个站点失败时仍保留搜索摘要
+  const pageTasks = candidates.map(async (it) => {
+    let text = '';
+    let pageTitle = '';
+    const host = hostOf(it.url);
+    if (host === 'github.com' || host === 'api.github.com' || host === 'stackoverflow.com') {
+      // GitHub / Stack Overflow 网页对高频抓取返回 429/403；API 已经带回摘要，直接使用，避免误判抓取失败
+      return { it, text: it.snippet || it.title || '', pageTitle: '' };
+    }
+    try {
+      const html = await opts.fetchText(it.url, 18000);
+      const x = extractText(html, it.url);
+      text = x.text; pageTitle = x.title;
+    } catch (err) {
+      ledger.issues.push('抓取失败：' + host + '（' + err.message + '）');
+    }
+    return { it, text, pageTitle };
+  });
+  for (const r of await Promise.all(pageTasks)) {
+    if (!r || !r.it) continue;
+    if (chars > budget) break;
+    const text = r.text || r.it.snippet || '';
+    items.push({
+      title: r.it.title, url: r.it.url, snippet: r.it.snippet || '', text: text.slice(0, 5000),
+      source: r.it.source, score: r.it.score, official: !!r.it.official,
+      domain: hostOf(r.it.url), createdAt: r.it.createdAt || '', points: r.it.points || 0,
+    });
+    chars += text.length;
+  }
+  // 补足结果：抓正文失败的条目仍保留摘要，按分数排序
+  const finalItems = pickDiverse(items.sort((a, b) => b.score - a.score), maxPages);
+  ledger.items = finalItems.map((x, i) => ({ n: i + 1, title: x.title, url: x.url, source: x.source, score: x.score, chars: x.text.length }));
+  ledger.finishedAt = new Date().toISOString();
+  ledger.ok = finalItems.length > 0;
+  return { engine: settings.searchEngine || 'bing', query: q, sources: finalItems, items: finalItems, ledger, issues: ledger.issues };
+}
+
+async function searchHealth(q, opts) {
+  const sources = (opts.sources && opts.sources.length ? opts.sources : DEFAULT_SOURCES);
+  const out = [];
+  await Promise.all(sources.map(async source => {
+    const t0 = Date.now();
+    try {
+      const list = await searchSource(source, q, 1, opts);
+      out.push({ source, name: SOURCE_NAMES[source], ok: list.length > 0, count: list.length, ms: Date.now() - t0, sample: list[0] ? list[0].title : '', error: '' });
+    } catch (err) {
+      out.push({ source, name: SOURCE_NAMES[source], ok: false, count: 0, ms: Date.now() - t0, sample: '', error: err.message });
+    }
+  }));
+  return out.sort((a, b) => sources.indexOf(a.source) - sources.indexOf(b.source));
+}
+
+function sourceBlock(items, opts) {
+  if (!items || !items.length) return '';
+  const maxChars = Number(opts && opts.maxCharsPerItem) || 1200;
+  const maxBytes = Number(opts && opts.maxBytes) || 16000;
+  const parts = [];
+  let bytes = 0;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const snippet = String(it.snippet || '').slice(0, Math.min(400, maxChars));
+    const body = String(it.text || '').slice(0, maxChars);
+    const part = `[${i + 1}] ${it.title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source} · 可信度 ${it.score || 0}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
+    const n = Buffer.byteLength(part, 'utf8');
+    if (!parts.length || bytes + n <= maxBytes) { parts.push(part); bytes += n; }
+  }
+  return parts.join('\n\n');
+}
+
+function validateAnswer(answer, items, ledger) {
+  const text = String(answer || '');
+  const cited = Array.from(new Set((text.match(/\[(\d{1,2})\]/g) || []).map(x => Number(x.slice(1, -1)))));
+  const invalid = cited.filter(n => n < 1 || n > (items || []).length);
+  const emptyItems = (items || []).map((x, i) => (!x.text && !x.snippet ? i + 1 : 0)).filter(Boolean);
+  const domains = {};
+  for (const n of cited) {
+    const it = items[n - 1];
+    if (!it) continue;
+    domains[it.domain || hostOf(it.url)] = (domains[it.domain || hostOf(it.url)] || 0) + 1;
+  }
+  const overDomains = Object.entries(domains).filter(([, n]) => n > 3).map(([d]) => d);
+  const issues = [];
+  if (items && items.length && !cited.length) issues.push('回答没有标注任何来源编号');
+  if (invalid.length) issues.push('引用了不存在的资料编号：' + invalid.map(n => '[' + n + ']').join(' '));
+  if (emptyItems.length) issues.push('有资料没有抓到正文：' + emptyItems.slice(0, 6).map(n => '[' + n + ']').join(' '));
+  if (overDomains.length) issues.push('同一域名引用过多：' + overDomains.join('、'));
+  return {
+    ok: !invalid.length && (!items.length || !!cited.length),
+    cited, invalid, emptyItems, domains, overDomains, issues,
+    checked: '只允许引用本轮实际抓取到的资料编号',
+  };
+}
+
+function appendLedger(dir, record) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, 'ledger.jsonl'), JSON.stringify(record) + '\n', 'utf8');
+  } catch (_) {}
+}
+
+module.exports = {
+  UA, ALL_SOURCES, DEFAULT_SOURCES, SOURCE_NAMES,
+  normalizeQuery,
+  search, searchUrl, collect, searchHealth, searchSource, sourceBlock,
+  stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
+  validateAnswer, appendLedger,
+};

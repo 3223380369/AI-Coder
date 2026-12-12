@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.codeagent.local"
-    android:versionCode="152"
-    android:versionName="0.1.3">
+    android:versionCode="154"
+    android:versionName="0.1.5">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -47,6 +47,7 @@
     <service android:name=".TaskService" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
+
 
 
 

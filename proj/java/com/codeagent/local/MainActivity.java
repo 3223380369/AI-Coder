@@ -111,11 +111,12 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
         // 代理先于一切网络动作生效（Clash 本地口就是 127.0.0.1:7890）
         Util.configureProxy(prefs.str(Prefs.K_PROXY, ""));
-        // 按本机内存自动匹配参数（用户可在设置里关掉）；换到 32G 机型会自动放大上下文与证据预算
+        // 只在首次启动按内存给一套初始值；之后完全以设置页里用户填的数为准，绝不再启动时覆盖。
         try {
-            if (prefs.autoTune()) prefs.applyAutoTune(new DeviceProfile(this));
-            // 自动匹配只按内存算，还得按「真实模型结构」再收一次口：4G 权重不能顶 16k 上下文
-            ModelCheck.clampCtx(this, prefs);
+            if (prefs.autoTune() && !prefs.b("tuned_once", false)) {
+                prefs.applyAutoTune(new DeviceProfile(this));
+                prefs.setB("tuned_once", true);
+            }
         } catch (Throwable ignored) {
         }
         engine = new LlmEngine();
@@ -822,8 +823,8 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             int mt = Math.max(16, maxTok);
             engine.start(prompt, null, mt, prefs.f(Prefs.K_TEMP, 0.7f), prefs.f(Prefs.K_TOPP, 0.9f), 20,
                     prefs.f(Prefs.K_REPEAT, 1.1f), prefs.i(Prefs.K_SEED, 42));
-            long deadline = System.currentTimeMillis()
-                    + new Tuning(prefs, new DeviceProfile(this)).genTimeoutMs();
+            int capMs = new Tuning(prefs, new DeviceProfile(this)).genTimeoutMs();
+            long deadline = capMs <= 0 ? Long.MAX_VALUE : System.currentTimeMillis() + capMs;
             while (engine.isRunning() && System.currentTimeMillis() < deadline) {
                 try {
                     Thread.sleep(120);

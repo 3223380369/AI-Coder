@@ -1,0 +1,367 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const net = require('net');
+const http = require('http');
+const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
+
+const RUNTIME_DIR = path.join(__dirname, '..', 'runtime', 'llama');
+const SERVER_EXE = path.join(RUNTIME_DIR, 'llama-server.exe');
+
+// ---------------------------------------------------------------- GGUF 元数据
+
+function readHead(file, bytes) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    const n = fs.readSync(fd, buf, 0, bytes, 0);
+    return buf.subarray(0, n);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const metaCache = new Map();
+
+function ggufMeta(file) {
+  let cacheKey = '';
+  try {
+    const st = fs.statSync(file);
+    cacheKey = file + '|' + st.size + '|' + st.mtimeMs;
+    const hit = metaCache.get(cacheKey);
+    if (hit) return Object.assign({}, hit);
+  } catch (_) {}
+  const out = {
+    name: path.basename(file), arch: '', context: 0, nativeCtx: 0, layers: 0,
+    heads: 0, kvHeads: 0, keyLen: 0, valueLen: 0, headDim: 0, experts: 0,
+    params: 0, fileType: 0, quant: '', error: '',
+  };
+  try {
+    // 词表和 tokenizer 元数据可能超过 8MB（Qwen 系词表尤其大），读 64MB 才能拿到 block_count 等关键字段
+    const b = readHead(file, 64 * 1024 * 1024);
+    let p = 0;
+    const u32 = () => { const v = b.readUInt32LE(p); p += 4; return v; };
+    const u64 = () => { const v = Number(b.readBigUInt64LE(p)); p += 8; return v; };
+    const i32 = () => { const v = b.readInt32LE(p); p += 4; return v; };
+    const f32 = () => { const v = b.readFloatLE(p); p += 4; return v; };
+    const str = () => { const n = u64(); if (p + n > b.length) throw new Error('eof'); const s = b.subarray(p, p + n).toString('utf8'); p += n; return s; };
+    if (b.subarray(0, 4).toString('ascii') !== 'GGUF') return out;
+    p = 4;
+    const version = u32();
+    const tensorCount = u64();
+    const kvCount = Number(b.readBigUInt64LE(p)); p += 8;
+    const kv = {};
+    const sizes = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 };
+    for (let i = 0; i < kvCount; i++) {
+      const key = str();
+      const type = u32();
+      let val = null;
+      if (type === 8) val = str();
+      else if (type === 9) {
+        const et = u32();
+        const n = u64();
+        if (et === 8) {
+          // 词表可能很大；只保留前 8 个，其余跳过
+          const keep = Math.min(n, 8);
+          for (let j = 0; j < keep; j++) str();
+          for (let j = keep; j < n; j++) str();
+          val = '[array]';
+        } else {
+          const sz = sizes[et] || 1;
+          p += n * sz;
+          val = '[array]';
+        }
+      } else if (type === 0) { val = b.readUInt8(p); p += 1; }
+      else if (type === 1) { val = b.readInt8(p); p += 1; }
+      else if (type === 2) { val = b.readUInt16LE(p); p += 2; }
+      else if (type === 3) { val = b.readInt16LE(p); p += 2; }
+      else if (type === 4) val = u32();
+      else if (type === 5) val = i32();
+      else if (type === 6) val = f32();
+      else if (type === 7) { val = b.readUInt8(p) !== 0; p += 1; }
+      else if (type === 10) val = u64();
+      else if (type === 11) { val = Number(b.readBigInt64LE(p)); p += 8; }
+      else if (type === 12) { val = b.readDoubleLE(p); p += 8; }
+      else break;
+      if (p > b.length) break;
+      kv[key] = val;
+      if (key === 'general.name') out.name = String(val);
+      if (key === 'general.architecture') out.arch = String(val);
+      if (key === 'general.parameter_count') out.params = Number(val) || 0;
+      if (key === 'general.file_type') out.fileType = Number(val) || 0;
+    }
+    const arch = out.arch;
+    if (arch) {
+      const num = (suffix) => Number(kv[arch + suffix]) || 0;
+      out.nativeCtx = num('.context_length') || out.nativeCtx;
+      out.context = out.nativeCtx;
+      out.layers = num('.block_count') || out.layers;
+      out.heads = num('.attention.head_count') || out.heads;
+      out.kvHeads = num('.attention.head_count_kv') || out.kvHeads;
+      out.keyLen = num('.attention.key_length') || out.keyLen;
+      out.valueLen = num('.attention.value_length') || out.valueLen;
+      out.experts = num('.expert_count') || out.experts;
+      out.headDim = out.keyLen || (out.heads ? Math.round((num('.embedding_length') || 0) / out.heads) : 0);
+      if (!out.kvHeads) out.kvHeads = out.heads;
+    }
+    if (!out.nativeCtx && out.context) out.nativeCtx = out.context;
+    const ft = out.fileType;
+    const quants = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 7: 'Q8_0', 8: 'Q5_0', 9: 'Q5_1', 10: 'Q2_K', 11: 'Q3_K_S', 12: 'Q3_K_M', 13: 'Q3_K_L', 14: 'Q4_K_S', 15: 'Q4_K_M', 16: 'Q5_K_S', 17: 'Q5_K_M', 18: 'Q6_K', 19: 'Q8_K' };
+    out.quant = quants[ft] || '';
+    if (!out.quant) {
+      const m = path.basename(file).match(/\.(I?Q[0-9][A-Z0-9_]*|F16|F32|BF16)/i);
+      if (m) out.quant = m[1].toUpperCase();
+    }
+  } catch (err) {
+    out.error = err.message;
+  }
+  if (cacheKey) {
+    if (metaCache.size > 60) metaCache.clear();
+    metaCache.set(cacheKey, Object.assign({}, out));
+  }
+  return out;
+}
+
+// 依据 GGUF 头信息和本机可用内存给出适配评估，不设人为上限
+function modelProfile(file, hw) {
+  const meta = ggufMeta(file);
+  const mem = hw || hardware();
+  let size = 0;
+  try { size = fs.statSync(file).size; } catch (_) {}
+  const layers = Math.max(0, meta.layers || 0);
+  const kvHeads = Math.max(0, meta.kvHeads || meta.heads || 0);
+  const keyLen = Math.max(0, meta.keyLen || meta.headDim || 0);
+  const valueLen = Math.max(0, meta.valueLen || meta.headDim || 0);
+  // llama.cpp 默认 KV cache 为 F16：每 token 每层 K/V 各一份
+  const kvPerToken = layers && kvHeads && (keyLen + valueLen) ? layers * kvHeads * (keyLen + valueLen) * 2 : 0;
+  const weightsGB = size / 1024 ** 3;
+  const freeGB = Number(mem.freeGB) || 0;
+  const totalGB = Number(mem.memGB) || 0;
+  const usableGB = Math.max(0, Math.min(freeGB * 0.82, totalGB * 0.7) - weightsGB * 1.08);
+  const byMem = kvPerToken > 0 ? Math.floor((usableGB * 1024 ** 3) / kvPerToken) : 0;
+  const nativeCtx = Math.max(0, meta.nativeCtx || 0);
+  let recommendedCtx = 16384;
+  if (nativeCtx > 0) recommendedCtx = Math.min(nativeCtx, recommendedCtx);
+  if (byMem > 0) recommendedCtx = Math.min(recommendedCtx, Math.max(2048, Math.floor(byMem / 1024) * 1024));
+  if (!byMem && nativeCtx) recommendedCtx = Math.min(nativeCtx, 8192);
+  if (recommendedCtx < 2048) recommendedCtx = 2048;
+  const canLoad = weightsGB * 1.08 < Math.max(freeGB * 0.92, totalGB * 0.55);
+  let stars = 1;
+  if (canLoad && recommendedCtx >= 4096) stars = 3;
+  if (canLoad && recommendedCtx >= 8192) stars = 4;
+  if (canLoad && recommendedCtx >= 16384 && weightsGB < Math.max(freeGB * 0.55, totalGB * 0.4)) stars = 5;
+  const threads = Math.max(2, Math.min(Number(mem.cores) || 4, 8));
+  const warnings = [];
+  if (!meta.layers) warnings.push('没有读到 block_count，上下文建议会偏保守');
+  if (!meta.kvHeads) warnings.push('没有读到 KV 头数，KV 内存估算不可用');
+  if (meta.arch && /spark|mimo|qwen3/i.test(meta.arch) && !meta.layers) warnings.push('新架构元数据键名与旧解析器不同，请以实际加载结果为准');
+  if (weightsGB > freeGB * 0.9) warnings.push('模型体积接近当前空闲内存，建议先关闭其他程序');
+  return {
+    file, name: meta.name, arch: meta.arch, quant: meta.quant, size, sizeGB: Math.round(weightsGB * 100) / 100,
+    nativeCtx, layers, heads: meta.heads, kvHeads: meta.kvHeads, keyLen: meta.keyLen, valueLen: meta.valueLen,
+    experts: meta.experts, kvPerToken, byMem, recommendedCtx, threads, stars, canLoad,
+    freeGB, totalGB, warnings, metaError: meta.error || '',
+  };
+}
+
+function scanModels(dirs) {
+  const seen = new Set();
+  const out = [];
+  const walk = (dir, depth) => {
+    if (!dir || depth < 0) return;
+    let st;
+    try { st = fs.statSync(dir); } catch (_) { return; }
+    if (!st.isDirectory()) {
+      if (dir.toLowerCase().endsWith('.gguf') && !seen.has(path.resolve(dir))) {
+        seen.add(path.resolve(dir));
+        const meta = ggufMeta(dir);
+        out.push(Object.assign({ path: path.resolve(dir), size: st.size, mmproj: /mmproj/i.test(path.basename(dir)) }, meta));
+      }
+      return;
+    }
+    let ents = [];
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of ents) {
+      if (e.name.startsWith('.')) continue;
+      walk(path.join(dir, e.name), depth - 1);
+      if (out.length > 400) return;
+    }
+  };
+  for (const d of dirs || []) walk(d, 4);
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+
+// ---------------------------------------------------------------- 端口与健康检查
+
+function freePort(start) {
+  return new Promise((resolve) => {
+    const tryPort = (p) => {
+      const s = net.createServer();
+      s.once('error', () => tryPort(p + 1));
+      s.once('listening', () => s.close(() => resolve(p)));
+      s.listen(p, '127.0.0.1');
+    };
+    tryPort(start || 18080);
+  });
+}
+
+function httpJson(url, timeout) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { timeout: timeout || 2000 }, res => {
+      let s = '';
+      res.on('data', d => s += d);
+      res.on('end', () => {
+        try { resolve(JSON.parse(s)); } catch (e) { reject(e); }
+      });
+    });
+    req.on('error', reject);
+    req.on('timeout', () => { req.destroy(new Error('timeout')); });
+  });
+}
+
+async function waitHealth(port, timeoutMs, onLog) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const j = await httpJson(`http://127.0.0.1:${port}/health`, 1500);
+      if (j && (j.status === 'ok' || j.status === 'loading')) return j;
+    } catch (_) {}
+    await new Promise(r => setTimeout(r, 800));
+  }
+  throw new Error('模型服务启动超时');
+}
+
+// ---------------------------------------------------------------- 服务管理
+
+class LlamaService extends EventEmitter {
+  constructor(kind) {
+    super();
+    this.kind = kind;
+    this.proc = null;
+    this.port = 0;
+    this.model = '';
+    this.startedAt = 0;
+    this.lastLog = '';
+    this.logFile = '';
+  }
+
+  get base() { return this.port ? `http://127.0.0.1:${this.port}` : ''; }
+
+  async start(opts) {
+    const { model, ctx, gpuLayers, threads, batch, mmproj, port, kind } = opts;
+    if (!model || !fs.existsSync(model)) throw new Error('模型文件不存在：' + model);
+    if (!fs.existsSync(SERVER_EXE)) throw new Error('缺少内置推理运行时：runtime/llama/llama-server.exe');
+    await this.stop();
+    this.port = await freePort(port || 18080);
+    const args = [
+      '-m', model,
+      '--host', '127.0.0.1',
+      '--port', String(this.port),
+      '--no-webui',
+      '--jinja',
+      '--alias', 'local',
+      '--parallel', '1',
+    ];
+    if (ctx && Number(ctx) > 0) args.push('-c', String(Number(ctx)));
+    const gl = Number(gpuLayers);
+    if (gl >= 0) args.push('-ngl', String(gl === 0 ? 0 : gl));
+    else args.push('-ngl', '999');
+    if (Number(threads) > 0) args.push('-t', String(Number(threads)));
+    if (Number(batch) > 0) args.push('-b', String(Number(batch)), '-ub', String(Number(batch)));
+    if (mmproj && fs.existsSync(mmproj)) args.push('--mmproj', mmproj);
+    if (kind === 'embed') {
+      args.push('--embeddings', '--pooling', 'mean');
+      args.push('-c', String(Math.max(512, Number(ctx) || 512)));
+    }
+
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const userData = require('electron').app.getPath('appData');
+    const logDir = path.join(userData, 'AICoder', 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    this.logFile = path.join(logDir, `${kind || 'chat'}-${stamp}.log`);
+    const out = fs.openSync(this.logFile, 'a');
+    this.model = model;
+    this.startedAt = Date.now();
+    this.emit('status', { state: 'starting', kind: this.kind, model, port: this.port, message: '正在加载模型…' });
+    const proc = spawn(SERVER_EXE, args, {
+      cwd: RUNTIME_DIR,
+      windowsHide: true,
+      stdio: ['ignore', out, out],
+      env: Object.assign({}, process.env, {
+        PATH: RUNTIME_DIR + ';' + (process.env.PATH || ''),
+      }),
+    });
+    this.proc = proc;
+    proc.on('error', (err) => {
+      this.emit('status', { state: 'error', kind: this.kind, model, message: err.message, port: this.port });
+    });
+    proc.on('exit', (code) => {
+      if (this.proc === proc) {
+        this.proc = null;
+        this.emit('status', { state: code === 0 ? 'stopped' : 'error', kind: this.kind, model, port: this.port, message: code === 0 ? '模型已卸载' : '推理服务退出：' + code });
+      }
+    });
+
+    try {
+      await waitHealth(this.port, 10 * 60 * 1000, (s) => this.lastLog = s);
+      let props = null;
+      try { props = await httpJson(this.base + '/props', 3000); } catch (_) {}
+      const nCtx = props && props.default_generation_settings ? props.default_generation_settings.n_ctx : 0;
+      this.nCtx = nCtx;
+      this.emit('status', { state: 'ready', kind: this.kind, model, port: this.port, nCtx, message: '模型已加载' });
+      return { port: this.port, base: this.base, nCtx, props };
+    } catch (err) {
+      this.emit('status', { state: 'error', kind: this.kind, model, port: this.port, message: err.message });
+      await this.stop();
+      throw err;
+    } finally {
+      try { fs.closeSync(out); } catch (_) {}
+    }
+  }
+
+  async stop() {
+    const p = this.proc;
+    this.proc = null;
+    if (!p) return;
+    try {
+      if (process.platform === 'win32') {
+        spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true });
+      } else {
+        p.kill('SIGKILL');
+      }
+    } catch (_) {}
+    this.emit('status', { state: 'stopped', kind: this.kind, model: this.model, port: this.port, message: '模型已卸载' });
+  }
+
+  info() {
+    return {
+      alive: !!this.proc,
+      port: this.port,
+      model: this.model,
+      base: this.base,
+      nCtx: this.nCtx || 0,
+      uptime: this.startedAt ? Date.now() - this.startedAt : 0,
+      logFile: this.logFile,
+    };
+  }
+}
+
+// 性能探测：只提示，不拦
+function hardware() {
+  const cpus = os.cpus();
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    cpu: cpus.length ? cpus[0].model : 'unknown',
+    cores: cpus.length,
+    memGB: Math.round(os.totalmem() / 1024 / 1024 / 1024 * 10) / 10,
+    freeGB: Math.round(os.freemem() / 1024 / 1024 / 1024 * 10) / 10,
+    runtime: fs.existsSync(SERVER_EXE),
+  };
+}
+
+module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson };

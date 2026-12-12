@@ -1,0 +1,54 @@
+{
+  "name": "ai-coder-desktop",
+  "productName": "AI码匠",
+  "version": "0.1.3",
+  "description": "AI 码匠 电脑版：内置 llama.cpp 的本地编程助手",
+  "main": "main.js",
+  "author": "AI Coder",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable",
+    "pack": "electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.codeagent.desktop",
+    "productName": "AI码匠",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "core/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "runtime/**/*",
+      "package.json"
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "portable": {
+      "artifactName": "AI码匠-${version}-win-x64.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "png-to-ico": "^3.0.2"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "sherpa-onnx-node": "^2.0.4"
+  }
+}

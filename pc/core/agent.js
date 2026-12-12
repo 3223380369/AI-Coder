@@ -1,0 +1,440 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const store = require('./store');
+const runner = require('./runner');
+const research = require('./research');
+
+const TOOL_SCHEMAS = [
+  { type: 'function', function: { name: 'read_file', description: '读取工作区内一个文件的完整内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
+  { type: 'function', function: { name: 'write_file', description: '把完整内容写入工作区文件，覆盖原文件。', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
+  { type: 'function', function: { name: 'list_dir', description: '列出工作区目录内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对路径，根目录用 .' } }, required: ['path'] } } },
+  { type: 'function', function: { name: 'run_command', description: '只在本地工作区执行构建、测试、查看文件状态。禁止用它代替联网搜索，禁止执行联网研究命令。', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
+  { type: 'function', function: { name: 'search_web', description: '联网搜索首选工具。查资料、查版本、查新闻、查开源项目时必须用它，多个来源并发检索。', parameters: { type: 'object', properties: { query: { type: 'string' }, max_results: { type: 'integer' } }, required: ['query'] } } },
+  { type: 'function', function: { name: 'fetch_url', description: '抓取一个公网网页的正文，仅在搜索摘要不足时使用。', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } } },
+];
+
+const TOOL_ALIAS = {
+  web_search: 'search_web', search: 'search_web', brave_search: 'search_web',
+  web_fetch: 'fetch_url', fetch: 'fetch_url', open_url: 'fetch_url',
+  read: 'read_file', write: 'write_file', list: 'list_dir', ls: 'list_dir',
+  shell: 'run_command', bash: 'run_command', exec: 'run_command',
+};
+
+const TOOL_PROMPT = `
+你可以使用工具操作工作区和联网查资料。优先使用接口提供的原生工具调用；如果接口不可用，再输出一行 JSON，不要解释：
+联网查资料、版本、新闻、开源项目一律用 search_web；run_command 只用于本地构建和测试，不要用它执行 git ls-remote 之类的联网研究命令。
+{"tool":"read_file","path":"相对路径"}
+{"tool":"write_file","path":"相对路径","content":"完整文件内容"}
+{"tool":"list_dir","path":"."}
+{"tool":"run_command","command":"在当前工作区执行的命令"}
+{"tool":"search_web","query":"搜索词"}
+{"tool":"fetch_url","url":"https://..."}
+也可以用块格式：
+<<READ:相对路径>>
+<<WRITE:相对路径>>
+文件内容
+<<END>>
+<<LIST:相对路径>>
+<<RUN_CMD>>
+命令
+<<END>>
+<<SEARCH:搜索词>>
+<<FETCH:https://...>>
+收到工具结果后继续完成任务；不需要工具时直接回答。不要编造没有读到的文件内容。
+`;
+
+function normMessages(list) {
+  return (list || []).map(m => {
+    const role = m.role === 'assistant' ? 'assistant' : m.role === 'system' ? 'system' : (m.role === 'tool' ? 'tool' : 'user');
+    if (Array.isArray(m.content)) return { role, content: m.content };
+    return { role, content: String(m.text != null ? m.text : (m.content || '')) };
+  });
+}
+
+function msgCost(m) {
+  const c = Array.isArray(m.content) ? JSON.stringify(m.content) : String(m.content || '');
+  return Buffer.byteLength(c, 'utf8') / 3 + 8; // 约等于中文 token 数
+}
+
+// 上下文装不下时从最早的历史开始丢，保留 system、最新用户消息和最近工具结果
+function fitMessages(messages, settings) {
+  const ctx = Number(settings && settings.ctx) || 8192;
+  const budget = Math.max(1800, Math.floor((ctx - 1800) * 0.78));
+  const cost = () => messages.reduce((n, m) => n + msgCost(m), 0);
+  while (messages.length > 2 && cost() > budget) {
+    // 优先丢最早的 user/assistant 对；工具消息已靠后，尽量保留
+    let i = 1;
+    if (messages[i] && messages[i].role === 'system') i = 2;
+    messages.splice(i, 1);
+  }
+  // 单条超长时截断，避免最后一条把请求打爆
+  for (const m of messages) {
+    if (typeof m.content !== 'string') continue;
+    const max = Math.max(1200, Math.floor(budget * 0.45));
+    if (m.content.length > max) m.content = m.content.slice(0, max) + '\n…（已按上下文预算截断）';
+  }
+}
+
+// APK 0.1.2 的修复：只清理代码块外的「编号 / [编号] / 来源：编号」占位符
+function cleanPlaceholder(s) {
+  const blocks = [];
+  let src = String(s || '').replace(/```[\s\S]*?```/g, (block) => {
+    blocks.push(block);
+    return '\u0000CODE' + (blocks.length - 1) + '\u0000';
+  });
+  src = src
+    .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
+    .replace(/\[(?:K)?编号\]/g, '')
+    .replace(/【(?:来源[:：]?\s*)?编号】/g, '')
+    .replace(/（(?:来源[:：]?\s*)?编号）/g, '')
+    .replace(/，?\s*来源[:：]?\s*编号(?=[。！？\n]|$)/g, '')
+    .replace(/(?<=[。！？；])\s*编号(?=[。！？\n]|$)/g, '')
+    .replace(/\n\s*编号\s*(?=\n|$)/g, '\n')
+    .replace(/[ \t]+$/gm, '');
+  src = src.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
+  return src;
+}
+
+function findTool(text) {
+  const s = String(text || '');
+  // Spark/Qwen 等模型的 Jinja 模板会输出原生 <tool_call>name<arg_key>..</arg_key><arg_value>..</arg_value></tool_call>
+  const xml = s.match(/<tool_call>([\s\S]*?)<\/tool_call>/i);
+  if (xml) {
+    const body = xml[1].trim();
+    const nm = body.match(/^([A-Za-z0-9_]+)/);
+    if (nm) {
+      const args = { tool: nm[1] };
+      const re = /<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/gi;
+      let m;
+      while ((m = re.exec(body))) args[m[1].trim()] = m[2].trim().replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+      if (args.tool) return { tool: args, raw: xml[0] };
+    }
+    try {
+      const o = JSON.parse(body);
+      const name = o.name || o.tool;
+      if (typeof name === 'string') return { tool: Object.assign({ tool: name }, o.arguments || o.args || {}), raw: xml[0] };
+    } catch (_) {}
+  }
+  // 1) 代码块里的 JSON（模型经常把 JSON 包进 ```json）
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) {
+    try {
+      const o = JSON.parse(fence[1].trim());
+      if (o && typeof o.tool === 'string') return { tool: o, raw: fence[0] };
+    } catch (_) {}
+  }
+  // 2) 单行 JSON：逐行解析，避免 write_file 内容里的花括号截断
+  for (const line of s.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t.startsWith('{') || !/"tool"\s*:\s*"/.test(t)) continue;
+    try {
+      const o = JSON.parse(t);
+      if (o && typeof o.tool === 'string') return { tool: o, raw: line };
+    } catch (_) {}
+  }
+  // 3) 块格式
+  const read = s.match(/<<READ:([^>]+)>>/);
+  if (read) return { tool: { tool: 'read_file', path: read[1].trim() }, raw: read[0] };
+  const list = s.match(/<<LIST:([^>]+)>>/);
+  if (list) return { tool: { tool: 'list_dir', path: list[1].trim() }, raw: list[0] };
+  const write = s.match(/<<WRITE:([^>]+)>>([\s\S]*?)<<END>>/);
+  if (write) return { tool: { tool: 'write_file', path: write[1].trim(), content: write[2].replace(/^\n/, '') }, raw: write[0] };
+  const cmd = s.match(/<<RUN_CMD>>([\s\S]*?)<<END>>/);
+  if (cmd) return { tool: { tool: 'run_command', command: cmd[1].replace(/^\n/, '') }, raw: cmd[0] };
+  const srch = s.match(/<<SEARCH:([^>]+)>>/);
+  if (srch) return { tool: { tool: 'search_web', query: srch[1].trim() }, raw: srch[0] };
+  const fetchM = s.match(/<<FETCH:(https?:\/\/[^>]+)>>/);
+  if (fetchM) return { tool: { tool: 'fetch_url', url: fetchM[1].trim() }, raw: fetchM[0] };
+  return null;
+}
+
+function rmToolBlock(text, raw) {
+  if (!raw) return text;
+  return String(text).replace(raw, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function toolKey(tool) {
+  if (!tool) return '';
+  return String(tool.tool || '') + '|' + String(tool.path || tool.command || tool.url || tool.query || '');
+}
+
+async function execTool(tool, ctx) {
+  const ws = ctx.workspace || store.workspace();
+  const rel = tool.path == null ? '.' : String(tool.path);
+  try {
+    if (tool.tool === 'read_file') {
+      const text = store.readFile(rel, ws);
+      return { ok: true, output: text.length > 24000 ? text.slice(0, 20000) + '\n…（已截断 ' + (text.length - 20000) + ' 字）' : text };
+    }
+    if (tool.tool === 'write_file') {
+      const content = tool.content == null ? '' : String(tool.content);
+      if (content.length > 2 * 1024 * 1024) return { ok: false, output: '写入内容超过 2MB，已拒绝' };
+      const p = store.writeFile(rel, content, ws);
+      return { ok: true, output: '已写入 ' + rel + '（' + p + '）' };
+    }
+    if (tool.tool === 'list_dir') {
+      const t = store.tree(ws, rel, 2);
+      const lines = [];
+      const walk = (items, prefix) => {
+        for (const it of items || []) {
+          lines.push(prefix + (it.dir ? '📁 ' : '📄 ') + it.name + (it.dir ? '/' : ''));
+          if (it.children) walk(it.children, prefix + '  ');
+        }
+      };
+      walk(t.items, '');
+      return { ok: true, output: lines.slice(0, 300).join('\n') };
+    }
+    if (tool.tool === 'run_command') {
+      const r = await runner.runCommand(String(tool.command || ''), ws, 90000, { agent: true });
+      return { ok: r.ok, output: r.output || '(没有输出)' };
+    }
+    if (tool.tool === 'search_web') {
+      const q = String(tool.query || '').trim();
+      if (!q) return { ok: false, output: '搜索词为空' };
+      const r = await research.collect(q, { fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), maxPages: 4, pages: 1, budget: 60000 });
+      return { ok: r.items.length > 0, output: research.sourceBlock(r.items) || '没有检索到结果' };
+    }
+    if (tool.tool === 'fetch_url') {
+      const url = String(tool.url || '');
+      if (!/^https?:\/\//i.test(url)) return { ok: false, output: '只支持 http/https' };
+      const html = await ctx.fetchText(url, 20000);
+      const x = research.extractText(html, url);
+      return { ok: true, output: (x.title ? x.title + '\n' : '') + (x.text || '').slice(0, 20000) };
+    }
+    return { ok: false, output: '未知工具：' + tool.tool };
+  } catch (e) {
+    return { ok: false, output: '工具失败：' + e.message };
+  }
+}
+
+async function streamChat(opts) {
+  const { base, messages, settings, onDelta, onThinking, signal } = opts;
+  const body = {
+    model: 'local',
+    messages,
+    stream: true,
+    temperature: Number(settings.temperature) || 0,
+    top_p: Number(settings.topP) || 1,
+    top_k: Number(settings.topK) || 40,
+    repeat_penalty: Number(settings.repeatPenalty) || 1,
+    cache_prompt: true,
+  };
+  if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
+  if (opts.tools && opts.tools.length) {
+    body.tools = opts.tools;
+    body.tool_choice = opts.toolChoice || 'auto';
+  }
+  // 部分 GGUF（如 MiMo 蒸馏版）在该 llama.cpp 模板下不主动吐 EOS，必须给停止符，否则会一直生成到 max_tokens
+  body.stop = ['<|im_end|>', '<|endoftext|>', '</s>', '<eos>', '</text>'];
+  // llama-server 会把这些参数交给 Jinja 模板；关闭思考时 MiMo/Qwen3.5 才不会只吐 <think> 不出正文
+  if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
+  else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
+  const res = await fetch(base + '/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (process.env.AICODER_DEBUG === '1') {
+    try { require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'aicoder-last-request.json'), JSON.stringify(body, null, 2)); } catch (_) {}
+  }
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    const err = new Error('模型返回 ' + res.status + (t ? '：' + t.slice(0, 800) : ''));
+    err.status = res.status;
+    err.body = t;
+    throw err;
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder('utf-8');
+  let buf = '';
+  let full = '';
+  let thinking = '';
+  let finish = '';
+  let usage = null;
+  const toolAcc = [];
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s.startsWith('data:')) continue;
+      const data = s.slice(5).trim();
+      if (data === '[DONE]') continue;
+      try {
+        const j = JSON.parse(data);
+        if (j.usage) usage = j.usage;
+        const ch = j.choices && j.choices[0];
+        if (!ch) continue;
+        const d = ch.delta || {};
+        if (d.reasoning_content) {
+          thinking += d.reasoning_content;
+          if (opts.onThinking) opts.onThinking(thinking);
+        }
+        if (d.content) {
+          full += d.content;
+          if (onDelta) onDelta(full, d.content);
+        }
+        if (d.tool_calls && d.tool_calls.length) {
+          for (const tc of d.tool_calls) {
+            const idx = Number(tc.index) || 0;
+            if (!toolAcc[idx]) toolAcc[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
+            const slot = toolAcc[idx];
+            if (tc.id) slot.id = tc.id;
+            if (tc.type) slot.type = tc.type;
+            const f = tc.function || {};
+            if (f.name) slot.function.name = f.name;
+            if (f.arguments) slot.function.arguments += f.arguments;
+          }
+        }
+        if (ch.finish_reason) finish = ch.finish_reason;
+      } catch (_) {}
+    }
+  }
+  return { text: full, thinking, finish, usage, toolCalls: toolAcc.filter(Boolean) };
+}
+
+async function runTurn(opts) {
+  const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal } = opts;
+  const ws = opts.workspace || store.workspace();
+  const agentMode = opts.agentMode !== false;
+  let context = '';
+  if (opts.context) context += opts.context;
+  const system = (settings.systemPrompt || '') + (agentMode ? '\n\n' + TOOL_PROMPT : '') + (context ? '\n\n' + context : '');
+  const messages = [{ role: 'system', content: system }];
+  const hist = normMessages(history);
+  // 前端历史里已经包含刚发出的这条用户消息，避免重复投喂
+  if (hist.length && hist[hist.length - 1].role === 'user') {
+    const last = String(hist[hist.length - 1].content || '').trim();
+    if (last && last === String(userText || '').trim()) hist.pop();
+  }
+  for (const m of hist) messages.push(m);
+  messages.push({ role: 'user', content: userContent || userText });
+  fitMessages(messages, settings);
+
+  let answer = '';
+  let lastThinking = '';
+  let lastUsage = null;
+  let toolCount = 0;
+  let toolFails = 0;
+  const usedTools = new Set();
+  const maxSteps = Math.max(1, Math.min(20, Number(settings.agentSteps) || 8));
+  for (let step = 0; step < maxSteps; step++) {
+    let r;
+    try {
+      fitMessages(messages, settings);
+      const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= 2) ? 'none' : 'auto') : 'none';
+      r = await streamChat({ base, messages, settings, signal, tools: agentMode ? TOOL_SCHEMAS : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
+    } catch (e) {
+      // 上下文超限时只丢最早的非 system 消息重试，不写死上限
+      if (e.status === 400 && /context|too long|exceed|n_ctx|tokens/i.test(e.body || '') && messages.length > 2) {
+        messages.splice(1, 1);
+        step--;
+        continue;
+      }
+      throw e;
+    }
+    answer = r.text || '';
+    lastThinking = r.thinking || '';
+    lastUsage = r.usage || lastUsage;
+
+    // 原生 tool_calls：llama.cpp 开启 --jinja 后的标准通道，比让模型手写 JSON 稳定
+    if (agentMode && r.toolCalls && r.toolCalls.length) {
+      const calls = r.toolCalls.map((c, i) => {
+        let args = {};
+        try { args = JSON.parse(c.function.arguments || '{}'); } catch (_) {}
+        if (!args || typeof args !== 'object' || Array.isArray(args)) args = {};
+        return { id: c.id || ('call_' + (toolCount + i + 1)), rawName: c.function.name || '', name: TOOL_ALIAS[c.function.name] || c.function.name, args };
+      });
+      const assistantCalls = calls.map(c => ({ id: c.id, type: 'function', function: { name: c.rawName, arguments: JSON.stringify(c.args) } }));
+      messages.push({ role: 'assistant', content: answer, tool_calls: assistantCalls });
+      for (const c of calls) {
+        toolCount++;
+        const t = Object.assign({ tool: c.name }, c.args);
+        const key = toolKey(t);
+        let result;
+        if (!c.name) result = { ok: false, output: '模型返回了空工具名' };
+        else if (usedTools.has(key)) result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
+        else {
+          usedTools.add(key);
+          if (onTool) onTool({ name: t.tool, args: t });
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings });
+        }
+        if (onTool) onTool({ name: t.tool, args: t, result });
+        if (result && result.ok) toolFails = 0; else toolFails++;
+        messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, 6000) });
+      }
+      answer = '';
+      if (step >= maxSteps - 1) break;
+      continue;
+    }
+
+    const t = agentMode ? findTool(answer) : null;
+    if (!t) break;
+    toolCount++;
+    const clean = rmToolBlock(answer, t.raw);
+    if (clean && onDelta) onDelta(clean, '');
+    const key = toolKey(t.tool);
+    if (usedTools.has(key)) {
+      const result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
+      if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
+      messages.push({ role: 'assistant', content: answer });
+      messages.push({ role: 'user', content: '[工具结果]\n' + result.output + '\n\n请根据结果继续，直接给最终答案。' });
+      answer = '';
+      continue;
+    }
+    usedTools.add(key);
+    if (onTool) onTool({ name: t.tool.tool, args: t.tool });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings });
+    if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
+    if (result && result.ok) toolFails = 0; else toolFails++;
+    messages.push({ role: 'assistant', content: answer });
+    messages.push({ role: 'user', content: '[工具结果]\n' + (result.output || '') + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
+    answer = '';
+    if (step >= maxSteps - 1) break;
+  }
+  // 工具轮用完但模型还没给正文：收掉 tools，强制收尾
+  if (!answer && toolCount > 0) {
+    try {
+      const r = await streamChat({
+        base, messages: messages.concat([{ role: 'user', content: '请根据以上工具结果，直接给出最终答案，不要再调用工具。' }]),
+        settings, signal, tools: null, toolChoice: 'none', onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking,
+      });
+      answer = r.text || '';
+      lastUsage = r.usage || lastUsage;
+    } catch (_) {}
+  }
+  answer = cleanPlaceholder(answer || '');
+  if (!answer) {
+    answer = lastThinking
+      ? '模型只输出了思考过程，没有给出正文；请把「最大生成」调大，或关闭深度思考后重试。'
+      : '任务没有产生最终回答。';
+  }
+  return { answer, tools: toolCount, usage: lastUsage };
+}
+
+async function complete(base, messages, settings, signal) {
+  const body = {
+    model: 'local', messages, stream: false,
+    temperature: Number(settings.temperature) || 0,
+    top_p: Number(settings.topP) || 1,
+    top_k: Number(settings.topK) || 40,
+    repeat_penalty: Number(settings.repeatPenalty) || 1,
+  };
+  if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
+  else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
+  if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
+  const res = await fetch(base + '/v1/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')));
+  const j = await res.json();
+  return (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+}
+
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, findTool, execTool, normMessages, TOOL_PROMPT };

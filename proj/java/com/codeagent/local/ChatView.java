@@ -54,6 +54,9 @@ public class ChatView extends LinearLayout implements Agent.Listener {
 
     private TextView streamView;
     private boolean streaming = false;
+    private volatile String lastStreamText = "";
+    private volatile long lastStreamUi = 0L;
+    private boolean stickBottom = true;
 
     // 附件：一次只带一个（一张图 / 一个文本文件 / 一段语音转写），发完即清
     private String pendingImage = null;
@@ -76,6 +79,15 @@ public class ChatView extends LinearLayout implements Agent.Listener {
 
         scroll = new ScrollView(ctx);
         scroll.setFillViewport(true);
+        // 只有用户本来就在底部时才自动跟随；翻旧消息时不再被流式输出强行拽回底部（这是「UI 老跳」的主因）。
+        scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View v, int sx, int sy, int osx, int osy) {
+                View child = scroll.getChildAt(0);
+                if (child == null) return;
+                stickBottom = (sy + scroll.getHeight() + Util.dp(ctx, 48)) >= child.getHeight();
+            }
+        });
         list = new LinearLayout(ctx);
         list.setOrientation(VERTICAL);
         int p = Util.dp(ctx, 12);
@@ -380,6 +392,7 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         lp.bottomMargin = Util.dp(ctx, 12);
         row.setLayoutParams(lp);
         list.addView(row);
+        stickBottom = true;
         scrollBottom();
     }
 
@@ -397,7 +410,8 @@ public class ChatView extends LinearLayout implements Agent.Listener {
             streamView.setLayoutParams(lp);
             list.addView(streamView);
         }
-        streamView.setText(visiblePart(text));
+        String shown = visiblePart(text);
+        streamView.setText(shown.length() == 0 ? "⏳ 模型正在工作…" : shown);
         scrollBottom();
     }
 
@@ -516,6 +530,7 @@ public class ChatView extends LinearLayout implements Agent.Listener {
     }
 
     private void scrollBottom() {
+        if (!stickBottom) return;
         ui.post(new Runnable() {
             @Override
             public void run() {
@@ -545,9 +560,15 @@ public class ChatView extends LinearLayout implements Agent.Listener {
                 // 否则新一轮会复用它，文字就出现在这轮问题上面了。
                 if (streamView != null) {
                     String leftover = streamView.getText() == null ? "" : streamView.getText().toString();
-                    finishStream(leftover);
+                    // 残留的只是草稿，不要当正式答案落盘
+                    if (leftover.trim().length() > 0) keepDraftNote(leftover);
+                    list.removeView(streamView);
+                    streamView = null;
                 }
                 streaming = true;
+                lastStreamText = "";
+                lastStreamUi = 0L;
+                stickBottom = true;
                 showStream("");
             }
         });
@@ -555,10 +576,15 @@ public class ChatView extends LinearLayout implements Agent.Listener {
 
     @Override
     public void onAssistantDelta(final String full) {
+        lastStreamText = full == null ? "" : full;
+        final long now = System.currentTimeMillis();
+        // 每个 token 都重建 UI + 滚到底 = 肉眼可见的跳动。合并成约 10fps 的刷新。
+        if (now - lastStreamUi < 100) return;
+        lastStreamUi = now;
         ui.post(new Runnable() {
             @Override
             public void run() {
-                if (streaming) showStream(full);
+                if (streaming) showStream(lastStreamText);
             }
         });
     }
@@ -569,6 +595,8 @@ public class ChatView extends LinearLayout implements Agent.Listener {
             @Override
             public void run() {
                 streaming = false;
+                lastStreamText = "";
+                stickBottom = true;
                 finishStream(full);
                 // 读完就念：设置里开着 TTS 才念，且只念最终答案
                 if (host != null && full != null && full.trim().length() > 0) {
@@ -584,12 +612,26 @@ public class ChatView extends LinearLayout implements Agent.Listener {
             @Override
             public void run() {
                 streaming = false;
+                lastStreamText = "";
+                // 以前这里直接把整块删掉，用户看到的就是「答案凭空消失，只剩一条过程提示」。
+                // 现在把草稿压成一条可追溯的提示，再清掉流式块：内容不会凭空没了，也不会重复占一屏。
                 if (streamView != null) {
+                    String draft = streamView.getText() == null ? "" : streamView.getText().toString();
+                    if (draft.trim().length() > 0) keepDraftNote(draft);
                     list.removeView(streamView);
                     streamView = null;
                 }
             }
         });
+    }
+
+    /** 未采用的草稿压成一条短提示，保留可追溯性，避免整段答案凭空消失。 */
+    private void keepDraftNote(String draft) {
+        String one = draft.replaceAll("\\s+", " ").trim();
+        // 只是工具命令（<<RESEARCH: …>>）就别伪装成「草稿答案」，后面的研究进度已经说明它在干什么
+        if (one.contains("<<")) return;
+        if (one.length() > 220) one = one.substring(0, 220) + "…";
+        note("📝 这一版草稿没被采用（正在按核对结果重写）：" + one);
     }
 
     @Override

@@ -38,24 +38,27 @@ public class DeviceProfile {
     }
 
     private void tune() {
+        // 上下文和输出额度一律往宽里给：小模型被 2K/1.5K 卡住时，
+        // 证据题会只剩几十个 token 作答空间，表现就是「答到一半断掉」或干脆拒答。
         if (totalMb < 6000) {
-            ctx = 4096; evidenceBudget = 3000; evidenceSegments = 4;
-            maxTokens = 512; drillPages = 0; rounds = 2;
-        } else if (totalMb < 8000) {
-            ctx = 8192; evidenceBudget = 3600; evidenceSegments = 5;
-            maxTokens = 768; drillPages = 1; rounds = 3;
-        } else if (totalMb < 12000) {
-            ctx = 16384; evidenceBudget = 4200; evidenceSegments = 6;
+            ctx = 8192; evidenceBudget = 4000; evidenceSegments = 6;
             maxTokens = 1024; drillPages = 1; rounds = 3;
-        } else if (totalMb < 16000) {
-            ctx = 16384; evidenceBudget = 6000; evidenceSegments = 8;
-            maxTokens = 1536; drillPages = 2; rounds = 3;
+        } else if (totalMb < 8000) {
+            ctx = 16384; evidenceBudget = 7000; evidenceSegments = 8;
+            maxTokens = 2048; drillPages = 1; rounds = 3;
+        } else if (totalMb < 12000) {
+            ctx = 16384; evidenceBudget = 9000; evidenceSegments = 10;
+            maxTokens = 3072; drillPages = 2; rounds = 3;
+        } else if (totalMb < 18000) {
+            // 16G 机型：不再由代码写死 20K，直接给到 32K；内存不够时由加载前的真实内存检查决定是否拒绝。
+            ctx = 32768; evidenceBudget = 16000; evidenceSegments = 14;
+            maxTokens = 4096; drillPages = 3; rounds = 4;
         } else if (totalMb < 24000) {
-            ctx = 24576; evidenceBudget = 6000; evidenceSegments = 8;
-            maxTokens = 1536; drillPages = 2; rounds = 4;
+            ctx = 32768; evidenceBudget = 16000; evidenceSegments = 14;
+            maxTokens = 4096; drillPages = 3; rounds = 4;
         } else {
-            ctx = 32768; evidenceBudget = 8000; evidenceSegments = 10;
-            maxTokens = 2048; drillPages = 2; rounds = 4;
+            ctx = 49152; evidenceBudget = 20000; evidenceSegments = 16;
+            maxTokens = 4096; drillPages = 3; rounds = 4;
         }
 
         // 再用「当前可用内存」兜一次底：留 1.2GB 给系统和 App 自身
@@ -70,18 +73,24 @@ public class DeviceProfile {
             ctx = pick;
         }
 
-        int want = Math.max(2, cores - 2);
-        threads = Math.min(want, totalMb >= 16000 ? 8 : 6);
+        // 不扣核：手机几个核就用几个核，热了由系统降频，不在代码里先砍两核。
+        threads = Math.max(1, Math.min(cores, 8));
 
-        // 模型已知时再收一次口：上下文不能超过模型原生窗口，也不能超过「可用内存 - 权重 - KV」的真实上限。
-        // 这一层完全按 llama.cpp 报出的层数/KV 头/头维算，换 9B、换别的架构都自动对得上。
+        // 模型已知时再收一次口：上下文不能超过模型原生窗口，也不能超过「内存池 - 权重 - KV」的真实上限。
+        // 注意：这里按「可用内存」和「总内存的 55%」取大的那个当内存池。
+        // 只看 availMem 会踩坑：模型已经加载时权重算在已用内存里，再扣一次权重就会把 16G 机误判成只能开 2K。
         if (ModelProfile.known) {
-            int cap = ModelProfile.maxCtxFor(availMb);
+            int cap = ModelProfile.maxCtxFor(availMb, totalMb);
             if (ModelProfile.ctxTrain > 0) {
                 cap = cap <= 0 ? ModelProfile.ctxTrain : Math.min(cap, ModelProfile.ctxTrain);
             }
+            // 大内存机器给一个最低保障：4B 级模型在 12G 以上至少留 16K，
+            // 否则 2K 上下文会让每轮回答只剩几十个 token，用户看到的就是「回答被截断」。
+            if (cap > 0 && cap < 16384 && totalMb >= 12000 && ModelProfile.sizeBytes <= 6L * 1024 * 1024 * 1024) {
+                cap = Math.min(16384, ModelProfile.ctxTrain > 0 ? ModelProfile.ctxTrain : 16384);
+            }
             if (cap > 0 && cap < ctx) {
-                int[] ladder = {2048, 3072, 4096, 6144, 8192, 12288, 16384, 20480, 24576, 32768};
+                int[] ladder = {2048, 3072, 4096, 6144, 8192, 12288, 16384, 20480, 24576, 32768, 49152, 65536};
                 int pick = 2048;
                 for (int v : ladder) {
                     if (v <= cap) pick = v;
