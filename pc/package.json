@@ -1,7 +1,7 @@
 {
   "name": "ai-coder-desktop",
   "productName": "AI码匠",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "AI 码匠 电脑版：内置 llama.cpp 的本地编程助手",
   "main": "main.js",
   "author": "AI Coder",
@@ -25,6 +25,14 @@
       "renderer/**/*",
       "assets/**/*",
       "runtime/**/*",
+      "!runtime/**/*.gguf",
+      "!runtime/**/*.onnx",
+      "!runtime/**/*.safetensors",
+      "!runtime/**/*.pt",
+      "!runtime/**/*.pth",
+      "!runtime/**/*.tar.bz2",
+      "!runtime/asr/**/model.*",
+      "!models/**/*",
       "package.json"
     ],
     "asar": false,
@@ -37,7 +45,8 @@
           ]
         }
       ],
-      "icon": "assets/icon.ico"
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false
     },
     "portable": {
       "artifactName": "AI码匠-${version}-win-x64.exe"
@@ -53,3 +62,4 @@
     "sherpa-onnx-node": "^2.0.4"
   }
 }
+

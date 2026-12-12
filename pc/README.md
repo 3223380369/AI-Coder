@@ -23,6 +23,7 @@ npm start
 
 内置工具随 EXE 打包（`tools/*.js`），启动即加载，目前包括：
 
+- 研究编排：`deep_research`（planner 拆题 → reader 分别联网检索提炼 → 主模型汇总，带编号来源）
 - 文件/代码：`glob_files`、`grep_files`、`code_outline`、`binary_inspect`、`download_file`
 - 安全审计（防御性）：`security_audit`、`dependency_audit`、`http_audit`
 - 媒体：`media_probe`、`tts_file`、`image_edit`、`image_generate`、`video_compose`、`video_edit`、`audio_edit`

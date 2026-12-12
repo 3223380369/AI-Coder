@@ -26,6 +26,7 @@ const TOOL_ALIAS = {
 const TOOL_PROMPT = `
 你可以使用工具操作工作区和联网查资料。优先使用接口提供的原生工具调用；如果接口不可用，再输出一行 JSON，不要解释：
 联网查资料、版本、新闻、开源项目一律用 search_web；run_command 只用于本地构建和测试，不要用它执行 git ls-remote 之类的联网研究命令。
+需要多来源核对、拆子问题的研究，优先用 deep_research：它会自动 planner 拆题 → reader 分别检索提炼 → 主模型汇总，不要自己先手工 search_web。
 {"tool":"read_file","path":"相对路径"}
 {"tool":"write_file","path":"相对路径","content":"完整文件内容"}
 {"tool":"list_dir","path":"."}
@@ -210,7 +211,7 @@ async function execTool(tool, ctx) {
       const x = research.extractText(html, url);
       return { ok: true, output: (x.title ? x.title + '\n' : '') + (x.text || '').slice(0, 20000) };
     }
-    const extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings() });
+    const extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), base: ctx.base, complete: ctx.complete, signal: ctx.signal });
     if (extra) return extra;
     return { ok: false, output: '未知工具：' + tool.tool };
   } catch (e) {
@@ -376,7 +377,7 @@ async function runTurn(opts) {
         else {
           usedTools.add(key);
           if (onTool) onTool({ name: t.tool, args: t });
-          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings });
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal });
         }
         if (onTool) onTool({ name: t.tool, args: t, result });
         if (result && result.ok) toolFails = 0; else toolFails++;
@@ -403,7 +404,7 @@ async function runTurn(opts) {
     }
     usedTools.add(key);
     if (onTool) onTool({ name: t.tool.tool, args: t.tool });
-    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal });
     if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
