@@ -167,31 +167,46 @@ function modelProfile(file, hw) {
   };
 }
 
-function scanModels(dirs) {
-  const seen = new Set();
+function scanModels(dirs, opts) {
+  const o = opts || {};
+  const maxDepth = Math.max(1, Math.min(64, Number(o.depth) || 12));
+  const maxFiles = Math.max(1, Math.min(20000, Number(o.limit) || 2000));
+  const seenFile = new Set();
+  const seenDir = new Set();
   const out = [];
+  const skip = new Set(['node_modules', '.git', 'dist', 'build', 'out', '__pycache__', '.cache']);
+  const addFile = (file) => {
+    const real = (() => { try { return fs.realpathSync(file); } catch (_) { return path.resolve(file); } })();
+    if (seenFile.has(real) || !/\.gguf$/i.test(real)) return;
+    seenFile.add(real);
+    let st; try { st = fs.statSync(real); } catch (_) { return; }
+    if (!st.isFile()) return;
+    const meta = ggufMeta(real);
+    const base = path.basename(real);
+    out.push(Object.assign({}, meta, { path: real, name: base, file: base, size: st.size, mmproj: /mmproj|projector|vision-encoder/i.test(base) }));
+  };
   const walk = (dir, depth) => {
-    if (!dir || depth < 0) return;
-    let st;
-    try { st = fs.statSync(dir); } catch (_) { return; }
-    if (!st.isDirectory()) {
-      if (dir.toLowerCase().endsWith('.gguf') && !seen.has(path.resolve(dir))) {
-        seen.add(path.resolve(dir));
-        const meta = ggufMeta(dir);
-        out.push(Object.assign({ path: path.resolve(dir), size: st.size, mmproj: /mmproj/i.test(path.basename(dir)) }, meta));
-      }
-      return;
-    }
+    if (!dir || depth < 0 || out.length >= maxFiles) return;
+    let real; try { real = fs.realpathSync(dir); } catch (_) { return; }
+    if (seenDir.has(real)) return;
+    seenDir.add(real);
+    let st; try { st = fs.statSync(real); } catch (_) { return; }
+    if (st.isFile()) { addFile(real); return; }
+    if (!st.isDirectory()) return;
     let ents = [];
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    try { ents = fs.readdirSync(real, { withFileTypes: true }); } catch (_) { return; }
     for (const e of ents) {
-      if (e.name.startsWith('.')) continue;
-      walk(path.join(dir, e.name), depth - 1);
-      if (out.length > 400) return;
+      if (out.length >= maxFiles) return;
+      if (e.name.startsWith('.') || skip.has(e.name)) continue;
+      const p = path.join(real, e.name);
+      let isDir = e.isDirectory();
+      if (e.isSymbolicLink()) { try { isDir = fs.statSync(p).isDirectory(); } catch (_) { continue; } }
+      if (isDir) walk(p, depth - 1);
+      else addFile(p);
     }
   };
-  for (const d of dirs || []) walk(d, 4);
-  out.sort((a, b) => a.name.localeCompare(b.name));
+  for (const d of dirs || []) walk(String(d || '').trim(), maxDepth);
+  out.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
   return out;
 }
 

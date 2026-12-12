@@ -178,6 +178,7 @@
                 <div class="model-list" id="modelList"></div>
                 <div class="row actions">
                   <button id="btnAddModelDir" class="small-btn">添加模型目录</button>
+                  <button id="btnAddModelFile" class="small-btn">添加模型文件</button>
                   <button id="btnLoadModel" class="small-btn primary">加载模型</button>
                   <button id="btnUnloadModel" class="small-btn">卸载</button>
                   <button id="btnModelEval" class="small-btn">适配评估</button>
@@ -204,6 +205,21 @@
                 <div class="row"><label class="check"><input id="setShowThinking" type="checkbox" /> 显示思考过程（可折叠）</label></div>
                 <div class="row"><label>系统提示词</label><textarea id="setSystem" rows="5"></textarea></div>
                 <div class="row actions"><button id="btnSaveSettings" class="small-btn primary">保存设置</button><span class="muted" id="saveHint"></span></div>
+              </div>
+
+              <div class="setting-card">
+                <div class="card-head"><h3>工具与动态参数</h3><span class="muted">bundle + 首次启动下载</span></div>
+                <div class="grid2">
+                  <div class="row"><label>工具包清单 URL</label><input id="setToolPackUrl" type="text" placeholder="https://…/tools.json（留空不联网）" /></div>
+                  <div class="row"><label>模型扫描深度</label><input id="setScanDepth" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>模型扫描上限</label><input id="setScanLimit" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>工具输出上限（字）</label><input id="setToolOutCap" type="number" min="2000" step="1000" /></div>
+                  <div class="row"><label>写入上限（MB）</label><input id="setWriteCap" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="50" step="50" /></div>
+                </div>
+                <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><span class="muted" id="toolListHint"></span></div>
+                <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6"></div>
+                <div class="muted">只填可信的 https 清单；远程工具会在本机执行，等同安装插件。</div>
               </div>
 
               <div class="setting-card">

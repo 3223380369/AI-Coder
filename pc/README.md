@@ -19,6 +19,26 @@ npm start
 - 「生成」：本地 TTS、图片+旁白合成视频、视频抽帧、媒体信息
 - 依赖 `@ffmpeg-installer/ffmpeg` 与 `sherpa-onnx-node`，打包时随 `node_modules` 一起带入
 
+## 可调用工具
+
+内置工具随 EXE 打包（`tools/*.js`），启动即加载：`glob_files`、`grep_files`、`download_file`、`media_probe`、`tts_file`。用户也可以把自己的工具放进 `%APPDATA%/AICoder/tools`，或在「设置 → 工具与动态参数」填一个可信的 https 清单 URL，首次启动/保存时按清单下载到该目录。
+
+清单格式：
+
+```json
+{
+  "tools": [
+    { "file": "json_format.js", "url": "https://example.com/tools/json_format.js", "sha256": "可选" }
+  ]
+}
+```
+
+每个工具模块导出 `{ name, description, parameters, run }`，`parameters` 用 OpenAI function schema。远程工具会在本机执行，等同安装插件，只填可信来源。
+
+## 动态发现
+
+模型目录不再写死盘符：支持「添加模型目录」「添加模型文件」、递归扫描深度/上限（设置里可改）、符号链接与去重。扫描显示文件名，不再被 GGUF 元数据里的模型名覆盖。
+
 ## 打包
 
 ```powershell

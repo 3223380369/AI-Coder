@@ -5,6 +5,7 @@ const path = require('path');
 const store = require('./store');
 const runner = require('./runner');
 const research = require('./research');
+const toolbox = require('./toolbox');
 
 const TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'read_file', description: '读取工作区内一个文件的完整内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
@@ -60,8 +61,10 @@ function msgCost(m) {
 
 // 上下文装不下时从最早的历史开始丢，保留 system、最新用户消息和最近工具结果
 function fitMessages(messages, settings) {
-  const ctx = Number(settings && settings.ctx) || 8192;
-  const budget = Math.max(1800, Math.floor((ctx - 1800) * 0.78));
+  const ctx = Number(settings && settings.ctx) || 32768;
+  const reserve = Math.max(800, Number(settings && settings.promptReserve) || 1800);
+  const fill = Math.min(0.98, Math.max(0.5, Number(settings && settings.contextFill) || 0.9));
+  const budget = Math.max(1800, Math.floor((ctx - reserve) * fill));
   const cost = () => messages.reduce((n, m) => n + msgCost(m), 0);
   while (messages.length > 2 && cost() > budget) {
     // 优先丢最早的 user/assistant 对；工具消息已靠后，尽量保留
@@ -162,15 +165,19 @@ function toolKey(tool) {
 
 async function execTool(tool, ctx) {
   const ws = ctx.workspace || store.workspace();
+  const settings = ctx.settings || store.getSettings();
   const rel = tool.path == null ? '.' : String(tool.path);
+  const outCap = Math.max(2000, Number(settings.toolOutputCap) || 24000);
+  const writeCap = Math.max(1, Number(settings.writeCapMb) || 2) * 1024 * 1024;
+  const listCap = Math.max(50, Number(settings.listCap) || 300);
   try {
     if (tool.tool === 'read_file') {
       const text = store.readFile(rel, ws);
-      return { ok: true, output: text.length > 24000 ? text.slice(0, 20000) + '\n…（已截断 ' + (text.length - 20000) + ' 字）' : text };
+      return { ok: true, output: text.length > outCap ? text.slice(0, Math.max(1, outCap - 4000)) + '\n…（已截断 ' + (text.length - outCap + 4000) + ' 字）' : text };
     }
     if (tool.tool === 'write_file') {
       const content = tool.content == null ? '' : String(tool.content);
-      if (content.length > 2 * 1024 * 1024) return { ok: false, output: '写入内容超过 2MB，已拒绝' };
+      if (content.length > writeCap) return { ok: false, output: '写入内容超过 ' + Math.round(writeCap / 1048576 * 10) / 10 + 'MB，已拒绝；可在设置里调大 writeCapMb' };
       const p = store.writeFile(rel, content, ws);
       return { ok: true, output: '已写入 ' + rel + '（' + p + '）' };
     }
@@ -184,7 +191,7 @@ async function execTool(tool, ctx) {
         }
       };
       walk(t.items, '');
-      return { ok: true, output: lines.slice(0, 300).join('\n') };
+      return { ok: true, output: lines.slice(0, listCap).join('\n') };
     }
     if (tool.tool === 'run_command') {
       const r = await runner.runCommand(String(tool.command || ''), ws, 90000, { agent: true });
@@ -203,6 +210,8 @@ async function execTool(tool, ctx) {
       const x = research.extractText(html, url);
       return { ok: true, output: (x.title ? x.title + '\n' : '') + (x.text || '').slice(0, 20000) };
     }
+    const extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings() });
+    if (extra) return extra;
     return { ok: false, output: '未知工具：' + tool.tool };
   } catch (e) {
     return { ok: false, output: '工具失败：' + e.message };
@@ -305,7 +314,10 @@ async function runTurn(opts) {
   const agentMode = opts.agentMode !== false;
   let context = '';
   if (opts.context) context += opts.context;
-  const system = (settings.systemPrompt || '') + (agentMode ? '\n\n' + TOOL_PROMPT : '') + (context ? '\n\n' + context : '');
+  const extraPrompt = toolbox.prompt();
+  const system = (settings.systemPrompt || '')
+    + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
+    + (context ? '\n\n' + context : '');
   const messages = [{ role: 'system', content: system }];
   const hist = normMessages(history);
   // 前端历史里已经包含刚发出的这条用户消息，避免重复投喂
@@ -329,7 +341,8 @@ async function runTurn(opts) {
     try {
       fitMessages(messages, settings);
       const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= 2) ? 'none' : 'auto') : 'none';
-      r = await streamChat({ base, messages, settings, signal, tools: agentMode ? TOOL_SCHEMAS : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
+      const extra = toolbox.schemas();
+    r = await streamChat({ base, messages, settings, signal, tools: agentMode ? TOOL_SCHEMAS.concat(extra) : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
     } catch (e) {
       // 上下文超限时只丢最早的非 system 消息重试，不写死上限
       if (e.status === 400 && /context|too long|exceed|n_ctx|tokens/i.test(e.body || '') && messages.length > 2) {

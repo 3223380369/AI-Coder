@@ -14,10 +14,23 @@ const kb = require('./core/kb');
 const agent = require('./core/agent');
 const runner = require('./core/runner');
 const media = require('./core/media');
+const toolbox = require('./core/toolbox');
 
 app.setName('AI码匠');
 const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) app.quit();
+if (!gotLock) {
+  // 第二个实例直接退出，不能继续走到 createWindow / 调试端口监听，
+  // 否则就会出现 listen EADDRINUSE 127.0.0.1:8790 的主进程异常弹窗。
+  app.quit();
+  process.exit(0);
+}
+app.on('second-instance', () => {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+});
 
 let win = null;
 let chatSvc = null;
@@ -252,11 +265,17 @@ function registerIpc() {
   });
 
   ipcMain.handle('settings:get', () => store.getSettings());
-  ipcMain.handle('settings:save', (e, patch) => {
+  ipcMain.handle('settings:save', async (e, patch) => {
     const s = store.saveSettings(patch);
     setupResearchSession();
-    return s;
+    const pack = await toolbox.ensureOptional(s);
+    const tools = toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source }));
+    return Object.assign({}, s, { toolPack: pack, tools });
   });
+
+  ipcMain.handle('tools:list', () => toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })));
+  ipcMain.handle('tools:reload', () => { toolbox.reload(); return toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })); });
+  ipcMain.handle('tools:ensurePack', async (e, force) => toolbox.ensureOptional(store.getSettings(), !!force));
 
   ipcMain.handle('dialog:folder', async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
@@ -338,7 +357,10 @@ function registerIpc() {
   });
 
   ipcMain.handle('models:scan', (e, dirs) => {
-    try { return models.scanModels(dirs || store.getSettings().modelDirs); } catch (err) { return { error: err.message }; }
+    try {
+      const s = store.getSettings();
+      return models.scanModels(dirs || s.modelDirs, { depth: s.modelScanDepth, limit: s.modelScanLimit });
+    } catch (err) { return { error: err.message }; }
   });
   ipcMain.handle('models:profile', (e, file) => {
     try {
@@ -348,11 +370,24 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('models:addDir', async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] });
     if (r.canceled) return store.getSettings();
     const s = store.getSettings();
     const dirs = Array.from(new Set((s.modelDirs || []).concat(r.filePaths)));
     return store.saveSettings({ modelDirs: dirs });
+  });
+  ipcMain.handle('models:addFile', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'GGUF 模型', extensions: ['gguf'] }] });
+    if (r.canceled) return store.getSettings();
+    const s = store.getSettings();
+    const dirs = Array.from(new Set((s.modelDirs || []).concat(r.filePaths)));
+    return store.saveSettings({ modelDirs: dirs });
+  });
+  ipcMain.handle('models:discoverDefault', () => {
+    // 不写死某个盘符：只扫描应用数据目录下的 models/，以及用户已添加的目录。
+    const s = store.getSettings();
+    const def = path.join(app.getPath('userData'), 'models');
+    return models.scanModels(Array.from(new Set([def].concat(s.modelDirs || []))), { depth: s.modelScanDepth, limit: s.modelScanLimit });
   });
   ipcMain.handle('models:removeDir', (e, dir) => {
     const s = store.getSettings();
@@ -848,7 +883,7 @@ async function remoteChat({ base, key, model, messages, settings, signal, onDelt
 
 function startDebugServer() {
   const port = 8790;
-  http.createServer(async (req, res) => {
+  const srv = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     try {
       if (req.url === '/shot' && win) {
@@ -881,11 +916,20 @@ function startDebugServer() {
       }
       res.statusCode = 404; res.end('not found');
     } catch (e) { res.statusCode = 500; res.end(e.message); }
-  }).listen(port, '127.0.0.1');
+  });
+  srv.on('error', (e) => {
+    // 调试端口被占只影响调试接口，不能把整个主进程弹窗打断。
+    if (e && e.code !== 'EADDRINUSE') console.error('[debug server]', e.message);
+  });
+  srv.listen(port, '127.0.0.1');
 }
 
 app.whenReady().then(() => {
   store.init(app);
+  toolbox.reload();
+  toolbox.ensureOptional(store.getSettings()).then(r => {
+    if (r && r.count) console.log('[toolbox] 首次启动下载工具', r.count);
+  });
   setupAdblock();
   setupResearchSession();
   registerIpc();

@@ -929,6 +929,12 @@ function fillSettings() {
   $('#setTopK').value = s.topK;
   $('#setRepeat').value = s.repeatPenalty;
   $('#setMaxTokens').value = s.maxTokens;
+  $('#setToolPackUrl').value = s.toolPackUrl || '';
+  $('#setScanDepth').value = s.modelScanDepth || 12;
+  $('#setScanLimit').value = s.modelScanLimit || 2000;
+  $('#setToolOutCap').value = s.toolOutputCap || 24000;
+  $('#setWriteCap').value = s.writeCapMb || 2;
+  $('#setListCap').value = s.listCap || 300;
   $('#setAgentSteps').value = s.agentSteps || 8;
   $('#setDeepThinking').checked = !!s.deepThinking;
   $('#setShowThinking').checked = s.showThinking !== false;
@@ -962,6 +968,16 @@ function fillSettings() {
   }
   renderModelDirs();
   refreshKb();
+  refreshTools();
+}
+
+async function refreshTools() {
+  const r = await api.invoke('tools:list');
+  const list = Array.isArray(r) ? r : [];
+  const box = $('#toolList');
+  if (box) box.textContent = list.map(t => '• ' + t.name + ' — ' + (t.description || '') + '  [' + (t.source || '').split(/[\\/]/).pop() + ']').join('\n') || '没有加载到扩展工具';
+  const hint = $('#toolListHint');
+  if (hint) hint.textContent = list.length ? '已加载 ' + list.length + ' 个可调用工具' : '';
 }
 
 async function refreshModels() {
@@ -1057,6 +1073,12 @@ function collectSettings() {
     topK: Number($('#setTopK').value),
     repeatPenalty: Number($('#setRepeat').value),
     maxTokens: Number($('#setMaxTokens').value) || 0,
+    toolPackUrl: $('#setToolPackUrl').value.trim(),
+    modelScanDepth: Number($('#setScanDepth').value) || 12,
+    modelScanLimit: Number($('#setScanLimit').value) || 2000,
+    toolOutputCap: Number($('#setToolOutCap').value) || 24000,
+    writeCapMb: Number($('#setWriteCap').value) || 2,
+    listCap: Number($('#setListCap').value) || 300,
     agentSteps: Number($('#setAgentSteps').value) || 8,
     deepThinking: $('#setDeepThinking').checked,
     showThinking: $('#setShowThinking').checked,
@@ -1094,11 +1116,30 @@ $('#btnSaveSettings').addEventListener('click', async () => {
   toast('设置已保存');
 });
 $('#btnScanModels').addEventListener('click', refreshModels);
+$('#btnReloadTools').addEventListener('click', async () => {
+  await api.invoke('tools:reload');
+  await refreshTools();
+  toast('工具已重新加载');
+});
+$('#btnPackTools').addEventListener('click', async () => {
+  const url = $('#setToolPackUrl').value.trim();
+  if (!url) { toast('先填工具包清单 URL'); return; }
+  S.settings = await api.invoke('settings:save', Object.assign({}, S.settings, { toolPackUrl: url }));
+  const r = await api.invoke('tools:ensurePack', true);
+  await refreshTools();
+  toast(r && r.ok ? '工具包已更新 · ' + (r.count || 0) + ' 个' : '工具包下载失败：' + ((r && r.error) || '未知错误'));
+});
 $('#btnModelEval').addEventListener('click', refreshModelProfile);
 $('#btnAddModelDir').addEventListener('click', async () => {
   S.settings = await api.invoke('models:addDir');
   renderModelDirs(); refreshModels();
   if (S.settings.modelDirs && S.settings.modelDirs.length) toast('已添加目录');
+});
+$('#btnAddModelFile').addEventListener('click', async () => {
+  const before = (S.settings.modelDirs || []).length;
+  S.settings = await api.invoke('models:addFile');
+  renderModelDirs(); await refreshModels();
+  toast((S.settings.modelDirs || []).length > before ? '已添加模型文件' : '未选择文件');
 });
 $('#btnLoadModel').addEventListener('click', async () => {
   const patch = collectSettings();
