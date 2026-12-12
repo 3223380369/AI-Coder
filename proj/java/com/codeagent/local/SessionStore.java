@@ -187,6 +187,103 @@ public class SessionStore {
         return id;
     }
 
+    public static class TrashItem {
+        public String file;
+        public String title;
+        public long ts;
+        public int count;
+    }
+
+    private File trashDir() {
+        File td = new File(dir, "trash");
+        if (!td.exists()) td.mkdirs();
+        return td;
+    }
+
+    /** 只允许回收站目录里的简单 json 文件名，挡掉 ../ 和子目录。 */
+    public static boolean safeTrashName(String name) {
+        return name != null && name.matches("[A-Za-z0-9_-]+\\.json")
+                && !name.contains("..") && !name.contains("/") && !name.contains("\\");
+    }
+
+    /** 回收站列表，按删除时间倒序。 */
+    public synchronized List<TrashItem> trashItems() {
+        List<TrashItem> out = new ArrayList<TrashItem>();
+        File[] fs = trashDir().listFiles();
+        if (fs == null) return out;
+        for (File f : fs) {
+            if (f == null || !f.isFile() || !safeTrashName(f.getName()) || f.length() <= 2) continue;
+            try {
+                JSONArray arr = new JSONArray(Util.readText(f));
+                TrashItem it = new TrashItem();
+                it.file = f.getName();
+                it.title = titleOf(arr);
+                it.count = arr.length();
+                it.ts = f.lastModified();
+                out.add(it);
+            } catch (Throwable ignored) {
+            }
+        }
+        Collections.sort(out, new Comparator<TrashItem>() {
+            public int compare(TrashItem a, TrashItem b) {
+                return Long.compare(b.ts, a.ts);
+            }
+        });
+        return out;
+    }
+
+    /** 从回收站恢复成一条新会话，返回新会话 id；失败返回 null。 */
+    public synchronized String restoreTrash(String fileName) {
+        if (!safeTrashName(fileName)) return null;
+        try {
+            File f = new File(trashDir(), fileName);
+            if (!f.exists() || f.length() <= 2) return null;
+            JSONArray arr = new JSONArray(Util.readText(f));
+            String id = newId();
+            Util.writeText(fileFor(id), arr.toString());
+            JSONObject idx = readIndex();
+            JSONArray items = idx.optJSONArray("items");
+            if (items == null) items = new JSONArray();
+            JSONObject it = new JSONObject();
+            it.put("id", id);
+            it.put("title", titleOf(arr));
+            it.put("ts", System.currentTimeMillis());
+            it.put("count", arr.length());
+            items.put(it);
+            idx.put("items", items);
+            idx.put("cur", id);
+            writeIndex(idx);
+            f.delete();
+            App.append("debug_pipeline.txt", "[会话] 已从回收站恢复 " + fileName + " → " + id);
+            return id;
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[会话] 恢复回收站失败 " + fileName + "：" + t);
+            return null;
+        }
+    }
+
+    /** 彻底删除回收站里的某一条，不可恢复。 */
+    public synchronized boolean purgeTrash(String fileName) {
+        if (!safeTrashName(fileName)) return false;
+        File f = new File(trashDir(), fileName);
+        boolean ok = f.exists() && f.isFile() && f.delete();
+        if (ok) App.append("debug_pipeline.txt", "[会话] 已彻底删除回收站 " + fileName);
+        return ok;
+    }
+
+    /** 清空回收站，返回真正删掉的文件数。 */
+    public synchronized int purgeAllTrash() {
+        File[] fs = trashDir().listFiles();
+        int n = 0;
+        if (fs != null) {
+            for (File f : fs) {
+                if (f != null && f.isFile() && safeTrashName(f.getName()) && f.delete()) n++;
+            }
+        }
+        App.append("debug_pipeline.txt", "[会话] 已清空回收站 " + n + " 条");
+        return n;
+    }
+
     public synchronized void remove(String id) {
         // 删除前先留一份回收站副本：误删（自己点错/坐标点偏）还能从 sessions/trash 捞回来
         try {

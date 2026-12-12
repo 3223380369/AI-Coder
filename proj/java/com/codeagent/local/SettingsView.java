@@ -264,8 +264,6 @@ public class SettingsView extends LinearLayout {
             rebuildInfo();
         } else if (idx == 8) {
             refreshKb();
-        } else if (idx == 12) {
-            refreshModelCheck();
         }
     }
 
@@ -1498,6 +1496,12 @@ public class SettingsView extends LinearLayout {
         }));
         body.addView(row2);
 
+        body.addView(groupLabel("会话回收站"));
+        final LinearLayout trashBox = new LinearLayout(ctx);
+        trashBox.setOrientation(LinearLayout.VERTICAL);
+        body.addView(trashBox);
+        fillTrashBox(trashBox);
+
         body.addView(groupLabel("当前用量"));
         body.addView(hint(host == null ? "" : host.dataSummary() + "\n" + storeLine()));
 
@@ -1505,6 +1509,86 @@ public class SettingsView extends LinearLayout {
         body.addView(hint("清空不会动模型：gguf、whisper、投影器都在 files/models 里，"
                 + "后续研究想复用旧证据，请在清空前先到「日志与自检」里复制需要的片段。"));
         return body;
+    }
+
+    /** 会话回收站：删除会话时自动留副本，这里可恢复或彻底删除。 */
+    private void fillTrashBox(final LinearLayout box) {
+        box.removeAllViews();
+        final SessionStore store = new SessionStore(ctx);
+        java.util.List<SessionStore.TrashItem> items = store.trashItems();
+        if (items.isEmpty()) {
+            box.addView(hint("回收站是空的。删除会话时会自动留一份副本（最多 20 条）。"));
+            return;
+        }
+        java.text.SimpleDateFormat fmt =
+                new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
+        for (final SessionStore.TrashItem it : items) {
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(Util.dp(ctx, 14), Util.dp(ctx, 12),
+                    Util.dp(ctx, 14), Util.dp(ctx, 10));
+            card.setBackground(roundFill(getResources().getColor(R.color.card), 18, false));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.topMargin = Util.dp(ctx, 6);
+            card.setLayoutParams(clp);
+
+            TextView title = new TextView(ctx);
+            title.setText(it.title);
+            title.setTextSize(13.5f);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTextColor(getResources().getColor(R.color.text));
+            card.addView(title);
+
+            TextView meta = new TextView(ctx);
+            meta.setText(it.count + " 条 · 删除于 " + fmt.format(new java.util.Date(it.ts)));
+            meta.setTextSize(11.5f);
+            meta.setTextColor(getResources().getColor(R.color.sub));
+            meta.setPadding(0, Util.dp(ctx, 3), 0, Util.dp(ctx, 7));
+            card.addView(meta);
+
+            LinearLayout acts = new LinearLayout(ctx);
+            acts.setOrientation(LinearLayout.HORIZONTAL);
+            acts.addView(button("恢复", new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    String id = store.restoreTrash(it.file);
+                    if (id == null) {
+                        Toast.makeText(ctx, "恢复失败：文件可能已不存在", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(ctx, "已恢复到历史会话", Toast.LENGTH_SHORT).show();
+                    }
+                    fillTrashBox(box);
+                }
+            }));
+            acts.addView(button("彻底删除", new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    confirm("彻底删除这条会话？", "「" + it.title + "」将从回收站永久删除，不可恢复。",
+                            "彻底删除", new Runnable() {
+                                public void run() {
+                                    store.purgeTrash(it.file);
+                                    fillTrashBox(box);
+                                }
+                            });
+                }
+            }));
+            card.addView(acts);
+            box.addView(card);
+        }
+        box.addView(button("清空回收站", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirm("清空回收站？", "回收站里 " + store.trashItems().size()
+                        + " 条会话副本会被永久删除，不可恢复。", "清空回收站", new Runnable() {
+                    public void run() {
+                        int n = store.purgeAllTrash();
+                        Toast.makeText(ctx, "已彻底删除 " + n + " 条", Toast.LENGTH_SHORT).show();
+                        fillTrashBox(box);
+                    }
+                });
+            }
+        }));
     }
 
     // ---------------------------------------------------------------- 二级：子智能体 & 视频线
@@ -1729,15 +1813,35 @@ public class SettingsView extends LinearLayout {
     private LinearLayout modelListBox;
 
     private TextView modelCheckTv;
+    private volatile boolean modelCheckBusy = false;
 
     private void refreshModelCheck() {
-        if (modelCheckTv == null) return;
-        try {
-            ModelCheck.Result r = ModelCheck.assess(ctx, prefs);
-            modelCheckTv.setText("【" + r.verdict + "】\n" + r.body + "\n建议：\n" + r.advice);
-        } catch (Throwable t) {
-            modelCheckTv.setText("评估失败：" + t);
-        }
+        final TextView tv = modelCheckTv;
+        if (tv == null) return;
+        if (modelCheckBusy) return;
+        modelCheckBusy = true;
+        tv.setText("评估中…正在读取模型头和内存预算，稍等");
+        final Prefs snapshot = prefs;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String text;
+                try {
+                    ModelCheck.Result r = ModelCheck.assess(ctx, snapshot);
+                    text = "【" + r.verdict + "】\n" + r.body + "\n建议：\n" + r.advice;
+                } catch (Throwable t) {
+                    text = "评估失败：" + t;
+                }
+                final String out = text;
+                tv.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        tv.setText(out);
+                        modelCheckBusy = false;
+                    }
+                });
+            }
+        }, "model-check").start();
     }
 
     private LinearLayout buildModelMgrPage() {
@@ -1749,6 +1853,7 @@ public class SettingsView extends LinearLayout {
         modelCheckTv.setTextSize(12.5f);
         modelCheckTv.setTextColor(getResources().getColor(R.color.text));
         modelCheckTv.setLineSpacing(Util.dp(ctx, 3), 1f);
+        modelCheckTv.setText("点「重新评估」读取模型头与内存预算；不会阻塞文件列表。");
         body.addView(modelCheckTv);
         body.addView(button("重新评估", new OnClickListener() {
             @Override
@@ -1756,7 +1861,6 @@ public class SettingsView extends LinearLayout {
                 refreshModelCheck();
             }
         }));
-        refreshModelCheck();
 
         body.addView(groupLabel("模型文件（files/models）"));
         body.addView(hint("这里能看到每个 gguf/bin 的体积和它当前的用途。设为主模型只改配置，不会立刻加载；"
@@ -2357,10 +2461,14 @@ public class SettingsView extends LinearLayout {
 
     /** 破坏性操作一律二次确认，文案写明「删什么、留什么」。 */
     private void confirm(String title, String msg, final Runnable ok) {
+        confirm(title, msg, "确认清空", ok);
+    }
+
+    private void confirm(String title, String msg, String positive, final Runnable ok) {
         new AlertDialog.Builder(ctx)
                 .setTitle(title)
                 .setMessage(msg)
-                .setPositiveButton("确认清空", new android.content.DialogInterface.OnClickListener() {
+                .setPositiveButton(positive, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
                         ok.run();

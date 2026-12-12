@@ -646,6 +646,17 @@ static void run_generate(Engine * e, const std::string & p, const std::string & 
             first_ids += std::to_string((int) id) + "[" + piece + "] ";
         }
         if (llama_vocab_is_eog(e->vocab, id)) break;
+        // 有些蒸馏/转换模型没有把 <|im_end|> 标成 EOG，会一直生成到 max_tokens。
+        // 和 PC 版保持同一套兜底停止符，避免回答后面拖出一长串乱码。
+        {
+            char sbuf[64];
+            int32_t slen = llama_token_to_piece(e->vocab, id, sbuf, (int32_t) sizeof(sbuf) - 1, 0, true);
+            if (slen > 0) {
+                std::string piece(sbuf, (size_t) slen);
+                if (piece == "<|im_end|>" || piece == "<|endoftext|>"
+                    || piece == "</s>" || piece == "<eos>" || piece == "</text>") break;
+            }
+        }
 
         int32_t len = llama_token_to_piece(e->vocab, id, pbuf.data(), (int32_t) pbuf.size(), 0, false);
         if (len < 0) {
