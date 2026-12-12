@@ -9,7 +9,7 @@
 - `jni_audio/`：`whisper_jni.cpp` + `CMakeLists.txt`，链接 whisper.cpp。
 - `res/`：布局、颜色、图标、导航样式。
 - `assets/alpine.tar.gz`：沙箱 rootfs；`assets/easylistchina.txt`：广告规则。
-- `AndroidManifest.xml`：版本 `0.1.1` / versionCode `150`，`minSdk 24`、`targetSdk 35`。
+- `AndroidManifest.xml`：版本 `0.1.2` / versionCode `151`，`minSdk 24`、`targetSdk 35`。
 
 ## 构建
 

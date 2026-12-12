@@ -349,8 +349,8 @@ public final class KnowledgeBase {
                     .append(" 相似度 ").append(String.format(java.util.Locale.US, "%.2f", ch.score))
                     .append("\n").append(ch.text.trim()).append("\n\n");
         }
-        sb.append("要求：用到上面内容时在句末标 [K编号]；材料没写到的不要补；这些是用户自己的文档，"
-                + "与联网材料编号互不通用。");
+        sb.append("要求：用到上面内容时在句末写真实编号，例如 [K1]；不要照抄引用占位符；"
+                + "材料没写到的不要补；这些是用户自己的文档，与联网材料编号互不通用。");
         return sb.toString();
     }
 }
