@@ -1,0 +1,41 @@
+# ---- 构建产物 / 本机工具链（不入库）----
+/build/
+/sdk/
+/dl/
+/tools/jdk/
+/tools/git/
+/shots/
+/ref/
+/ref2/
+/ref3/
+/pocketorca/
+/src/
+*.apk
+*.aab
+*.class
+*.dex
+*.o
+*.obj
+*.so.tmp
+*.gguf
+*.part
+
+# ---- 本机调试产物 ----
+/*.xml
+/*.png
+/*.txt
+/*.json
+/*.html
+/debug.keystore
+/t_bing*.py
+*.log
+*.hprof
+
+# ---- 系统 / 编辑器 ----
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/
+*.iml
+__pycache__/
+*.pyc

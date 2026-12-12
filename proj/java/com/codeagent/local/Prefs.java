@@ -1,0 +1,385 @@
+package com.codeagent.local;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** 设置项集中管理。 */
+public class Prefs {
+
+    public static final String K_MODE = "mode";
+    public static final String K_MODEL_PATH = "model_path";
+    public static final String K_CTX = "n_ctx";
+    public static final String K_THREADS = "threads";
+    public static final String K_TEMP = "temp";
+    public static final String K_TOPP = "top_p";
+    public static final String K_REPEAT = "repeat";
+    /** 采样种子：>0 固定（同问题同材料可复现），0 每次随机。 */
+    public static final String K_SEED = "seed";
+    public static final String K_MAXTOK = "max_tokens";
+    public static final String K_BASE = "remote_base";
+    public static final String K_KEY = "remote_key";
+    public static final String K_RMODEL = "remote_model";
+    public static final String K_ENGINE = "engine";
+    public static final String K_RESULTS = "max_results";
+    public static final String K_STEPS = "max_steps";
+    public static final String K_ALLOW_WRITE = "allow_write";
+    public static final String K_NO_THINK = "no_think";
+    public static final String K_EXTRA = "sys_extra";
+
+    private final SharedPreferences sp;
+    private final Context ctx;
+
+    public Prefs(Context c) {
+        sp = c.getSharedPreferences("codeagent", Context.MODE_PRIVATE);
+        ctx = c.getApplicationContext();
+    }
+
+    public String str(String k, String def) {
+        // 同一个键历史上有被写成 boolean/int 的情况（比如开关用 setB 存），
+        // 直接 getString 会抛 ClassCastException 把 App 打死，这里统一兜住再转字符串。
+        Object v = sp.getAll().get(k);
+        return v == null ? def : String.valueOf(v);
+    }
+
+    public void setStr(String k, String v) {
+        sp.edit().putString(k, v).apply();
+    }
+
+    public int i(String k, int def) {
+        Object o = sp.getAll().get(k);
+        if (o == null) return def;
+        if (o instanceof Integer) return ((Integer) o).intValue();
+        String v = String.valueOf(o);
+        try {
+            return Integer.parseInt(v.trim());
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    public float f(String k, float def) {
+        Object o = sp.getAll().get(k);
+        if (o == null) return def;
+        if (o instanceof Float) return ((Float) o).floatValue();
+        String v = String.valueOf(o);
+        try {
+            return Float.parseFloat(v.trim());
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    public boolean b(String k, boolean def) {
+        return sp.getBoolean(k, def);
+    }
+
+    public void setB(String k, boolean v) {
+        sp.edit().putBoolean(k, v).apply();
+    }
+
+    public void setI(String k, int v) {
+        sp.edit().putString(k, String.valueOf(v)).apply();
+    }
+
+    public void setF(String k, float v) {
+        sp.edit().putString(k, String.valueOf(v)).apply();
+    }
+
+    public boolean isLocal() {
+        return "local".equals(str(K_MODE, "local"));
+    }
+
+    public String modelPath() {
+        return str(K_MODEL_PATH, "");
+    }
+
+    public String engineName() {
+        return str(K_ENGINE, "bing");
+    }
+
+    public int maxResults() {
+        return i(K_RESULTS, 5);
+    }
+
+    public int maxSteps() {
+        return i(K_STEPS, 6);
+    }
+
+    public boolean allowWrite() {
+        return b(K_ALLOW_WRITE, true);
+    }
+
+    /** Qwen3 这类带思考模式的模型：默认关思考，手机上省时间省 token。 */
+    public boolean noThink() {
+        return b(K_NO_THINK, true);
+    }
+
+    // ------------------------------------------------ 检索策略（用户可改）
+    public static final String K_RESEARCH_ROUNDS = "rs_rounds";     // 最多几轮检索
+    public static final String K_EV_BUDGET = "rs_budget";           // 证据包字符预算
+    public static final String K_EV_SEGS = "rs_segs";               // 证据段数上限
+    public static final String K_DRILL = "rs_drill";                // 摘要不够时下钻几条正文
+    public static final String K_FIRSTPARTY = "rs_first";           // 优先限定一手站点
+    public static final String K_SEARCH_TIMEOUT = "rs_timeout";     // 单次搜索超时毫秒
+    public static final String K_AUTO_TUNE = "auto_tune";           // 按内存自动匹配参数
+    public static final String K_PURIFY = "purify";                 // 网页净化（去广告）
+    public static final String K_PURIFY_STRICT = "purify_strict";   // 严格模式
+    public static final String K_GEN_TIMEOUT = "gen_timeout";       // 单次生成超时（0=自动）
+    public static final String K_RUN_TIMEOUT = "run_timeout";       // 跑代码超时（0=自动）
+    public static final String K_TOOL_CAP = "tool_cap";             // 工具结果回灌上限（0=自动）
+    public static final String K_PAGE_CHARS = "page_chars";         // 单页正文上限（0=自动）
+    public static final String K_DEEP_PAGES = "deep_pages";         // 搜索后深读页数（0=自动）
+    public static final String K_AD_RULES = "ad_rules";             // 广告规则条数（-1=自动，0=关）
+    /** 代理（科学上网）：形如 127.0.0.1:7890，空 = 不用代理。Clash/v2rayN 的本地 HTTP 口就是这种。 */
+    public static final String K_PROXY = "proxy";
+    /** 视觉投影器（mmproj）路径：和主模型配套的那个 gguf，图片能力全靠它。 */
+    public static final String K_MMPROJ = "mmproj_path";
+    /** 图片理解总开关：关掉时附件按钮只收文本文件，模型也不会被塞图。 */
+    public static final String K_VISION = "vision_on";
+    /** 本地附件总开关：关掉后 📎 不再把本机文件内容送进模型（隐私场景用）。 */
+    public static final String K_ALLOW_ATTACH = "allow_attach";
+
+    public boolean allowAttach() {
+        Object v = sp.getAll().get(K_ALLOW_ATTACH);
+        if (v == null) return true;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    public boolean visionOn() {
+        Object v = sp.getAll().get(K_VISION);
+        if (v == null) return true;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    public String mmprojPath() {
+        return str(K_MMPROJ, "");
+    }
+
+    public boolean purify() {
+        return b(K_PURIFY, true);
+    }
+
+    public boolean purifyStrict() {
+        return b(K_PURIFY_STRICT, true);
+    }
+
+    public int researchRounds() {
+        return Math.max(1, Math.min(6, i(K_RESEARCH_ROUNDS, 3)));
+    }
+
+    public int evidenceBudget() {
+        return Math.max(1500, Math.min(12000, i(K_EV_BUDGET, 4200)));
+    }
+
+    public int evidenceSegments() {
+        return Math.max(2, Math.min(14, i(K_EV_SEGS, 6)));
+    }
+
+    public int drillPages() {
+        return Math.max(0, Math.min(4, i(K_DRILL, 1)));
+    }
+
+    public boolean firstPartyFirst() {
+        return b(K_FIRSTPARTY, true);
+    }
+
+    public int searchTimeout() {
+        return Math.max(8000, Math.min(40000, i(K_SEARCH_TIMEOUT, 22000)));
+    }
+
+    public boolean autoTune() {
+        return b(K_AUTO_TUNE, true);
+    }
+
+    /** 0 = 按机器自动推导（见 Tuning）。 */
+    public int genTimeoutMs() {
+        return i(K_GEN_TIMEOUT, 0);
+    }
+
+    public int runTimeoutMs() {
+        return i(K_RUN_TIMEOUT, 0);
+    }
+
+    public int toolCap() {
+        return i(K_TOOL_CAP, 0);
+    }
+
+    public int pageChars() {
+        return i(K_PAGE_CHARS, 0);
+    }
+
+    public int deepPages() {
+        return i(K_DEEP_PAGES, 0);
+    }
+
+    /** -1 = 自动（按内存决定规则条数），0 = 关闭规则层。 */
+    public int adRules() {
+        return i(K_AD_RULES, -1);
+    }
+
+    /** 本机能力推荐值，换到 32G 内存的机器上会自动给出更大的预算。 */
+    public void applyAutoTune(DeviceProfile p) {
+        setI(K_CTX, p.ctx);
+        setI(K_THREADS, p.threads);
+        setI(K_EV_BUDGET, p.evidenceBudget);
+        setI(K_EV_SEGS, p.evidenceSegments);
+        setI(K_MAXTOK, p.maxTokens);
+        setI(K_DRILL, p.drillPages);
+        setI(K_RESEARCH_ROUNDS, p.rounds);
+    }
+
+    // ------------------------------------------------ 音频（语音转写 / 朗读 / 原生音频理解）
+    /** whisper ggml 模型路径（ggml-small-q5_1.bin 之类）。 */
+    public static final String K_ASR_MODEL = "asr_model_path";
+    /** 语音功能总开关：关掉后 🎤 按钮不出现，音频文件也不再转写。 */
+    public static final String K_ASR_ON = "asr_on";
+    /** 识别语言：auto / zh / en / ja …（空或 auto = 自动判断）。 */
+    public static final String K_ASR_LANG = "asr_lang";
+    /** 朗读回复开关。 */
+    public static final String K_TTS_ON = "tts_on";
+    /** 朗读语速 0.5–2.0。 */
+    public static final String K_TTS_RATE = "tts_rate";
+    /** 音频直接喂给模型（需要带音频编码器的 mmproj，如 Qwen2.5-Omni）。 */
+    public static final String K_AUDIO_NATIVE = "audio_native";
+    /** 音频投影器路径（和 K_MMPROJ 分开，音频/视觉可以是同一个文件也可以是不同的）。 */
+    public static final String K_AUDIO_MMPROJ = "audio_mmproj_path";
+
+    public String asrModel() {
+        return str(K_ASR_MODEL, "");
+    }
+
+    /** 视觉投影器路径（没选/文件坏了会自己在 models 目录里认一遍，认到就写回）。 */
+    public String mmprojPathAuto() {
+        String p = str(K_MMPROJ, "");
+        if (p.length() > 0 && Gguf.isGguf(new java.io.File(p))) return p;
+        String found = scanMmproj(ctx == null ? null : new java.io.File(ctx.getFilesDir(), "models"), false);
+        if (found.length() > 0) {
+            setStr(K_MMPROJ, found);
+            return found;
+        }
+        return "";
+    }
+
+    /** 音频投影器（Omni 的 mmproj）：同样只认真 GGUF，名字里要带 omni 才当音频投影器。 */
+    public String audioMmprojAuto() {
+        String p = audioMmproj();
+        if (p != null && p.length() > 0 && Gguf.isGguf(new java.io.File(p))) return p;
+        String found = scanMmproj(ctx == null ? null : new java.io.File(ctx.getFilesDir(), "models"), true);
+        if (found.length() > 0) {
+            setStr(K_AUDIO_MMPROJ, found);
+            return found;
+        }
+        return "";
+    }
+
+    /**
+     * 在目录里找投影器：名字必须带 mmproj（这是 llama.cpp/mtmd 的通用命名），
+     * 且文件头必须是真 GGUF —— 光看后缀会被改名的 APK 骗过去。
+     * omni=true 只要 Omni 那套（名字带 omni），false 要视觉那套（名字不带 omni）。
+     */
+    public static String scanMmproj(java.io.File dir, boolean omni) {
+        if (dir == null) return "";
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null) return "";
+        String best = "";
+        long bestSize = 0;
+        for (java.io.File f : fs) {
+            String n = f.getName().toLowerCase(java.util.Locale.US);
+            if (!n.contains("mmproj")) continue;
+            if (n.contains("omni") != omni) continue;
+            if (f.length() < 30L * 1024 * 1024) continue;
+            if (!Gguf.isGguf(f)) continue;
+            if (f.length() > bestSize) {
+                bestSize = f.length();
+                best = f.getAbsolutePath();
+            }
+        }
+        return best;
+    }
+
+    /**
+     * 真正可用的 whisper 模型路径：手动选的优先（文件得还在），
+     * 否则在 models 目录里自己认一遍（ggml-*.bin，够大），找到就写回设置。
+     * 这样下载完模型不用再去文件管理器手点一次，自检/录音两条路都用同一套解析。
+     */
+    public String asrModelAuto() {
+        String p = asrModel();
+        if (p != null && p.length() > 0 && new java.io.File(p).isFile()) return p;
+        String found = scanWhisper(ctx == null ? null : new java.io.File(ctx.getFilesDir(), "models"));
+        if (found.length() > 0) {
+            setStr(K_ASR_MODEL, found);
+            return found;
+        }
+        return "";
+    }
+
+    /** 在给定目录里挑 whisper 模型：只认 ggml-*.bin，按 small→medium→base→tiny 优先级。 */
+    public static String scanWhisper(java.io.File dir) {
+        if (dir == null) return "";
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null) return "";
+        String best = "";
+        int bestRank = -1;
+        for (java.io.File f : fs) {
+            String n = f.getName().toLowerCase(java.util.Locale.US);
+            if (!n.endsWith(".bin") || !n.startsWith("ggml-")) continue;
+            if (f.length() < 20L * 1024 * 1024) continue;
+            int rank = n.contains("small") ? 3 : n.contains("medium") ? 4 : n.contains("base") ? 2 : 1;
+            if (rank > bestRank) {
+                bestRank = rank;
+                best = f.getAbsolutePath();
+            }
+        }
+        return best;
+    }
+
+    /** 自动执行兜底时，是否允许覆盖已存在的同名文件（默认 false：另存为 auto_xxx）。 */
+    public boolean autoRunOverwrite() {
+        Object v = sp.getAll().get("auto_run_overwrite");
+        if (v == null) return false;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim();
+        return s.equals("1") || s.equalsIgnoreCase("true");
+    }
+
+    public boolean asrOn() {
+        Object v = sp.getAll().get(K_ASR_ON);
+        if (v == null) return true;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    public String asrLang() {
+        String s = str(K_ASR_LANG, "auto");
+        return s.trim().length() == 0 ? "auto" : s.trim();
+    }
+
+    public boolean ttsOn() {
+        Object v = sp.getAll().get(K_TTS_ON);
+        if (v == null) return false;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    public float ttsRate() {
+        return Math.max(0.5f, Math.min(2.0f, f(K_TTS_RATE, 1.0f)));
+    }
+
+    public boolean audioNative() {
+        Object v = sp.getAll().get(K_AUDIO_NATIVE);
+        if (v == null) return false;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    public String audioMmproj() {
+        return str(K_AUDIO_MMPROJ, "");
+    }
+}

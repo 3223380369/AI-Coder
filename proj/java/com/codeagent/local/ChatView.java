@@ -1,0 +1,650 @@
+package com.codeagent.local;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+
+/** 对话页：流式输出 + 工具过程提示 + 历史恢复。 */
+public class ChatView extends LinearLayout implements Agent.Listener {
+
+    public interface Host {
+        void openUrl(String url);
+
+        /** 让 Activity 拉起系统文件选择器：图片走视觉，文本文件直接读正文进提示词。 */
+        void pickAttachment();
+
+        /** 点 🎤：开始/结束录音（Activity 管权限、录音器与转写）。 */
+        void micToggle();
+
+        /** 回答结束：按设置决定要不要朗读。 */
+        void speakAnswer(String text);
+
+        /** 新提问开始时先掐掉还在念的上一条。 */
+        void stopSpeak();
+    }
+
+    private final Context ctx;
+    private final Agent agent;
+    private final Host host;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private final ScrollView scroll;
+    private final LinearLayout list;
+    private final EditText input;
+    private final TextView sendBtn;
+    private final TextView stopChip;
+
+    private TextView streamView;
+    private boolean streaming = false;
+
+    // 附件：一次只带一个（一张图 / 一个文本文件 / 一段语音转写），发完即清
+    private String pendingImage = null;
+    private String pendingName = null;
+    private String pendingText = null;
+    private String pendingVoice = null;    // 语音转写正文（送模型时以文字形式进去）
+    private String pendingAudioPath = null; // 原始音频文件（模型支持“直接听”时才用它）
+    private String pendingVideoPath = null; // 视频附件：提交时自动走 vid 流程（抽帧 + 音轨）
+    private TextView attachChip;
+    private TextView micBtn;
+    private boolean recording = false;
+
+    public ChatView(Context c, Agent agent, Host host) {
+        super(c);
+        this.ctx = c;
+        this.agent = agent;
+        this.host = host;
+        setOrientation(VERTICAL);
+        setBackgroundColor(getResources().getColor(R.color.bg));
+
+        scroll = new ScrollView(ctx);
+        scroll.setFillViewport(true);
+        list = new LinearLayout(ctx);
+        list.setOrientation(VERTICAL);
+        int p = Util.dp(ctx, 12);
+        list.setPadding(p, p, p, p);
+        scroll.addView(list, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 快捷指令
+        HorizontalScrollView chips = new HorizontalScrollView(ctx);
+        chips.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = new LinearLayout(ctx);
+        chipRow.setOrientation(HORIZONTAL);
+        chipRow.setPadding(p, Util.dp(ctx, 4), p, Util.dp(ctx, 4));
+        chipRow.addView(chip("联网查资料", "帮我联网搜索一下："));
+        chipRow.addView(chip("看看我的代码", "用 LIST 看看工作区里有哪些文件，挑一个读一下并说明它做什么"));
+        chipRow.addView(chip("写个新文件", "帮我新建一个 "));
+        chipRow.addView(chip("解释报错", "我遇到一个报错，帮我分析原因并联网查证："));
+        chips.addView(chipRow);
+        addView(chips, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // 输入区
+        LinearLayout inputRow = new LinearLayout(ctx);
+        inputRow.setOrientation(HORIZONTAL);
+        inputRow.setGravity(Gravity.BOTTOM);
+        inputRow.setPadding(p, Util.dp(ctx, 4), Util.dp(ctx, 8), Util.dp(ctx, 10));
+        inputRow.setBackgroundColor(getResources().getColor(R.color.bg));
+
+        input = new EditText(ctx);
+        input.setHint("问我，或让我搜资料、读网页、改文件…");
+        input.setHintTextColor(getResources().getColor(R.color.sub));
+        input.setTextColor(getResources().getColor(R.color.text));
+        input.setTextSize(14.5f);
+        input.setBackground(round(getResources().getColor(R.color.card), 14));
+        input.setPadding(Util.dp(ctx, 12), Util.dp(ctx, 10), Util.dp(ctx, 12), Util.dp(ctx, 10));
+        input.setMinLines(1);
+        input.setMaxLines(6);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+        inputRow.addView(input, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        stopChip = new TextView(ctx);
+        stopChip.setText("停止");
+        stopChip.setTextSize(13f);
+        stopChip.setTextColor(getResources().getColor(R.color.danger));
+        stopChip.setPadding(Util.dp(ctx, 10), Util.dp(ctx, 10), Util.dp(ctx, 8), Util.dp(ctx, 10));
+        stopChip.setVisibility(GONE);
+        stopChip.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                agent.stop();
+            }
+        });
+        inputRow.addView(stopChip);
+
+        // 语音按钮：点一下开始录音，再点一下结束并本地转写，转写结果直接进输入框
+        micBtn = new TextView(ctx);
+        micBtn.setText("🎤");
+        micBtn.setTextSize(17f);
+        micBtn.setGravity(Gravity.CENTER);
+        micBtn.setPadding(Util.dp(ctx, 6), Util.dp(ctx, 8), Util.dp(ctx, 6), Util.dp(ctx, 8));
+        micBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (host != null) host.micToggle();
+            }
+        });
+        inputRow.addView(micBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // 附件按钮：图片 → 视觉模型；文本/代码文件 → 抽正文进提示词；音频 → 本地转写
+        TextView attachBtn = new TextView(ctx);
+        attachBtn.setText("📎");
+        attachBtn.setTextSize(17f);
+        attachBtn.setGravity(Gravity.CENTER);
+        attachBtn.setPadding(Util.dp(ctx, 8), Util.dp(ctx, 8), Util.dp(ctx, 8), Util.dp(ctx, 8));
+        attachBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (host != null) host.pickAttachment();
+            }
+        });
+        inputRow.addView(attachBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        sendBtn = new TextView(ctx);
+        sendBtn.setText("发送");
+        sendBtn.setTextSize(14f);
+        sendBtn.setTextColor(0xFFFFFFFF);
+        sendBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        sendBtn.setGravity(Gravity.CENTER);
+        sendBtn.setPadding(Util.dp(ctx, 16), Util.dp(ctx, 11), Util.dp(ctx, 16), Util.dp(ctx, 11));
+        sendBtn.setBackground(round(getResources().getColor(R.color.accent), 14));
+        sendBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                submit();
+            }
+        });
+        inputRow.addView(sendBtn);
+
+        addView(inputRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // 附件提示条：挂在输入框上方，显示当前带的文件，点一下取消
+        attachChip = new TextView(ctx);
+        attachChip.setTextSize(12.5f);
+        attachChip.setTextColor(getResources().getColor(R.color.accent));
+        attachChip.setPadding(p, Util.dp(ctx, 2), p, Util.dp(ctx, 2));
+        attachChip.setVisibility(GONE);
+        addView(attachChip, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    public EditText input() {
+        return input;
+    }
+
+    /** 选中一张图（Activity 已把它复制到 App 私有目录，路径稳定，JNI 才能稳定读到）。 */
+    public void attachImage(String absPath, String name) {
+        pendingImage = absPath;
+        pendingName = name;
+        pendingText = null;
+        refreshAttachChip();
+    }
+
+    /** 选中一个文本文件：正文直接抽出，进提示词；超长只留前 120K 字符并注明。 */
+    public void attachText(String name, String text) {
+        pendingImage = null;
+        pendingName = name;
+        pendingText = text;
+        pendingVoice = null;
+        refreshAttachChip();
+    }
+
+    /** 语音附件：本地 whisper 已经转成文字，这里只是把结果挂上（模型看到的是文字）。 */
+    public void attachAudio(String name, String transcript) {
+        attachAudio(name, transcript, null);
+    }
+
+    /** 语音附件 + 原始音频路径：模型若能直接“听”，走原生音频；否则只用文字。 */
+    public void attachAudio(String name, String transcript, String audioPath) {        pendingImage = null;
+        pendingName = name;
+        pendingText = null;
+        pendingVoice = transcript;
+        pendingAudioPath = audioPath;
+        refreshAttachChip();
+    }
+
+    /** 视频附件：提交时不再走普通提示词，而是直接执行 vid（抽帧 + 音轨转写 + 视觉描述）。 */
+    public void attachVideo(String name, String absPath) {
+        pendingImage = null;
+        pendingText = null;
+        pendingVoice = null;
+        pendingAudioPath = null;
+        pendingName = name;
+        pendingVideoPath = absPath;
+        refreshAttachChip();
+    }
+
+    /** 录音中把麦克风状态画出来：录音时变红并显示秒数，方便确认"真的在录"。 */
+    public void setMicState(final boolean rec, final int seconds, final float rms) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                recording = rec;
+                if (micBtn == null) return;
+                if (rec) {
+                    micBtn.setText("■ " + seconds + "s");
+                    micBtn.setTextColor(getResources().getColor(R.color.danger));
+                    int a = (int) Math.max(40, Math.min(255, 40 + rms * 1400));
+                    micBtn.setBackground(round(Color.argb(a / 2, 220, 60, 60), 12));
+                } else {
+                    micBtn.setText("🎤");
+                    micBtn.setTextColor(getResources().getColor(R.color.text));
+                    micBtn.setBackground(null);
+                }
+            }
+        });
+    }
+
+    public boolean isRecording() {
+        return recording;
+    }
+
+    public void clearAttachment() {
+        pendingImage = null;
+        pendingName = null;
+        pendingText = null;
+        pendingVoice = null;
+        pendingAudioPath = null;
+        pendingVideoPath = null;
+        refreshAttachChip();
+    }
+
+    private void refreshAttachChip() {
+        if (attachChip == null) return;
+        if (pendingName == null) {
+            attachChip.setVisibility(GONE);
+            return;
+        }
+        attachChip.setVisibility(VISIBLE);
+        String icon = pendingVideoPath != null ? "🎬 " : (pendingImage != null ? "🖼 " : (pendingVoice != null ? "🎵 " : "📄 "));
+        String tail = pendingVideoPath != null ? "（视频·提交后自动抽帧理解）"
+                : (pendingVoice != null ? "（语音）" : "");
+        attachChip.setText(icon + pendingName + tail + "  ✕");
+        attachChip.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                clearAttachment();
+            }
+        });
+    }
+
+    public void prefill(String text) {
+        input.setText(text);
+        input.setSelection(input.getText().length());
+        input.requestFocus();
+    }
+
+    public void submit() {
+        String s = input.getText().toString().trim();
+        // 只带附件不带字也算一次提问（默认问「这张图/这段语音里有什么」），否则用户还要手动补一句
+        if (s.length() == 0 && pendingName == null) return;
+        if (agent.isBusy()) {
+            Toast.makeText(ctx, "先等当前任务结束，或点「停止」", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String shown = s.length() == 0
+                ? (pendingVideoPath != null ? "帮我理解这个视频"
+                : (pendingVoice != null ? "帮我看看这段语音说了什么" : "这张图里有什么？")) : s;
+        String full = shown;
+        String img = pendingImage;
+        String audio = pendingAudioPath;
+        String video = pendingVideoPath;
+        String label = pendingName;
+        if (video != null) {
+            // 视频是「执行任务」而不是「把字节塞进提示词」：直接交给 Agent 的 vid 流程
+            full = "vid " + video + (s.length() == 0 ? "" : "\n" + s);
+            img = null;
+            audio = null;
+        } else if (pendingVoice != null) {
+            full = shown + "\n\n【语音转写：" + pendingName + "】\n" + pendingVoice;
+        } else if (pendingText != null) {
+            full = shown + "\n\n【附件：" + pendingName + "】\n```\n" + pendingText + "\n```";
+        }
+        if (host != null) host.stopSpeak();
+        input.setText("");
+        clearAttachment();
+        appendUser(video != null ? ("🎬 " + label + " · " + shown) : (label == null ? shown : (label + " · " + shown)));
+        agent.send(full, img, audio);
+    }
+
+    private TextView chip(String label, final String insert) {
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTextSize(12f);
+        tv.setTextColor(getResources().getColor(R.color.sub));
+        tv.setPadding(Util.dp(ctx, 12), Util.dp(ctx, 6), Util.dp(ctx, 12), Util.dp(ctx, 6));
+        GradientDrawable g = round(getResources().getColor(R.color.card), 20);
+        g.setStroke(Util.dp(ctx, 1), getResources().getColor(R.color.cardAlt));
+        tv.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = Util.dp(ctx, 8);
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefill(insert);
+            }
+        });
+        return tv;
+    }
+
+    private static GradientDrawable round(int color, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radiusDp * 2.0f);
+        return g;
+    }
+
+    // ------------------------------------------------------------------ 渲染
+
+    public void appendUser(String text) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.END);
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(getResources().getColor(R.color.text));
+        tv.setTextSize(14.5f);
+        tv.setLineSpacing(Util.dp(ctx, 3), 1f);
+        tv.setPadding(Util.dp(ctx, 12), Util.dp(ctx, 9), Util.dp(ctx, 12), Util.dp(ctx, 9));
+        tv.setBackground(round(getResources().getColor(R.color.accentDim), 14));
+        row.addView(tv);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Util.dp(ctx, 12);
+        row.setLayoutParams(lp);
+        list.addView(row);
+        scrollBottom();
+    }
+
+    private void showStream(String text) {
+        if (streamView == null) {
+            streamView = new TextView(ctx);
+            streamView.setTextColor(getResources().getColor(R.color.text));
+            streamView.setTextSize(14f);
+            streamView.setTypeface(Typeface.MONOSPACE);
+            streamView.setLineSpacing(Util.dp(ctx, 3), 1f);
+            streamView.setTextIsSelectable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = Util.dp(ctx, 8);
+            streamView.setLayoutParams(lp);
+            list.addView(streamView);
+        }
+        streamView.setText(visiblePart(text));
+        scrollBottom();
+    }
+
+    /** 流式输出时把思考块藏起来，只显示「思考中…」或真正的答案部分。 */
+    static String visiblePart(String text) {
+        if (text == null) return "";
+        String open = "<" + "think" + ">";
+        String close = "<" + "/" + "think" + ">";
+        int a = text.indexOf(open);
+        if (a < 0) return text;
+        int b = text.indexOf(close, a + open.length());
+        if (b < 0) {
+            String head = text.substring(0, a).trim();
+            return (head.length() > 0 ? head + "\n\n" : "") + "🤔 思考中…";
+        }
+        String merged = text.substring(0, a) + text.substring(b + close.length());
+        return merged.trim().length() == 0 ? "🤔 思考中…" : merged;
+    }
+
+    /** 每条 AI 回答带时间戳：翻旧对话时一眼能看出这是哪一轮生成的，避免把旧结论当新结论。 */
+    private void stamp(long ts) {
+        if (ts <= 0) return;
+        TextView tv = new TextView(ctx);
+        String s = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)
+                .format(new java.util.Date(ts));
+        tv.setText("🕒 " + s + " 生成");
+        tv.setTextSize(10.5f);
+        tv.setTextColor(getResources().getColor(R.color.sub));
+        tv.setPadding(Util.dp(ctx, 4), Util.dp(ctx, 2), 0, Util.dp(ctx, 3));
+        list.addView(tv);
+    }
+
+    private void finishStream(String full) {
+        if (streamView != null) {
+            list.removeView(streamView);
+            streamView = null;
+        }
+        String t = full == null ? "" : full.trim();
+        if (t.length() == 0) return;
+        stamp(System.currentTimeMillis());
+        MarkdownView mv = new MarkdownView(ctx);
+        mv.setLinkHandler(new MarkdownView.LinkHandler() {
+            @Override
+            public void onLink(String url) {
+                if (host != null) host.openUrl(url);
+            }
+        });
+        mv.render(t);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Util.dp(ctx, 6);
+        mv.setLayoutParams(lp);
+        list.addView(mv);
+        scrollBottom();
+    }
+
+    public void note(String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(getResources().getColor(R.color.sub));
+        tv.setTextSize(12f);
+        tv.setLineSpacing(Util.dp(ctx, 2), 1f);
+        tv.setPadding(Util.dp(ctx, 11), Util.dp(ctx, 8), Util.dp(ctx, 11), Util.dp(ctx, 8));
+        GradientDrawable g = round(getResources().getColor(R.color.card), 10);
+        g.setStroke(Util.dp(ctx, 1), getResources().getColor(R.color.cardAlt));
+        tv.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Util.dp(ctx, 8);
+        tv.setLayoutParams(lp);
+        list.addView(tv);
+        scrollBottom();
+    }
+
+    public void errorText(String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(getResources().getColor(R.color.danger));
+        tv.setTextSize(13f);
+        tv.setPadding(Util.dp(ctx, 10), Util.dp(ctx, 8), Util.dp(ctx, 10), Util.dp(ctx, 8));
+        tv.setBackground(round(getResources().getColor(R.color.card), 10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Util.dp(ctx, 8);
+        tv.setLayoutParams(lp);
+        list.addView(tv);
+        scrollBottom();
+    }
+
+    public void restore(List<Agent.Msg> history) {
+        list.removeAllViews();
+        for (Agent.Msg m : history) {
+            if ("user".equals(m.role)) {
+                appendUser(m.text);
+            } else if ("assistant".equals(m.role)) {
+                stamp(m.ts);
+                MarkdownView mv = new MarkdownView(ctx);
+                mv.setLinkHandler(new MarkdownView.LinkHandler() {
+                    @Override
+                    public void onLink(String url) {
+                        if (host != null) host.openUrl(url);
+                    }
+                });
+                mv.render(m.text);
+                list.addView(mv);
+            } else if ("tool".equals(m.role)) {
+                note("· " + Util.truncate(m.text.replace("\n", " "), 120));
+            }
+        }
+        scrollBottom();
+    }
+
+    public void clear() {
+        list.removeAllViews();
+        streamView = null;
+    }
+
+    private void scrollBottom() {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                scroll.fullScroll(View.FOCUS_DOWN);
+            }
+        });
+    }
+
+    public void setBusy(final boolean busy) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                sendBtn.setAlpha(busy ? 0.5f : 1f);
+                stopChip.setVisibility(busy ? VISIBLE : GONE);
+            }
+        });
+    }
+
+    // ------------------------------------------------------- Agent.Listener
+
+    @Override
+    public void onAssistantStart() {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                // 上一轮如果没走 finishStream（比如自检命令漏了收尾），这里先把残留块收掉，
+                // 否则新一轮会复用它，文字就出现在这轮问题上面了。
+                if (streamView != null) {
+                    String leftover = streamView.getText() == null ? "" : streamView.getText().toString();
+                    finishStream(leftover);
+                }
+                streaming = true;
+                showStream("");
+            }
+        });
+    }
+
+    @Override
+    public void onAssistantDelta(final String full) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                if (streaming) showStream(full);
+            }
+        });
+    }
+
+    @Override
+    public void onAssistantDone(final String full) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                streaming = false;
+                finishStream(full);
+                // 读完就念：设置里开着 TTS 才念，且只念最终答案
+                if (host != null && full != null && full.trim().length() > 0) {
+                    host.speakAnswer(full);
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onAssistantDrop() {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                streaming = false;
+                if (streamView != null) {
+                    list.removeView(streamView);
+                    streamView = null;
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onNote(final String text) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                note(text);
+            }
+        });
+    }
+
+    @Override
+    public void onError(final String err) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                streaming = false;
+                if (streamView != null) {
+                    list.removeView(streamView);
+                    streamView = null;
+                }
+                errorText(err);
+            }
+        });
+    }
+
+    @Override
+    public void onBusy(final boolean busy) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                setBusy(busy);
+            }
+        });
+    }
+
+    @Override
+    public void onStatus(final String status) {
+        // 由 MainActivity 统一展示状态；这里可能来自推理线程，必须切回主线程
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                if (statusListener != null) statusListener.onStatus(status);
+            }
+        });
+    }
+
+    public interface StatusListener {
+        void onStatus(String s);
+    }
+
+    private StatusListener statusListener;
+
+    public void setStatusListener(StatusListener l) {
+        statusListener = l;
+    }
+}
