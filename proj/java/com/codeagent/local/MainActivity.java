@@ -424,7 +424,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                     left = insets.getSystemWindowInsetLeft();
                     right = insets.getSystemWindowInsetRight();
                 }
-                // 顶部按系统 inset 正常留白，不再额外上提：原来的 -14dp 会让「AI 码匠」这一行贴住状态栏。
+                // 顶部再上提 7.5dp：让「AI 码匠」这一行顶部落在 y=120 附近，第二行（首条消息）也随之上移。
+                int lift = Util.dp(MainActivity.this, 7.5f);
+                if (top > lift) top -= lift;
                 v.setPadding(left, top, right, 0);
                 if (navBar != null) {
                     navBar.setPadding(navBar.getPaddingLeft(), navBar.getPaddingTop(),
