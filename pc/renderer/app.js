@@ -326,6 +326,27 @@ function scrollBottom() {
   m.scrollTop = m.scrollHeight;
 }
 
+// 判断用户是否还停留在底部附近。流式输出时只有这时才自动跟随，
+// 用户向上翻阅历史时不再被每个 token 强行拉回底部。
+function nearBottom() {
+  const m = $('#messages');
+  return m.scrollHeight - m.scrollTop - m.clientHeight < 90;
+}
+
+function renderStreamNow(a) {
+  if (!a || !a.el) return;
+  a.el.body.innerHTML = md(a.content) + (a.streamingDone ? '' : '<span class="cursor"></span>');
+}
+
+function scheduleStreamRender(a) {
+  if (a.renderRaf) return;
+  a.renderRaf = requestAnimationFrame(() => {
+    a.renderRaf = 0;
+    renderStreamNow(a);
+    if (nearBottom()) scrollBottom();
+  });
+}
+
 async function speak(text) {
   if (!S.settings || !S.settings.tts) { toast('先在设置里打开语音朗读'); return; }
   const r = await api.invoke('tts:speak', { text: text.slice(0, 3000) });
@@ -534,7 +555,7 @@ async function send() {
   const assistantMsg = { role: 'assistant', text: '', sources: [], tools: [] };
   S.messages.push(assistantMsg);
   const aid = id;
-  S.assistants.set(aid, { el: assistant, msg: assistantMsg, content: '', thinking: '' });
+  S.assistants.set(aid, { el: assistant, msg: assistantMsg, content: '', thinking: '', streamingDone: false, renderRaf: 0 });
 
   const useResearch = $('#chipResearch').classList.contains('on');
   const useKb = $('#chipKb').classList.contains('on');
@@ -561,7 +582,7 @@ async function send() {
     S.streaming = false;
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
-    scrollBottom();
+    if (nearBottom()) scrollBottom();
     if (S.sessionId) {
       await api.invoke('sessions:save', { id: S.sessionId, messages: S.messages.filter(m => m.role !== 'system'), title: S.messages.find(m => m.role === 'user') ? S.messages.find(m => m.role === 'user').text.slice(0, 20) : '新对话' });
       refreshSessionSidebar();
@@ -635,8 +656,7 @@ api.on('chat:event', ev => {
   if (!a) return;
   if (ev.type === 'delta') {
     a.content = cleanForDisplay(ev.text || '');
-    a.el.body.innerHTML = md(a.content) + '<span class="cursor"></span>';
-    scrollBottom();
+    scheduleStreamRender(a);
   } else if (ev.type === 'thinking') {
     a.thinking = ev.text || '';
     if (S.settings && S.settings.showThinking === false) return;
@@ -663,6 +683,8 @@ api.on('chat:event', ev => {
     a.el.bub.appendChild(src);
     a.msg.sources = ev.items || [];
   } else if (ev.type === 'done') {
+    if (a.renderRaf) { cancelAnimationFrame(a.renderRaf); a.renderRaf = 0; }
+    a.streamingDone = true;
     a.content = ev.text || a.content;
     a.el.body.innerHTML = md(a.content);
     a.msg.text = a.content;
@@ -694,7 +716,7 @@ api.on('chat:event', ev => {
     S.streaming = false;
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
-    scrollBottom();
+    if (nearBottom()) scrollBottom();
   } else if (ev.type === 'error') {
     a.el.body.innerHTML = '<span style="color:#ff9b9b">' + esc(ev.error || '出错了') + '</span>';
     a.msg.text = ev.error || '出错了';
