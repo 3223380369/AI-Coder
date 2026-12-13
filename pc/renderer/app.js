@@ -685,7 +685,11 @@ api.on('chat:event', ev => {
   } else if (ev.type === 'done') {
     if (a.renderRaf) { cancelAnimationFrame(a.renderRaf); a.renderRaf = 0; }
     a.streamingDone = true;
-    a.content = ev.text || a.content;
+    const finalText = String(ev.text || '').trim();
+    // 有些模型在工具轮结束时只回一句“已读取命中页正文”之类的过程占位。
+    // 这时保留屏幕上已经流式显示的真实正文，避免回答突然被一行占位替换。
+    const metaOnly = /^(已读取|已抓取|已搜索|命中|正在读取|正在抓取)/.test(finalText) && finalText.length <= 40;
+    a.content = metaOnly && a.content.trim() ? a.content : (finalText || a.content);
     a.el.body.innerHTML = md(a.content);
     a.msg.text = a.content;
     a.msg.sources = ev.sources || a.msg.sources;
