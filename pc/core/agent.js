@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const store = require('./store');
 const runner = require('./runner');
 const research = require('./research');
@@ -21,6 +22,10 @@ const TOOL_ALIAS = {
   web_fetch: 'fetch_url', fetch: 'fetch_url', open_url: 'fetch_url',
   read: 'read_file', write: 'write_file', list: 'list_dir', ls: 'list_dir',
   shell: 'run_command', bash: 'run_command', exec: 'run_command',
+  edit: 'edit_file', patch: 'edit_file', replace: 'edit_file',
+  stat: 'file_info', fileinfo: 'file_info',
+  doc_extract: 'document_extract', read_document: 'document_extract',
+  http: 'http_request', request: 'http_request',
 };
 
 const TOOL_PROMPT = `
@@ -31,6 +36,8 @@ const TOOL_PROMPT = `
 要生成图片用 image_generate：没配本地 SD 服务时会走免密在线生成；中文提示词会先自动转英文。
 要生成视频用 video_generate：它先生成画面/使用已有图片，再用本地 TTS 旁白和 ffmpeg 合成；不是视频扩散大模型。已有图片优先用 images 参数，避免重复生图。
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
+只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
+核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
 {"tool":"read_file","path":"相对路径"}
 {"tool":"write_file","path":"相对路径","content":"完整文件内容"}
 {"tool":"list_dir","path":"."}
@@ -164,9 +171,81 @@ function rmToolBlock(text, raw) {
   return String(text).replace(raw, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+const REPEATABLE_TOOLS = new Set([
+  'read_file', 'list_dir', 'file_info', 'glob_files', 'grep_files', 'search_web',
+  'fetch_url', 'kb_search', 'media_probe', 'document_extract', 'code_outline',
+  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit',
+]);
+
+const TOOL_ROUTES = [
+  { re: /图片|照片|头像|海报|插画|封面|logo|图标|banner|image|photo|poster|draw|绘画/i, names: ['image_generate', 'image_edit'] },
+  { re: /视频|短片|剪辑|分镜|镜头|video|clip|storyboard/i, names: ['video_generate', 'video_edit', 'video_compose', 'media_probe'] },
+  { re: /音频|语音|配音|朗读|播音|转码|audio|voice|speech|tts/i, names: ['tts_file', 'audio_edit', 'media_probe'] },
+  { re: /文档|表格|word|docx|xlsx|excel|ppt|pptx|pdf|epub|odt|ods|读取文件|解析文件/i, names: ['document_extract', 'file_info'] },
+  { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['edit_file', 'file_info'] },
+  { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
+  { re: /研究|查证|多来源|论文|事实核对|调研|deep research/i, names: ['deep_research', 'http_request'] },
+  { re: /重构|跨文件|实现功能|修\s*bug|写测试|测试覆盖|code task|子智能体/i, names: ['code_task', 'code_outline', 'glob_files', 'grep_files'] },
+  { re: /安全|漏洞|审计|渗透|注入|xss|csrf|供应链|依赖|binary|二进制|加壳|逆向/i, names: ['security_audit', 'dependency_audit', 'binary_inspect', 'http_audit', 'code_outline'] },
+  { re: /apk|安卓|android|打包|gradle|安装包/i, names: ['apk_build'] },
+  { re: /下载|模型|工具包|断点续传|download/i, names: ['download_file', 'file_info'] },
+  { re: /查找|搜索|定位|grep|glob|哪个文件|文件在哪/i, names: ['glob_files', 'grep_files', 'file_info'] },
+  { re: /api|接口|webhook|http\s*请求|状态码|响应头/i, names: ['http_request'] },
+  { re: /代码执行|运行代码|验证代码|run code|执行脚本/i, names: ['run_code', 'code_outline'] },
+];
+
+const EXTRA_TOOL_PRIORITY = [
+  'edit_file', 'file_info', 'document_extract', 'code_task', 'deep_research',
+  'glob_files', 'grep_files', 'http_request', 'media_probe', 'kb_search',
+];
+
+function stableArgs(tool) {
+  const args = {};
+  for (const k of Object.keys(tool || {}).sort()) {
+    if (k === 'tool' || k === 'raw') continue;
+    args[k] = tool[k];
+  }
+  return JSON.stringify(args);
+}
+
 function toolKey(tool) {
   if (!tool) return '';
-  return String(tool.tool || '') + '|' + String(tool.path || tool.command || tool.url || tool.query || '');
+  const name = String(tool.tool || '');
+  const digest = crypto.createHash('sha1').update(stableArgs(tool)).digest('hex').slice(0, 16);
+  return name + '|' + digest;
+}
+
+// 核心工具始终保留；扩展工具按当前问题路由，schemaLimit 表示“扩展工具”的条数。
+// 这样默认 6 条时不会只灌 6 个核心工具，导致 image/video/kb/code_task 等扩展工具在原生 tool_calls 里完全不可见。
+function selectToolSchemas(settings, query, history) {
+  const core = TOOL_SCHEMAS;
+  const extras = toolbox.schemas();
+  const limit = Math.max(0, Number(settings && settings.toolSchemaLimit) || 0);
+  if (limit === 0) return core.concat(extras);
+  const text = [query || '', ...(history || []).slice(-3).map(m => String(m.content || ''))]
+    .join(' ')
+    .slice(0, 2400);
+  const wanted = new Set();
+  for (const route of TOOL_ROUTES) {
+    if (!route.re.test(text)) continue;
+    for (const name of route.names) wanted.add(name);
+  }
+  const available = new Map(extras.map(s => [s.function.name, s]));
+  const picked = [];
+  for (const name of wanted) {
+    const s = available.get(name);
+    if (s && !picked.includes(s)) picked.push(s);
+  }
+  for (const name of EXTRA_TOOL_PRIORITY) {
+    if (picked.length >= limit) break;
+    const s = available.get(name);
+    if (s && !picked.includes(s)) picked.push(s);
+  }
+  for (const s of extras) {
+    if (picked.length >= limit) break;
+    if (!picked.includes(s)) picked.push(s);
+  }
+  return core.concat(picked.slice(0, limit));
 }
 
 async function execTool(tool, ctx) {
@@ -354,15 +433,12 @@ async function runTurn(opts) {
   const maxSteps = Math.max(1, Number(settings.agentSteps) || 8);
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
   const failLimit = Math.max(1, Number(settings.toolFailLimit) || 2);
-  const schemaLimit = Math.max(0, Number(settings.toolSchemaLimit) || 0);
   for (let step = 0; step < maxSteps; step++) {
     let r;
     try {
       fitMessages(messages, settings);
       const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit) ? 'none' : 'auto') : 'none';
-      const extra = toolbox.schemas();
-      const allSchemas = TOOL_SCHEMAS.concat(extra);
-      const schemas = schemaLimit > 0 ? allSchemas.slice(0, schemaLimit) : allSchemas;
+      const schemas = selectToolSchemas(settings, userText, messages.slice(-4));
       r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
     } catch (e) {
       // 上下文超限时只丢最早的非 system 消息重试，不写死上限
@@ -393,7 +469,7 @@ async function runTurn(opts) {
         const key = toolKey(t);
         let result;
         if (!c.name) result = { ok: false, output: '模型返回了空工具名' };
-        else if (usedTools.has(key)) result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
+        else if (!REPEATABLE_TOOLS.has(c.name) && usedTools.has(key)) result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
         else {
           usedTools.add(key);
           if (onTool) onTool({ name: t.tool, args: t });
@@ -414,7 +490,7 @@ async function runTurn(opts) {
     const clean = rmToolBlock(answer, t.raw);
     if (clean && onDelta) onDelta(clean, '');
     const key = toolKey(t.tool);
-    if (usedTools.has(key)) {
+    if (!REPEATABLE_TOOLS.has(t.tool.tool) && usedTools.has(key)) {
       const result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
       if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
       messages.push({ role: 'assistant', content: answer });
@@ -522,4 +598,4 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, findTool, execTool, normMessages, TOOL_PROMPT };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, findTool, execTool, normMessages, TOOL_PROMPT, selectToolSchemas, toolKey };

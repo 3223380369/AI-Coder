@@ -32,7 +32,7 @@
 | 字段 | 默认 | 作用 |
 |---|---:|---|
 | `toolPackUrl` / `toolPackMaxFiles` / `toolPackMaxMb` | 空 / 30 / 2 | 远程工具清单、文件数、单文件上限 |
-| `toolSchemaLimit` / `toolPromptChars` | 6 / 120 | 原生工具 schema 数量上限（0=全部）、工具说明截断字数（0=全文） |
+| `toolSchemaLimit` / `toolPromptChars` | 6 / 120 | 扩展工具 schema 数量上限（核心 6 个始终保留；0=全部）、工具说明截断字数（0=全文） |
 | `toolOutputCap` | 24000 | 回填给模型的工具输出上限；0=不截断 |
 | `writeCapMb` / `listCap` | 2 / 300 | 写入与目录列表上限 |
 | `codeMaxFiles` | 500 | 代码大纲最多文件；0=不限 |
