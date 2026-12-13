@@ -11,6 +11,15 @@ const store = require('./core/store');
 const models = require('./core/models');
 const research = require('./core/research');
 const kb = require('./core/kb');
+function kbRefs(hits) {
+  return (hits || []).map((h, i) => ({
+    n: 'K' + (i + 1),
+    title: h.doc && h.doc.title || '未命名资料',
+    source: h.doc && h.doc.source || '',
+    docId: h.doc && h.doc.id || '',
+    snippet: String(h.text || '').slice(0, 220),
+  }));
+}
 const agent = require('./core/agent');
 const runner = require('./core/runner');
 const media = require('./core/media');
@@ -472,7 +481,8 @@ function registerIpc() {
         const hits = kb.search(payload.text, embedBase(), 4);
         kbHits = hits;
         if (hits.length) {
-          extra += '\n\n[知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}\n${h.text}`).join('\n\n');
+          extra += '\n\n[本地知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}${h.doc.source ? '（' + h.doc.source + '）' : ''}\n${h.text}`).join('\n\n')
+            + '\n\n回答时用 [K1] [K2] 标注对应的知识库资料；知识库没有写到的内容不要编造。';
         }
       }
       const ctrl = new AbortController();
@@ -505,8 +515,8 @@ function registerIpc() {
       if (remote) {
         const r = await remoteChat({ base, key: s.remoteKey, model: s.remoteModel || 'local', messages: agent.normMessages(payload.history).concat([{ role: 'user', content: userContent }]), settings: s, signal: ctrl.signal, onDelta: opts.onDelta });
         const validation = research.validateAnswer(r, sources, researchResult && researchResult.ledger);
-        if (win) win.webContents.send('chat:event', { id, type: 'done', text: r, sources, validation, ledger: researchResult ? researchResult.ledger : null });
-        return { id, text: r, sources, validation };
+        if (win) win.webContents.send('chat:event', { id, type: 'done', text: r, sources, validation, ledger: researchResult ? researchResult.ledger : null, kb: kbRefs(kbHits) });
+        return { id, text: r, sources, validation, kb: kbRefs(kbHits) };
       }
       const r = await agent.runTurn(opts);
       const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger);
@@ -520,8 +530,9 @@ function registerIpc() {
       if (win) win.webContents.send('chat:event', {
         id, type: 'done', text: r.answer, sources, validation,
         ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.tools,
+        kb: kbRefs(kbHits),
       });
-      return { id, text: r.answer, sources, validation, kb: kbHits.length, tools: r.tools };
+      return { id, text: r.answer, sources, validation, kb: kbRefs(kbHits), tools: r.tools };
     } catch (err) {
       const msg = err.name === 'AbortError' ? '已停止生成' : err.message;
       if (win) win.webContents.send('chat:event', { id, type: 'error', error: msg });

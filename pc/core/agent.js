@@ -27,6 +27,7 @@ const TOOL_PROMPT = `
 你可以使用工具操作工作区和联网查资料。优先使用接口提供的原生工具调用；如果接口不可用，再输出一行 JSON，不要解释：
 联网查资料、版本、新闻、开源项目一律用 search_web；run_command 只用于本地构建和测试，不要用它执行 git ls-remote 之类的联网研究命令。
 需要多来源核对、拆子问题的研究，优先用 deep_research：它会自动 planner 拆题 → reader 分别检索提炼 → 主模型汇总，不要自己先手工 search_web。
+本地知识库问题先用 kb_search 拿 [K1] 证据；要把工作区文件入库用 kb_add；查看或删除已有资料用 kb_list、kb_remove。知识库没写到的内容不要编造。
 {"tool":"read_file","path":"相对路径"}
 {"tool":"write_file","path":"相对路径","content":"完整文件内容"}
 {"tool":"list_dir","path":"."}

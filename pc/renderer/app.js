@@ -263,6 +263,17 @@ function md(text) {
 
 // ---------------------------------------------------------------- 对话
 
+function renderKbSources(list, bub) {
+  if (!list || !list.length || !bub) return;
+  const box = document.createElement('div');
+  box.className = 'sources kb-sources';
+  box.innerHTML = list.map(k => {
+    const source = k.source ? `<span>${esc(k.source)}</span>` : '';
+    return `<div class="src" title="${esc(k.snippet || '')}"><b>[${esc(k.n || 'K')}]</b> ${esc(k.title || '未命名资料')} ${source}</div>`;
+  }).join('');
+  bub.appendChild(box);
+}
+
 function addMessage(role, text, opts) {
   const o = opts || {};
   const wrap = document.createElement('div');
@@ -287,6 +298,7 @@ function addMessage(role, text, opts) {
     src.innerHTML = o.sources.map((s, i) => `<div class="src"><b>[${i + 1}]</b> <a href="${esc(s.url)}" target="_blank">${esc(s.title)}</a> <span>${esc(s.url)}</span></div>`).join('');
     bub.appendChild(src);
   }
+  if (o.kb && o.kb.length) renderKbSources(o.kb, bub);
   if (role === 'assistant') {
     const acts = document.createElement('div');
     acts.className = 'actions';
@@ -304,7 +316,7 @@ function addMessage(role, text, opts) {
   wrap.appendChild(av);
   wrap.appendChild(bub);
   $('#messages').appendChild(wrap);
-  if (!o.noStore) S.messages.push({ role, text: String(text || ''), sources: o.sources || [], tools: o.tools || [] });
+  if (!o.noStore) S.messages.push({ role, text: String(text || ''), sources: o.sources || [], kb: o.kb || [], tools: o.tools || [] });
   scrollBottom();
   return { wrap, body, bub };
 }
@@ -361,8 +373,8 @@ async function loadSession(id) {
   if (!msgs || !msgs.length) { renderWelcome(); $('#chatTitle').textContent = '新对话'; refreshSessionSidebar(); return; }
   for (const m of msgs) {
     if (m.role === 'system') continue;
-    addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], noStore: true });
-    S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [] });
+    addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], noStore: true });
+    S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [] });
   }
   const first = msgs.find(m => m.role === 'user');
   $('#chatTitle').textContent = (first && (first.text || first.content) || '对话').slice(0, 48);
@@ -656,6 +668,8 @@ api.on('chat:event', ev => {
     a.msg.text = a.content;
     a.msg.sources = ev.sources || a.msg.sources;
     a.msg.tools = ev.tools || a.msg.tools;
+    a.msg.kb = ev.kb || a.msg.kb || [];
+    if (ev.kb && ev.kb.length && !a.el.bub.querySelector('.kb-sources')) renderKbSources(ev.kb, a.el.bub);
     if (ev.sources && ev.sources.length && !a.el.bub.querySelector('.sources')) {
       const src = document.createElement('div');
       src.className = 'sources';

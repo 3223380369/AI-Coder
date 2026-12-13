@@ -136,6 +136,9 @@ button { cursor: pointer; border: 0; background: transparent; color: var(--text)
 .sources .src { font-size: 12px; color: #94a3bf; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sources .src b { color: #b8c9ef; }
 .sources .src a { color: #7fa4ff; text-decoration: none; }
+.sources.kb-sources { border-top-color: #3a3020; }
+.sources.kb-sources .src b { color: #e3b76a; }
+.sources.kb-sources .src span { color: #6f7b90; font-size: 11px; margin-left: 6px; }
 .cursor::after { content: "▍"; color: #8eb1ff; animation: blink .9s step-end infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
