@@ -1814,6 +1814,7 @@ public class SettingsView extends LinearLayout {
     // ---------------------------------------------------------------- 二级：模型管理
 
     private LinearLayout modelListBox;
+    private int modelListGen = 0;
 
     private TextView modelCheckTv;
     private volatile boolean modelCheckBusy = false;
@@ -1906,20 +1907,47 @@ public class SettingsView extends LinearLayout {
 
     private void rebuildModelList() {
         if (modelListBox == null) return;
+        final int gen = ++modelListGen;
         modelListBox.removeAllViews();
-        File dir = new File(ctx.getFilesDir(), "models");
-        File[] fs = dir.listFiles();
-        if (fs == null || fs.length == 0) {
-            modelListBox.addView(hint("files/models 里还没有模型文件。去「模型与推理」导入，或把 gguf 复制进来。"));
-            return;
-        }
-        java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
-            public int compare(File a, File b) {
-                return Long.compare(b.length(), a.length());
+        modelListBox.addView(hint("正在后台读取模型目录…列表马上出来，不会卡住设置页。"));
+        final File dir = new File(ctx.getFilesDir(), "models");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                java.util.List<File> files = new java.util.ArrayList<File>();
+                File[] fs = dir.listFiles();
+                if (fs != null) {
+                    for (File f : fs) {
+                        if (f == null || f.isDirectory()) continue;
+                        files.add(f);
+                        // 目录异常大时也不至于把界面拖死；只展示体积最大的前 100 个。
+                        if (files.size() >= 100) break;
+                    }
+                }
+                java.util.Collections.sort(files, new java.util.Comparator<File>() {
+                    public int compare(File a, File b) {
+                        return Long.compare(b.length(), a.length());
+                    }
+                });
+                final java.util.List<File> found = files;
+                modelListBox.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gen != modelListGen || modelListBox == null) return;
+                        modelListBox.removeAllViews();
+                        if (found.isEmpty()) {
+                            modelListBox.addView(hint("files/models 里还没有模型文件。去「模型与推理」导入，或把 gguf 复制进来。"));
+                            return;
+                        }
+                        renderModelCards(found);
+                    }
+                });
             }
-        });
-        for (final File f : fs) {
-            if (f.isDirectory()) continue;
+        }, "model-list-scan").start();
+    }
+
+    private void renderModelCards(java.util.List<File> files) {
+        for (final File f : files) {
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(VERTICAL);
             int p = Util.dp(ctx, 12);

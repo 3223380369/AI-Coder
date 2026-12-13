@@ -1863,6 +1863,7 @@ public class Agent {
         sb.append("<<RESEARCH: 研究对象 + 指标 + 时间/地域限定>>   ← 会打开命中网页读正文，比 SEARCH 更可靠；参数必须是具体问题，不能只写一个词\n");
         sb.append("  例：<<RESEARCH: 2026年12月12日中国黄金现货价格 元/克>>，不要写 <<RESEARCH: 金价>>。\n");
         sb.append("<<FETCH: https://example.com/page>>\n");
+        sb.append("<<KB_SEARCH: 本地文档里的问题>>   ← 只查用户自己的本地知识库，命中用 [K1] 编号\n");
         sb.append("<<LIST>>\n");
         sb.append("<<READ: 文件名>>\n");
         sb.append("<<WRITE: 文件名>>\n");
@@ -2204,6 +2205,25 @@ public class Agent {
                     }
                     result = "[工具结果 · FETCH " + u + "]\n" + r
                             + (ledger == null ? "" : "\n\n" + ledger.block());
+                }
+            }
+        } else if ("KB_SEARCH".equals(c.name)) {
+            String q = c.arg == null ? "" : c.arg.trim();
+            if (q.length() == 0) {
+                result = "[工具结果 · KB_SEARCH]\n（缺少检索问题）";
+            } else if (!Embed.ready()) {
+                result = "[工具结果 · KB_SEARCH " + q + "]\n（本地嵌入模型还没就绪，先在设置→知识库加载 bge 模型并重建索引）";
+            } else {
+                if (l != null) l.onNote("📚 本地知识库检索：" + q);
+                setStatus("检索知识库…");
+                int k = Math.max(1, Math.min(8, prefs.i("kb_top", 4)));
+                List<KnowledgeBase.Chunk> hits = KnowledgeBase.search(ctx, q, k, 0.30);
+                if (hits.isEmpty()) {
+                    result = "[工具结果 · KB_SEARCH " + q + "]\n本地知识库没有命中。不要编造；"
+                            + "可以提示用户先到「设置→知识库」导入文档并重建索引。";
+                } else {
+                    result = "[工具结果 · KB_SEARCH " + q + "]\n" + KnowledgeBase.block(hits)
+                            + "\n引用时使用材料里出现的 [K1] [K2] 编号；只使用上面的本地资料。";
                 }
             }
         } else if ("RUN".equals(c.name)) {
