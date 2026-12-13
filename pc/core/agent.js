@@ -28,6 +28,9 @@ const TOOL_PROMPT = `
 联网查资料、版本、新闻、开源项目一律用 search_web；run_command 只用于本地构建和测试，不要用它执行 git ls-remote 之类的联网研究命令。
 需要多来源核对、拆子问题的研究，优先用 deep_research：它会自动 planner 拆题 → reader 分别检索提炼 → 主模型汇总，不要自己先手工 search_web。
 本地知识库问题先用 kb_search 拿 [K1] 证据；要把工作区文件入库用 kb_add；查看或删除已有资料用 kb_list、kb_remove。知识库没写到的内容不要编造。
+要生成图片用 image_generate：没配本地 SD 服务时会走免密在线生成；中文提示词会先自动转英文。
+要生成视频用 video_generate：它先生成画面/使用已有图片，再用本地 TTS 旁白和 ffmpeg 合成；不是视频扩散大模型。已有图片优先用 images 参数，避免重复生图。
+跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 {"tool":"read_file","path":"相对路径"}
 {"tool":"write_file","path":"相对路径","content":"完整文件内容"}
 {"tool":"list_dir","path":"."}
@@ -64,9 +67,10 @@ function msgCost(m) {
 // 上下文装不下时从最早的历史开始丢，保留 system、最新用户消息和最近工具结果
 function fitMessages(messages, settings) {
   const ctx = Number(settings && settings.ctx) || 32768;
-  const reserve = Math.max(800, Number(settings && settings.promptReserve) || 1800);
-  const fill = Math.min(0.98, Math.max(0.5, Number(settings && settings.contextFill) || 0.9));
-  const budget = Math.max(1800, Math.floor((ctx - reserve) * fill));
+  const reserve = Math.max(0, Number(settings && settings.promptReserve) || 0);
+  const fill = Math.min(1, Math.max(0.05, Number(settings && settings.contextFill) || 0.9));
+  const ratio = Math.min(1, Math.max(0.05, Number(settings && settings.singleMessageRatio) || 0.45));
+  const budget = Math.max(512, Math.floor((ctx - reserve) * fill));
   const cost = () => messages.reduce((n, m) => n + msgCost(m), 0);
   while (messages.length > 2 && cost() > budget) {
     // 优先丢最早的 user/assistant 对；工具消息已靠后，尽量保留
@@ -77,7 +81,7 @@ function fitMessages(messages, settings) {
   // 单条超长时截断，避免最后一条把请求打爆
   for (const m of messages) {
     if (typeof m.content !== 'string') continue;
-    const max = Math.max(1200, Math.floor(budget * 0.45));
+    const max = Math.max(256, Math.floor(budget * ratio));
     if (m.content.length > max) m.content = m.content.slice(0, max) + '\n…（已按上下文预算截断）';
   }
 }
@@ -169,7 +173,8 @@ async function execTool(tool, ctx) {
   const ws = ctx.workspace || store.workspace();
   const settings = ctx.settings || store.getSettings();
   const rel = tool.path == null ? '.' : String(tool.path);
-  const outCap = Math.max(2000, Number(settings.toolOutputCap) || 24000);
+  const outCapSetting = Number(settings.toolOutputCap);
+  const outCap = outCapSetting > 0 ? outCapSetting : Number.MAX_SAFE_INTEGER;
   const writeCap = Math.max(1, Number(settings.writeCapMb) || 2) * 1024 * 1024;
   const listCap = Math.max(50, Number(settings.listCap) || 300);
   try {
@@ -184,7 +189,7 @@ async function execTool(tool, ctx) {
       return { ok: true, output: '已写入 ' + rel + '（' + p + '）' };
     }
     if (tool.tool === 'list_dir') {
-      const t = store.tree(ws, rel, 2);
+      const t = store.tree(ws, rel, 2, listCap);
       const lines = [];
       const walk = (items, prefix) => {
         for (const it of items || []) {
@@ -196,21 +201,27 @@ async function execTool(tool, ctx) {
       return { ok: true, output: lines.slice(0, listCap).join('\n') };
     }
     if (tool.tool === 'run_command') {
-      const r = await runner.runCommand(String(tool.command || ''), ws, 90000, { agent: true });
+      const timeout = Math.max(1000, (Number(settings.codeTimeoutSec) || 120) * 1000);
+      const r = await runner.runCommand(String(tool.command || ''), ws, timeout, { agent: true });
       return { ok: r.ok, output: r.output || '(没有输出)' };
     }
     if (tool.tool === 'search_web') {
       const q = String(tool.query || '').trim();
       if (!q) return { ok: false, output: '搜索词为空' };
-      const r = await research.collect(q, { fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), maxPages: 4, pages: 1, budget: 60000 });
+      const maxPages = Math.max(1, Number(tool.max_results) || 4);
+      const pages = Math.max(1, Number(settings.searchPages) || 1);
+      const r = await research.collect(q, { fetchText: ctx.fetchText, settings, maxPages, pages, budget: Math.max(12000, Number(settings.toolOutputCap) || 24000) });
       return { ok: r.items.length > 0, output: research.sourceBlock(r.items) || '没有检索到结果' };
     }
     if (tool.tool === 'fetch_url') {
       const url = String(tool.url || '');
       if (!/^https?:\/\//i.test(url)) return { ok: false, output: '只支持 http/https' };
-      const html = await ctx.fetchText(url, 20000);
+      const capRaw = Number(settings.toolOutputCap);
+      const cap = capRaw > 0 ? capRaw : Number.MAX_SAFE_INTEGER;
+      const fetchLimit = cap < 1e9 ? cap + 4000 : 2 * 1024 * 1024;
+      const html = await ctx.fetchText(url, fetchLimit);
       const x = research.extractText(html, url);
-      return { ok: true, output: (x.title ? x.title + '\n' : '') + (x.text || '').slice(0, 20000) };
+      return { ok: true, output: (x.title ? x.title + '\n' : '') + (x.text || '').slice(0, cap) };
     }
     const extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), base: ctx.base, complete: ctx.complete, signal: ctx.signal });
     if (extra) return extra;
@@ -223,7 +234,7 @@ async function execTool(tool, ctx) {
 async function streamChat(opts) {
   const { base, messages, settings, onDelta, onThinking, signal } = opts;
   const body = {
-    model: 'local',
+    model: settings.provider === 'remote' && settings.remoteModel ? settings.remoteModel : 'local',
     messages,
     stream: true,
     temperature: Number(settings.temperature) || 0,
@@ -242,9 +253,12 @@ async function streamChat(opts) {
   // llama-server 会把这些参数交给 Jinja 模板；关闭思考时 MiMo/Qwen3.5 才不会只吐 <think> 不出正文
   if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
   else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
-  const res = await fetch(base + '/v1/chat/completions', {
+  const headers = { 'Content-Type': 'application/json' };
+  if (settings.provider === 'remote' && settings.remoteKey) headers.Authorization = 'Bearer ' + String(settings.remoteKey).trim();
+  const chatUrl = /\/chat\/completions$/i.test(base) ? base : (/\/v1$/i.test(base) ? base + '/chat/completions' : base + '/v1/chat/completions');
+  const res = await fetch(chatUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
     signal,
   });
@@ -316,7 +330,7 @@ async function runTurn(opts) {
   const agentMode = opts.agentMode !== false;
   let context = '';
   if (opts.context) context += opts.context;
-  const extraPrompt = toolbox.prompt();
+  const extraPrompt = toolbox.prompt(settings);
   const system = (settings.systemPrompt || '')
     + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
     + (context ? '\n\n' + context : '');
@@ -337,14 +351,19 @@ async function runTurn(opts) {
   let toolCount = 0;
   let toolFails = 0;
   const usedTools = new Set();
-  const maxSteps = Math.max(1, Math.min(20, Number(settings.agentSteps) || 8));
+  const maxSteps = Math.max(1, Number(settings.agentSteps) || 8);
+  const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
+  const failLimit = Math.max(1, Number(settings.toolFailLimit) || 2);
+  const schemaLimit = Math.max(0, Number(settings.toolSchemaLimit) || 0);
   for (let step = 0; step < maxSteps; step++) {
     let r;
     try {
       fitMessages(messages, settings);
-      const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= 2) ? 'none' : 'auto') : 'none';
+      const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit) ? 'none' : 'auto') : 'none';
       const extra = toolbox.schemas();
-    r = await streamChat({ base, messages, settings, signal, tools: agentMode ? TOOL_SCHEMAS.concat(extra) : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
+      const allSchemas = TOOL_SCHEMAS.concat(extra);
+      const schemas = schemaLimit > 0 ? allSchemas.slice(0, schemaLimit) : allSchemas;
+      r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
     } catch (e) {
       // 上下文超限时只丢最早的非 system 消息重试，不写死上限
       if (e.status === 400 && /context|too long|exceed|n_ctx|tokens/i.test(e.body || '') && messages.length > 2) {
@@ -382,7 +401,7 @@ async function runTurn(opts) {
         }
         if (onTool) onTool({ name: t.tool, args: t, result });
         if (result && result.ok) toolFails = 0; else toolFails++;
-        messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, 6000) });
+        messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, toolResultCap) });
       }
       answer = '';
       if (step >= maxSteps - 1) break;
@@ -409,7 +428,7 @@ async function runTurn(opts) {
     if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
-    messages.push({ role: 'user', content: '[工具结果]\n' + (result.output || '') + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
+    messages.push({ role: 'user', content: '[工具结果]\n' + String(result.output || '').slice(0, toolResultCap) + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
     answer = '';
     if (step >= maxSteps - 1) break;
   }
@@ -425,31 +444,82 @@ async function runTurn(opts) {
     } catch (_) {}
   }
   answer = cleanPlaceholder(answer || '');
+  // 推理型模型（Qwen3.5 等）在预算偏小时会把 token 全花在思考上，正文为空。
+  // 这里只做“空回答”兜底：关闭思考、用用户设定的重试预算再给一次机会，不改用户平时上限。
+  const retryTokens = retryBudget(settings);
+  if (!answer && retryTokens > 0) {
+    try {
+      const retrySettings = Object.assign({}, settings, {
+        deepThinking: false,
+        maxTokens: retryTokens,
+      });
+      const r = await streamChat({
+        base,
+        messages: messages.concat([{ role: 'user', content: '请直接输出最终答案，不要输出思考过程，不要调用工具。' }]),
+        settings: retrySettings,
+        signal,
+        tools: null,
+        toolChoice: 'none',
+        onDelta: (full, delta) => onDelta && onDelta(full, delta),
+        onThinking,
+      });
+      answer = cleanPlaceholder(r.text || '');
+      lastUsage = r.usage || lastUsage;
+    } catch (_) {}
+  }
   if (!answer) {
     answer = lastThinking
-      ? '模型只输出了思考过程，没有给出正文；请把「最大生成」调大，或关闭深度思考后重试。'
+      ? '模型只输出了思考过程，没有给出正文；已按「空回答重试预算」重试仍为空，请把「最大生成」调大，或关闭深度思考后重试。'
       : '任务没有产生最终回答。';
   }
   return { answer, tools: toolCount, usage: lastUsage };
 }
 
-async function complete(base, messages, settings, signal) {
-  const body = {
-    model: 'local', messages, stream: false,
-    temperature: Number(settings.temperature) || 0,
-    top_p: Number(settings.topP) || 1,
-    top_k: Number(settings.topK) || 40,
-    repeat_penalty: Number(settings.repeatPenalty) || 1,
-  };
-  if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
-  else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
-  if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
-  const res = await fetch(base + '/v1/chat/completions', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
-  });
-  if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')));
-  const j = await res.json();
-  return (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+// 空回答重试预算不能超过用户设定的最大生成；否则 64 的预算会被重试成 768，反而更慢。
+function retryBudget(settings) {
+  const min = Number(settings && settings.minAnswerTokens) || 0;
+  const max = Number(settings && settings.maxTokens) || 0;
+  if (min <= 0) return 0;
+  return max > 0 ? Math.min(min, max) : min;
+}
+
+async function complete(base, messages, settings, signal) {  function cleanAnswer(text) {
+    let out = String(text || '');
+    out = out.replace(/<(analysis|think)>[\s\S]*?<\/\1>/gi, '').trim();
+    if (/<\/analysis>/i.test(out)) out = out.split(/<\/analysis>/i).pop().trim();
+    if (/<\/think>/i.test(out)) out = out.split(/<\/think>/i).pop().trim();
+    return out;
+  }
+  async function request(overrides, extraMessages) {
+    const body = Object.assign({
+      model: 'local', messages: messages.concat(extraMessages || []), stream: false,
+      temperature: Number(settings.temperature) || 0,
+      top_p: Number(settings.topP) || 1,
+      top_k: Number(settings.topK) || 40,
+      repeat_penalty: Number(settings.repeatPenalty) || 1,
+    }, overrides || {});
+    if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
+    else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
+    if (overrides && overrides.chat_template_kwargs) body.chat_template_kwargs = overrides.chat_template_kwargs;
+    if (overrides && overrides.max_tokens !== undefined) body.max_tokens = overrides.max_tokens;
+    else if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
+    if (body.max_tokens === 0) delete body.max_tokens;
+    const res = await fetch(base + '/v1/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')));
+    const j = await res.json();
+    return cleanAnswer(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
+  }
+  let content = await request();
+  const retryTokens = retryBudget(settings);
+  if (!content && retryTokens > 0) {
+    content = await request({
+      max_tokens: retryTokens,
+      chat_template_kwargs: { enable_thinking: false },
+    }, [{ role: 'user', content: '只输出最终结果，不要输出分析过程。' }]);
+  }
+  return content;
 }
 
 module.exports = { runTurn, streamChat, complete, cleanPlaceholder, findTool, execTool, normMessages, TOOL_PROMPT };

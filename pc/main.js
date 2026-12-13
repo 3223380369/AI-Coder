@@ -225,6 +225,8 @@ async function startChat(patch) {
   const r = await chatSvc.start({
     model: s.chatModel, ctx: s.ctx, gpuLayers: s.gpuLayers, threads: s.threads,
     batch: s.batch, mmproj: s.mmproj, port: s.port, kind: 'chat',
+    loadTimeoutSec: s.modelLoadTimeoutSec, stopTimeoutSec: s.modelStopTimeoutSec,
+    deepThinking: s.deepThinking, reasoningBudget: s.reasoningBudget,
   });
   return Object.assign({}, r, { hardware: models.hardware() });
 }
@@ -236,8 +238,12 @@ async function startEmbed(patch) {
   embedSvc.removeAllListeners('status');
   embedSvc.on('status', st => win && win.webContents.send('model:status', st));
   return embedSvc.start({
-    model: s.embeddingModel, ctx: 1024, gpuLayers: s.gpuLayers, threads: s.threads,
-    batch: 512, port: (s.port || 18080) + 1, kind: 'embed',
+    model: s.embeddingModel,
+    ctx: Number(s.embedCtx) > 0 ? Number(s.embedCtx) : 1024,
+    gpuLayers: s.gpuLayers, threads: s.threads,
+    batch: Number(s.embedBatch) > 0 ? Number(s.embedBatch) : 512,
+    port: (s.port || 18080) + 1, kind: 'embed',
+    loadTimeoutSec: s.modelLoadTimeoutSec, stopTimeoutSec: s.modelStopTimeoutSec,
   });
 }
 
@@ -251,12 +257,18 @@ function embedBase() {
   return '';
 }
 
+let ensureChatPromise = null;
 async function ensureChat() {
   if (chatBase()) return chatBase();
   const s = store.getSettings();
   if (s.provider === 'remote' && s.remoteBase) return s.remoteBase;
-  await startChat();
-  return chatBase();
+  if (!ensureChatPromise) {
+    ensureChatPromise = (async () => {
+      await startChat();
+      return chatBase();
+    })().finally(() => { ensureChatPromise = null; });
+  }
+  return ensureChatPromise;
 }
 
 // ---------------------------------------------------------------- IPC
@@ -329,8 +341,8 @@ function registerIpc() {
       type: 'question',
       title: '本地音视频工具',
       message: '要做什么？（全部离线，不上传）',
-      buttons: ['文字转语音', '图片+文字生成视频', '视频抽帧', '查看媒体信息', '取消'],
-      cancelId: 4, defaultId: 0, noLink: true
+      buttons: ['文字转语音', '图片+文字生成视频', '视频抽帧', '查看媒体信息', 'AI 分镜视频（文生图+旁白）', '取消'],
+      cancelId: 5, defaultId: 0, noLink: true
     });
     return r.response;
   });
@@ -353,11 +365,36 @@ function registerIpc() {
     try { return await media.narrationVideo(text, image, outFile, opts || {}); } catch (err) { return { ok: false, error: err.message }; }
   });
 
+  ipcMain.handle('media:aiVideo', async (e, payload) => {
+    try {
+      const s = store.getSettings();
+      const ws = store.workspace();
+      const stamp = Date.now();
+      const innerOut = 'out/video-ai-' + stamp + '.mp4';
+      const r = await toolbox.run('video_generate', Object.assign({}, payload || {}, { out: innerOut }), {
+        workspace: ws,
+        settings: s,
+      });
+      if (!r || !r.ok) return { ok: false, error: (r && r.output) || 'video_generate 工具未加载' };
+      let file = path.join(ws, innerOut);
+      const wanted = String((payload && payload.out) || '').trim();
+      if (wanted) {
+        try {
+          fs.mkdirSync(path.dirname(wanted), { recursive: true });
+          if (path.resolve(wanted) !== path.resolve(file)) fs.copyFileSync(file, wanted);
+          file = wanted;
+        } catch (err) { return { ok: false, error: '复制视频失败：' + err.message }; }
+      }
+      return { ok: true, file, bytes: fs.statSync(file).size, output: r.output };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+
   ipcMain.handle('file:readData', async (e, p) => {
     try {
       if (!p || !fs.existsSync(p)) throw new Error('文件不存在');
       const st = fs.statSync(p);
-      if (st.size > 20 * 1024 * 1024) throw new Error('文件超过 20MB');
+      const capMb = Number(store.getSettings().readCapMb);
+      if (capMb > 0 && st.size > capMb * 1024 * 1024) throw new Error('文件超过 ' + capMb + 'MB');
       const ext = path.extname(p).toLowerCase();
       const mimes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.webm': 'audio/webm', '.ogg': 'audio/ogg' };
       const mime = mimes[ext] || 'application/octet-stream';
@@ -444,10 +481,12 @@ function registerIpc() {
   });
 
   ipcMain.handle('chat:send', async (e, payload) => {
+    if (!payload || (typeof payload.text !== 'string' && !(Array.isArray(payload.attachments) && payload.attachments.length))) {
+      return { id: (payload && payload.id) || ('r' + Date.now()), error: '请求格式错误：缺少 text' };
+    }
     const id = payload.id || ('r' + Date.now());
     const s = store.getSettings();
     let base = chatBase();
-    let remote = s.provider === 'remote' && s.remoteBase;
     try {
       if (s.provider === 'remote' && s.remoteBase) {
         base = s.remoteBase.replace(/\/+$/, '');
@@ -459,16 +498,19 @@ function registerIpc() {
       let sources = [];
       let researchResult = null;
       if (payload.useResearch) {
+        const ctxTokens = Number(s.ctx || 16384);
         const r = await research.collect(payload.text, {
-          fetchText, settings: s, sources: s.searchSources, maxPages: 5, pages: s.searchPages,
-          budget: Math.min(60000, Math.max(12000, Number(s.ctx || 16384) * 2)), siteBlacklist: s.siteBlacklist,
+          fetchText, settings: s, sources: s.searchSources,
+          maxPages: Math.max(1, Number(s.searchMaxPages) || 5),
+          pages: Math.max(1, Number(s.searchPages) || 3),
+          budget: Math.max(12000, ctxTokens * 2), siteBlacklist: s.siteBlacklist,
         });
         sources = r.items;
         researchResult = r;
         if (r.items.length) {
           const sourceText = research.sourceBlock(r.items, {
             maxCharsPerItem: 900,
-            maxBytes: Math.min(16000, Math.max(5000, Math.round(Number(s.ctx || 16384) * 0.85))),
+            maxBytes: Math.max(5000, Math.round(Number(s.ctx || 16384) * 0.85)),
           });
           extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
         } else {
@@ -512,12 +554,7 @@ function registerIpc() {
         onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
         onTool: (t) => win && win.webContents.send('chat:event', { id, type: 'tool', tool: t }),
       };
-      if (remote) {
-        const r = await remoteChat({ base, key: s.remoteKey, model: s.remoteModel || 'local', messages: agent.normMessages(payload.history).concat([{ role: 'user', content: userContent }]), settings: s, signal: ctrl.signal, onDelta: opts.onDelta });
-        const validation = research.validateAnswer(r, sources, researchResult && researchResult.ledger);
-        if (win) win.webContents.send('chat:event', { id, type: 'done', text: r, sources, validation, ledger: researchResult ? researchResult.ledger : null, kb: kbRefs(kbHits) });
-        return { id, text: r, sources, validation, kb: kbRefs(kbHits) };
-      }
+      // 本地和远程都走同一套智能体循环：远程只替换生成端点，工具、子智能体、知识库仍然可用。
       const r = await agent.runTurn(opts);
       const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger);
       if (researchResult) {
@@ -595,7 +632,7 @@ function registerIpc() {
   ipcMain.handle('kb:search', (e, q) => kb.search(q, embedBase(), 5));
 
   ipcMain.handle('workspace:tree', (e, rel) => {
-    try { return { ok: true, ...store.tree(null, rel || '.', 4) }; }
+    try { return { ok: true, ...store.tree(null, rel || '.', 4, store.getSettings().listCap) }; }
     catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('workspace:read', (e, rel) => {
@@ -717,7 +754,8 @@ function registerIpc() {
       let workspaceBytes = 0;
       if (includeWorkspace) {
         workspaceBytes = dirSize(store.workspace());
-        if (workspaceBytes > 400 * 1024 * 1024) includeWorkspace = false;
+        const capMb = Number(s.backupWorkspaceCapMb);
+        if (capMb > 0 && workspaceBytes > capMb * 1024 * 1024) includeWorkspace = false;
       }
       if (includeWorkspace) fs.cpSync(store.workspace(), path.join(tmp, 'workspace'), { recursive: true });
       fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify({
@@ -811,19 +849,24 @@ function registerIpc() {
           let body = {};
           try { body = JSON.parse(raw || '{}'); } catch (_) { throw new Error('请求体不是合法 JSON'); }
           if (!body.messages || !Array.isArray(body.messages)) throw new Error('缺少 messages');
-          let base = chatBase();
+          const st = store.getSettings();
+          const remote = st.provider === 'remote' && !!st.remoteBase;
+          let base = remote ? st.remoteBase.replace(/\/+$/, '') : chatBase();
           if (!base) base = await ensureChat();
           if (!base) throw new Error('模型没有加载');
           const upstream = Object.assign({}, body, {
-            model: 'local',
+            model: remote && st.remoteModel ? st.remoteModel : 'local',
             stream: !!body.stream,
             max_tokens: Number(body.max_tokens) > 0 ? Number(body.max_tokens) : undefined,
           });
           if (store.getSettings().deepThinking === false && !upstream.chat_template_kwargs) upstream.chat_template_kwargs = { enable_thinking: false };
           if (store.getSettings().deepThinking === true && !upstream.chat_template_kwargs) upstream.chat_template_kwargs = { enable_thinking: true };
           if (!upstream.max_tokens) delete upstream.max_tokens;
-          const r = await fetch(base + '/v1/chat/completions', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upstream),
+          const headers = { 'Content-Type': 'application/json' };
+          if (remote && st.remoteKey) headers.Authorization = 'Bearer ' + String(st.remoteKey).trim();
+          const chatUrl = /\/chat\/completions$/i.test(base) ? base : (/\/v1$/i.test(base) ? base + '/chat/completions' : base + '/v1/chat/completions');
+          const r = await fetch(chatUrl, {
+            method: 'POST', headers, body: JSON.stringify(upstream),
           });
           if (!r.ok) {
             const t = await r.text().catch(() => '');
@@ -857,6 +900,10 @@ function registerIpc() {
     await new Promise((resolve, reject) => {
       localApiServer.once('error', reject);
       localApiServer.listen(port, host, resolve);
+    }).catch((err) => {
+      try { localApiServer.close(); } catch (_) {}
+      localApiServer = null;
+      throw err;
     });
     return { ok: true, port, host };
   });
@@ -867,7 +914,7 @@ function registerIpc() {
 }
 
 async function remoteChat({ base, key, model, messages, settings, signal, onDelta }) {
-  const url = base.endsWith('/chat/completions') ? base : base.replace(/\/+$/, '') + '/chat/completions';
+  const url = /\/chat\/completions$/i.test(base) ? base : (/\/v1$/i.test(base) ? base + '/chat/completions' : base + '/v1/chat/completions');
   const body = { model, messages, stream: true, temperature: Number(settings.temperature) || 0.7 };
   if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
   else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };

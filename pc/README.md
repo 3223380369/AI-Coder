@@ -1,5 +1,76 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.17 更新（流式 UI 稳定性）
+
+- 流式渲染按内容哈希去重：同一帧内容没有变化时不再整块重写 Markdown DOM，减少生成过程中界面抖动与闪烁。
+- 工具轮结束后，如果模型只回一句“已读取命中页正文 / 已搜索 / 正在抓取”之类过程占位，不再覆盖屏幕上已显示的真实正文；占位判断放宽到 120 字并支持句中关键词，避免带 Markdown 前缀的占位漏网。
+- 原有 0.1.16 性能链路不变：`threads=0` 智能物理核+2、上下文 16384、Qwen 无思考模板。
+
+## 0.1.16 更新（真实性能链路修正）
+
+- 本机实测 4B Q8_0 的线程甜点不是 12 逻辑线程：6 线程约 47 秒、8 线程约 18 秒、12 线程约 47 秒。`threads=0` 现在按“物理核 + 2”智能选 8 线程，用户仍可手动覆盖。
+- 找到 4B 慢的真正原因：官方 Qwen3.5 模板预填 `<think>`，即使 `--reasoning-budget 0` 仍先生成 100~200 个思考 token。关闭深度思考时改用预闭合 `</think>` 的 `runtime/prompts/qwen-no-think.jinja`，正文直接开始。
+  - 本机简单问答：约 **47 秒 → 3.98 秒**，生成 token 数 **205 → 6**。
+  - 完整 `read_file` 工具调用：冷启动约 52 秒，命中 prompt 缓存后约 **13.4 秒**，实际读回文件内容正确。
+- 设置版本升到 3：旧配置里 `threads=8 / ctx=16384 / gpuLayers=0` 的组合会自动迁移为智能线程与全量 GPU；`ctx` 保留 16K 速度甜点，UI 改成 0 可切到模型原生 262144 上下文（更吃内存、更慢）。
+- 去掉检索设置的 UI 上限：每路翻页、最多抓取页不再被 `max=10/30` 限制；单条消息占预算比例上限从 0.95 放宽到 1。
+- `npm run audit` 仍通过：164 个 JS、24 个工具、88 个设置字段。
+
+## 0.1.15 更新（设置补全与硬编码清理）
+
+- 新增 `core/settings-schema.js` 作为全部默认值的单一来源；`npm run audit` 会自动核对 DEFAULTS、UI 收集字段和 `app.js` 引用的控件 id，防止设置漏项。
+- 设置页补齐：远程模型、embedding ctx/batch、服务端口、模型加载/停止超时、上下文填充率、系统提示保留、单条消息占比、工具失败阈值、工具包文件数与大小、代码大纲文件数、研究深度/来源、图像与视频边界、API 监听地址、文件读取上限、备份上限、自动加载。
+- 清理硬编码：模型加载 10 分钟、停止 5 秒、APK 构建 3600 秒、图像 2048px/4 张/150 步、视频 3840×2160/60fps/60 秒、研究 5 子问题/10 来源、9 个工具包文件/2MB 等，改为设置项或参数。
+- 远程模型不再绕过智能体循环：远程只替换生成端点，工具、知识库、子智能体仍可用；`/v1` 基址、Bearer Key 和模型名已统一处理。
+- 原生工具 schema 默认只灌 6 个、工具说明默认截 120 字；UI 可改“schema 上限 / 说明字数”，0 表示全部或全文。4B 模型不再每轮吃 6.6k tokens 的工具说明。
+- 深度思考开关改为启动级 `--reasoning-budget`：关闭深度思考时强制 0，开启时使用 UI 的思考预算（-1=不限）；Qwen3.5 不再把大量 token 只花在 reasoning 上。
+- `toolOutputCap=0` 现在表示不截断；`readCapMb=0`、`backupWorkspaceCapMb=0`、`imageMaxSide=0`、视频尺寸/帧率/时长为 0 均表示不限。
+
+## 0.1.14 更新（并发与本地 API 修正）
+
+- `chat:send` 增加请求格式校验，缺 `text`/附件时直接返回错误，不再把 `undefined` 送进模型。
+- `ensureChat` 加并发锁：两个请求同时发现模型未加载时，只启动一次，避免双实例抢端口和内存。
+- 本地 OpenAI 兼容 API 监听失败时清空服务句柄，不会出现“上次端口占用失败，下次仍报已启动”。
+- 嵌入模型的 `ctx`/`batch` 改为设置项 `embedCtx`/`embedBatch`，不再写死 1024/512。
+
+## 0.1.13 更新（检索预算与重试预算修正）
+
+- 修复空回答重试预算会超过用户「最大生成」的问题：`minAnswerTokens=768`、`maxTokens=64` 时，重试不再偷偷按 768 生成，改为取两者较小值。
+- 联网检索总预算不再硬顶 60000，按 `ctx × 2` 放大；资料来源块上限也不再固定 16000，按上下文比例。
+- 新增「最多抓取页」设置项，`每路翻页` 不再被界面限制为 3 页。
+- `store.safeJoin` 的 Windows 路径边界改为大小写不敏感，`C:\ws` 与 `C:\WS` 视为同一根。
+
+## 0.1.12 更新（代码审查与结构整理）
+
+- 修复模型启动失败要等满 10 分钟才报错的问题：llama-server 提前退出时立即失败，并等旧进程真正退出后再启动新实例。
+- 修复智能体命令工作区边界：`C:\ws` 与 `C:\ws-evil` 这类相似前缀不再误判为同一目录；Windows 大小写不敏感比较。
+- 修复 `download_file` 的同类路径边界漏洞，下载目标必须是工作区内的真实子路径。
+- 去掉 `run_command` 的 120 秒硬顶、模型扫描的 64 层/2 万文件硬顶、推荐线程的 8 线程硬顶；统一由设置或模型规模决定。
+- 工具结果回填不再固定截断 6000 字，改按 `toolOutputCap`；上下文裁剪仍由 `fitMessages` 统一兜底。
+- 新增 `scripts/audit.js`（`npm run audit`）：语法、工具注册/重名、路径边界回归一次跑完。
+- 新增 `docs/ARCHITECTURE.md`：目录职责、对话链路、工具契约和数据边界。
+- 修复 `video_generate` 只给 `images`、不给 `prompt` 时被误判为空输入的问题。
+
+## 0.1.11 更新
+
+- 新增 `code_task` 子智能体工具：planner 先给出目标、步骤和验收，coder 产出可直接落地的完整文件，reviewer 独立挑错；默认只给方案不改盘，`apply=true` 才写，`reviewer=needs_fix` 时默认暂缓写入，`force=true` 才越过。
+- `code_task` 写入前保留 `.bak-时间戳` 备份；拒绝绝对路径和越界路径。
+- `run_command`、`search_web`、`fetch_url` 的超时、检索页数和输出预算改为读设置，不再在代码里写死。
+- 工具总数 24 个。
+
+## 0.1.10 更新
+
+- 新增 `video_generate`：把主题拆成 1-6 个画面（也可直接给 `images`），生成/选择画面后用本地 TTS 旁白，再用 ffmpeg 加轻推镜头合成 mp4。不是视频扩散大模型，画面来自文生图 + 分镜。
+- 「生成」菜单新增「AI 分镜视频（文生图+旁白）」：输入框写主题，选保存位置即可；不需要先准备图片。
+- 免费在线图像通道没有 Token 时每 45 秒限 1 张，所以默认只生成 1 个画面，避免超时或反复限流。
+- 0.1.10 的便携 EXE 已内置 `runtime/ffmpeg/ffmpeg.exe`；实测生成 1280×720、6.4 秒、H.264+AAC 的带旁白 mp4，不再出现“内置 ffmpeg 不可用”。
+
+## 0.1.9 更新
+
+- 推理型模型（Qwen3.5 等）如果把 token 全花在思考上导致正文为空，会按「空回答重试预算」自动关闭思考再重试一次；预算可在设置里改，0 表示关闭。
+- `image_generate` 在未配置 Stable Diffusion WebUI 时，可走免密在线生成（`image.pollinations.ai`）；中文提示词会先让本地模型转英文，免费通道每 45 秒 1 张，填 Token 可一次多张。提示词会发送到该在线服务，可在设置里关闭。
+- 智能体步数不再在代码里硬顶 20，改为完全按设置值执行。
+
 ## 运行
 
 ```powershell
@@ -17,17 +88,19 @@ npm start
 
 - 「音视频」：导入音频/视频并离线转写（sherpa-onnx + Paraformer）
 - 「生成」：本地 TTS、图片+旁白合成视频、视频抽帧、媒体信息
-- 依赖 `@ffmpeg-installer/ffmpeg` 与 `sherpa-onnx-node`，打包时随 `node_modules` 一起带入
+- ffmpeg 现在随包放在 `runtime/ffmpeg/ffmpeg.exe`，打包后不再依赖 `node_modules`；`media.js` 会优先用它
+- 离线转写仍依赖 `sherpa-onnx-node` 与 `runtime/asr`，缺任一项目前会明确报错而不是静默失败
 
 ## 可调用工具
 
 内置工具随 EXE 打包（`tools/*.js`），启动即加载，目前包括：
 
 - 研究编排：`deep_research`（planner 拆题 → reader 分别联网检索提炼 → 主模型汇总，带编号来源）
+- 代码子智能体：`code_task`（planner 目标/验收 → coder 完整文件 → reviewer 独立挑错；默认不写盘）
 - 本地知识库：`kb_search`（带 [K1] 证据检索）、`kb_add`（把工作区文本文件入库）、`kb_list`（查看资料）、`kb_remove`（按 id 或标题删除）
 - 文件/代码：`glob_files`、`grep_files`、`code_outline`、`binary_inspect`、`download_file`
 - 安全审计（防御性）：`security_audit`、`dependency_audit`、`http_audit`
-- 媒体：`media_probe`、`tts_file`、`image_edit`、`image_generate`、`video_compose`、`video_edit`、`audio_edit`
+- 媒体：`media_probe`、`tts_file`、`image_edit`、`image_generate`、`video_generate`、`video_compose`、`video_edit`、`audio_edit`
 - 执行与构建：`run_code`（默认关闭，需在设置里勾选高风险开关）、`apk_build`
 
 用户也可以把自己的工具放进 `%APPDATA%/AICoder/tools`，或在「设置 → 工具与动态参数」填一个可信的 https 清单 URL，首次启动/保存时按清单下载到该目录。

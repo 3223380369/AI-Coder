@@ -29,9 +29,12 @@ function runNodeFile(file, cwd, timeout) {
     let out = '';
     let err = '';
     const timer = setTimeout(() => {
-      try { child.kill('SIGKILL'); } catch (_) {}
+      try {
+        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+        else child.kill('SIGKILL');
+      } catch (_) { try { child.kill('SIGKILL'); } catch (_) {} }
       out += '\n[已超时，进程被终止]';
-    }, timeout || 30000);
+    }, Math.max(1000, Number(timeout) || 30000));
     child.stdout.on('data', d => { out += d.toString(); if (out.length > 400000) out = out.slice(0, 400000); });
     child.stderr.on('data', d => { err += d.toString(); if (err.length > 400000) err = err.slice(0, 400000); });
     child.on('error', e => { err += '\n' + e.message; });
@@ -60,9 +63,12 @@ async function runCommand(cmd, cwd, timeout, opts) {
     let out = '';
     let err = '';
     const timer = setTimeout(() => {
-      try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) {}
+      try {
+        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+        else child.kill('SIGKILL');
+      } catch (_) { try { child.kill('SIGKILL'); } catch (_) {} }
       out += '\n[已超时，进程被终止]';
-    }, Math.min(Number(timeout) || 60000, 120000));
+    }, Math.max(1000, Number(timeout) || 60000));
     child.stdout.on('data', d => { out += d.toString(); if (out.length > 400000) out = out.slice(0, 400000); });
     child.stderr.on('data', d => { err += d.toString(); if (err.length > 400000) err = err.slice(0, 400000); });
     child.on('error', e => { err += '\n' + e.message; });
@@ -92,11 +98,19 @@ function guardCommand(cmd, cwd, opts) {
   }
   if (opts && opts.agent) {
     const root = path.resolve(cwd || process.cwd());
+    const insideRoot = (p) => {
+      const abs = path.resolve(p);
+      if (process.platform === 'win32') {
+        const a = abs.toLowerCase();
+        const r = root.toLowerCase();
+        return a === r || a.startsWith(r + path.sep);
+      }
+      return abs === root || abs.startsWith(root + path.sep);
+    };
     const exePaths = command.match(/[A-Za-z]:\\[^\s"'|&<>]+/g) || [];
     for (const p of exePaths) {
       const clean = p.replace(/[),;]+$/, '');
-      const abs = path.resolve(clean);
-      if (!abs.startsWith(root + path.sep) && !abs.startsWith(root)) {
+      if (!insideRoot(clean)) {
         return { ok: false, error: '智能体命令只能访问工作区内的路径：' + clean };
       }
     }

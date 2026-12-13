@@ -436,8 +436,8 @@ async function collect(question, opts) {
   const settings = opts.settings || {};
   const sources = (opts.sources && opts.sources.length ? opts.sources : DEFAULT_SOURCES)
     .filter(s => ALL_SOURCES.includes(s));
-  const pages = Math.max(1, Math.min(3, Number(opts.pages || settings.searchPages) || 2));
-  const maxPages = Math.max(1, Math.min(10, Number(opts.maxPages) || 6));
+  const pages = Math.max(1, Number(opts.pages || settings.searchPages) || 2);
+  const maxPages = Math.max(1, Number(opts.maxPages) || 6);
   const budget = Number(opts.budget) || 180000;
   const blacklist = opts.siteBlacklist || settings.siteBlacklist || [];
   const ledger = { query: q, startedAt: new Date().toISOString(), sources: {}, items: [], issues: [] };

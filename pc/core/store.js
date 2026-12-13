@@ -23,79 +23,7 @@ function dirs() {
   return { data: DATA, sessions: SESS, kb: KB, workspace: WS };
 }
 
-const DEFAULT_SYSTEM = [
-  '你是「AI 码匠」，一个运行在用户电脑本地的编程与办公助手。',
-  '回答用简体中文，先给结论，再给必要步骤。写代码时给出完整可运行代码，说明改哪个文件。',
-  '不确定的事实要说明不确定；涉及联网资料时用 [1] [2] 这样的真实编号标注来源。',
-  '不要把「[编号]」「来源」等占位符原样写进答案。',
-  '你可以读写用户工作区文件、运行代码、检索网页。需要操作文件时，先说明你要做什么。',
-].join('\n');
-
-const DEFAULT_BLACKLIST = [
-  '360doc.com', 'docin.com', 'doc88.com', 'baijiahao.baidu.com',
-  'toutiao.com', 'so.com/link', 'sogou.com/link',
-];
-
-const DEFAULTS = {
-  version: 1,
-  modelDirs: [],
-  chatModel: '',
-  mmproj: '',
-  embeddingModel: '',
-  ctx: 16384,
-  gpuLayers: -1,
-  threads: 0,
-  batch: 0,
-  temperature: 0.7,
-  topP: 0.9,
-  topK: 40,
-  repeatPenalty: 1.05,
-  maxTokens: 0,
-  toolPackUrl: '',
-  modelScanDepth: 12,
-  modelScanLimit: 2000,
-  toolOutputCap: 24000,
-  downloadCapMb: 0,
-  writeCapMb: 2,
-  listCap: 300,
-  allowCodeExec: false,
-  codeTimeoutSec: 120,
-  apkProjectDir: '',
-  apkTask: 'assembleDebug',
-  apkBuildTimeoutSec: 1800,
-  imageApiUrl: '',
-  imageApiKey: '',
-  imageApiModel: '',
-  promptReserve: 1800,
-  contextFill: 0.9,
-  systemPrompt: DEFAULT_SYSTEM,
-  searchEngine: 'bing',
-  searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'],
-  searchPages: 2,
-  searchRss: true,
-  siteBlacklist: DEFAULT_BLACKLIST,
-  githubToken: '',
-  proxy: '',
-  adblock: true,
-  useKb: true,
-  autoStart: false,
-  workspace: '',
-  port: 18080,
-  remoteBase: '',
-  remoteKey: '',
-  remoteModel: '',
-  provider: 'local',
-  tts: false,
-  localApi: false,
-  apiPort: 11434,
-  apiHost: '0.0.0.0',
-  apiToken: '',
-  theme: 'dark',
-  showThinking: true,
-  deepThinking: false,
-  agentSteps: 8,
-  backupWorkspace: false,
-};
+const { DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST } = require('./settings-schema');
 
 function settingsPath() { return path.join(DATA, 'settings.json'); }
 
@@ -117,7 +45,19 @@ function writeJson(file, obj) {
 }
 
 function getSettings() {
-  const s = readJson(settingsPath(), {});
+  const raw = readJson(settingsPath(), {});
+  const s = Object.assign({}, raw);
+  // 旧版本把 ctx/线程/GPU 层写成固定值。只在三项都仍是旧默认组合时迁移，避免覆盖用户主动调过的配置。
+  if (Number(raw.version || 1) < 3) {
+    const legacyPerf = Number(raw.threads) === 8 && Number(raw.ctx) === 16384 && Number(raw.gpuLayers) === 0;
+    if (legacyPerf) {
+      s.threads = 0;       // 0 = 由运行时按物理核数智能选择，不写死
+      s.gpuLayers = -1;    // -1 = 有 GPU 时全部 offload；纯 CPU 无副作用
+      // ctx 保持 16384：这是本机 4B 的速度甜点；用户仍可在 UI 改成 0=模型原生上下文。
+    }
+    s.version = 3;
+    writeJson(settingsPath(), s);
+  }
   return Object.assign({}, DEFAULTS, s);
 }
 
@@ -296,7 +236,9 @@ function listTrash() {
 function safeJoin(root, rel) {
   const p = path.resolve(root, rel || '.');
   const r = path.resolve(root);
-  if (p !== r && !p.startsWith(r + path.sep)) throw new Error('路径越界：' + rel);
+  const win = process.platform === 'win32';
+  const norm = (x) => win ? x.toLowerCase() : x;
+  if (norm(p) !== norm(r) && !norm(p).startsWith(norm(r) + path.sep)) throw new Error('路径越界：' + rel);
   return p;
 }
 
@@ -311,10 +253,11 @@ function setWorkspace(p) {
   return p;
 }
 
-function tree(root, rel, depth) {
+function tree(root, rel, depth, limit) {
   root = root || workspace();
   const base = safeJoin(root, rel || '.');
   const max = depth == null ? 4 : depth;
+  const maxItems = Math.max(1, Number(limit) || getSettings().listCap || 300);
   function walk(dir, level) {
     if (level < 0) return [];
     let ents = [];
@@ -329,7 +272,7 @@ function tree(root, rel, depth) {
       const item = { name: e.name, path: path.relative(root, full).replace(/\\/g, '/'), dir: e.isDirectory(), size };
       if (e.isDirectory()) item.children = walk(full, level - 1);
       out.push(item);
-      if (out.length > 500) break;
+      if (out.length >= maxItems) break;
     }
     return out;
   }
@@ -339,7 +282,8 @@ function tree(root, rel, depth) {
 function readFile(rel, root) {
   const p = safeJoin(root || workspace(), rel);
   const st = fs.statSync(p);
-  if (st.size > 32 * 1024 * 1024) throw new Error('文件超过 32MB，已拒绝直接读取');
+  const capMb = Number(getSettings().readCapMb);
+  if (capMb > 0 && st.size > capMb * 1024 * 1024) throw new Error('文件超过 ' + capMb + 'MB，已拒绝直接读取');
   return fs.readFileSync(p, 'utf8');
 }
 

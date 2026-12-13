@@ -38,7 +38,7 @@ module.exports = {
     const wrapper = process.platform === 'win32' ? path.join(dir, 'gradlew.bat') : path.join(dir, 'gradlew');
     const ps1 = path.join(dir, 'build.ps1');
     const py = path.join(dir, 'build.py');
-    const timeout = Math.max(30, Math.min(3600, Number(args.timeout_sec) || Number(settings.apkBuildTimeoutSec) || 1800));
+    const timeout = Math.max(1, Number(args.timeout_sec) || Number(settings.apkBuildTimeoutSec) || 1800);
     const steps = [];
     let r;
     if (fs.existsSync(wrapper)) {

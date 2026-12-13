@@ -64,8 +64,13 @@ function schemas() {
   }));
 }
 
-function prompt() {
-  return all().map(t => `- ${t.name}: ${t.description}`).join('\n');
+function prompt(settings) {
+  const cap = Number(settings && settings.toolPromptChars);
+  return all().map(t => {
+    const d = String(t.description || '').replace(/\s+/g, ' ').trim();
+    const text = cap > 0 ? d.slice(0, cap) : d;
+    return `- ${t.name}: ${text}`;
+  }).join('\n');
 }
 
 async function run(name, args, ctx) {
@@ -100,11 +105,13 @@ async function ensureOptional(settings, force) {
     const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error('清单 HTTP ' + res.status);
     const manifest = await res.json();
-    const list = Array.isArray(manifest.tools) ? manifest.tools.slice(0, 30) : [];
+    const maxFiles = Math.max(1, Number(settings && settings.toolPackMaxFiles) || 30);
+    const maxMb = Math.max(1, Number(settings && settings.toolPackMaxMb) || 2);
+    const list = Array.isArray(manifest.tools) ? manifest.tools.slice(0, maxFiles) : [];
     let n = 0;
     for (const it of list) {
       if (!safeName(it.file) || !/^https:\/\//i.test(String(it.url || ''))) continue;
-      await downloadTo(it.url, path.join(dir, it.file), it.sha256, 2 * 1024 * 1024);
+      await downloadTo(it.url, path.join(dir, it.file), it.sha256, maxMb * 1024 * 1024);
       n++;
     }
     fs.writeFileSync(marker, JSON.stringify({ url, count: n, at: new Date().toISOString() }));

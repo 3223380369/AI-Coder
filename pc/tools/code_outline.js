@@ -115,7 +115,8 @@ module.exports = {
   async run(args, ctx) {
     const ws = path.resolve(ctx.workspace || '.');
     const target = inside(ws, args.path || '.');
-    const maxFiles = Math.max(1, Math.min(500, Number(args.max_files) || 80));
+    const setCap = Number(ctx.settings && ctx.settings.codeMaxFiles);
+    const maxFiles = Math.max(1, Number(args.max_files) || (setCap > 0 ? setCap : Number.MAX_SAFE_INTEGER));
     let files = [];
     try {
       if (fs.statSync(target).isDirectory()) files = walk(target, { limit: 4000, depth: 16 });

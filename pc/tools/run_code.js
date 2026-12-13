@@ -21,7 +21,7 @@ module.exports = {
       lang: { type: 'string', enum: ['node', 'python', 'pwsh'], description: '语言；给了 path 时可省略' },
       code: { type: 'string', description: '要执行的代码' },
       path: { type: 'string', description: '可选：执行工作区内已有脚本，而不是 code' },
-      max_seconds: { type: 'integer', description: '超时秒数，默认 120，最多 600' },
+      max_seconds: { type: 'integer', description: '超时秒数，默认取设置里的代码超时；由用户控制，不在工具里硬顶' },
       args: { type: 'array', items: { type: 'string' }, description: '传给脚本的参数' },
     },
   },
@@ -29,7 +29,7 @@ module.exports = {
     const settings = ctx.settings || {};
     if (!settings.allowCodeExec) return { ok: false, output: '代码执行工具未启用：到「设置 → 工具与动态参数」勾选“允许代码执行工具（高风险）”并保存' };
     const ws = path.resolve(ctx.workspace || '.');
-    const maxSec = Math.max(1, Math.min(600, Number(input.max_seconds) || Number(settings.codeTimeoutSec) || 120));
+    const maxSec = Math.max(1, Number(input.max_seconds) || Number(settings.codeTimeoutSec) || 120);
     let lang = String(input.lang || '').toLowerCase();
     let file = '';
     if (input.path) {

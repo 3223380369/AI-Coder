@@ -175,6 +175,15 @@
                   <label>嵌入模型</label>
                   <select id="setEmbedModel" class="grow"></select>
                 </div>
+                <div class="grid2">
+                  <div class="row"><label>本机服务端口</label><input id="setPort" type="number" min="1024" max="65535" step="1" /></div>
+                  <div class="row"><label>嵌入上下文</label><input id="setEmbedCtx" type="number" min="0" step="512" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>嵌入批大小</label><input id="setEmbedBatch" type="number" min="0" step="64" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>模型扫描深度</label><input id="setScanDepth" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>模型扫描上限</label><input id="setScanLimit" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>模型加载超时（秒）</label><input id="setModelLoadTimeout" type="number" min="1" step="30" /></div>
+                  <div class="row"><label>停止等待（秒）</label><input id="setModelStopTimeout" type="number" min="1" step="1" /></div>
+                </div>
                 <div class="model-list" id="modelList"></div>
                 <div class="row actions">
                   <button id="btnAddModelDir" class="small-btn">添加模型目录</button>
@@ -188,20 +197,37 @@
               </div>
 
               <div class="setting-card">
+                <div class="card-head"><h3>远程模型（OpenAI 兼容）</h3><span class="muted">本地模型之外的可选通道</span></div>
+                <div class="grid2">
+                  <div class="row"><label>模型通道</label><select id="setProvider"><option value="local">本地 llama.cpp</option><option value="remote">远程 API</option></select></div>
+                  <div class="row"><label>远程地址</label><input id="setRemoteBase" type="text" placeholder="https://api.example.com/v1" /></div>
+                  <div class="row"><label>远程 Key</label><input id="setRemoteKey" type="password" placeholder="Bearer token，可空" /></div>
+                  <div class="row"><label>远程模型名</label><input id="setRemoteModel" type="text" placeholder="例如 qwen3.5-4b" /></div>
+                </div>
+                <div class="muted">选择远程后不会启动本地 llama-server；工具调用仍走本地智能体循环，远程模型只负责生成。</div>
+              </div>
+
+              <div class="setting-card">
                 <div class="card-head"><h3>推理参数</h3><span class="muted">全部可覆盖，不设人为上限</span></div>
                 <div class="grid2">
                   <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=模型默认</span></div>
                   <div class="row"><label>GPU 层数</label><input id="setGpu" type="number" step="1" /><span class="unit">-1=全部</span></div>
-                  <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" min="0" step="1" /><span class="unit">0=自动</span></div>
+                  <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" min="0" step="1" /><span class="unit">0=智能（物理核+2）</span></div>
                   <div class="row"><label>批大小</label><input id="setBatch" type="number" min="0" step="64" /><span class="unit">0=自动</span></div>
                   <div class="row"><label>温度</label><input id="setTemp" type="number" step="0.01" min="0" max="2" /></div>
                   <div class="row"><label>Top P</label><input id="setTopP" type="number" step="0.01" min="0" max="1" /></div>
                   <div class="row"><label>Top K</label><input id="setTopK" type="number" step="1" min="0" /></div>
                   <div class="row"><label>重复惩罚</label><input id="setRepeat" type="number" step="0.01" min="0" /></div>
                   <div class="row"><label>最大生成</label><input id="setMaxTokens" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>智能体步数</label><input id="setAgentSteps" type="number" min="1" max="20" step="1" /></div>
+                  <div class="row"><label>思考 token 预算</label><input id="setReasoningBudget" type="number" min="-1" step="16" /><span class="unit">-1=不限，0=关闭</span></div>
+                  <div class="row"><label>空回答重试预算</label><input id="setMinAnswerTokens" type="number" min="0" step="128" /><span class="unit">0=关闭</span></div>
+                  <div class="row"><label>智能体步数</label><input id="setAgentSteps" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>上下文填充率</label><input id="setContextFill" type="number" min="0.1" max="1" step="0.01" /><span class="unit">0.9=90%</span></div>
+                  <div class="row"><label>系统/工具保留 tokens</label><input id="setPromptReserve" type="number" min="0" step="128" /></div>
+                  <div class="row"><label>单条消息占预算比例</label><input id="setSingleRatio" type="number" min="0.1" max="1" step="0.05" /></div>
                 </div>
                 <div class="row"><label class="check"><input id="setDeepThinking" type="checkbox" /> 深度思考（更慢，推理型模型会先输出思考过程）</label></div>
+                <div class="row muted">关闭深度思考时，服务级思考预算强制为 0；“思考 token 预算”仅在启用深度思考时生效。</div>
                 <div class="row"><label class="check"><input id="setShowThinking" type="checkbox" /> 显示思考过程（可折叠）</label></div>
                 <div class="row"><label>系统提示词</label><textarea id="setSystem" rows="5"></textarea></div>
                 <div class="row actions"><button id="btnSaveSettings" class="small-btn primary">保存设置</button><span class="muted" id="saveHint"></span></div>
@@ -211,11 +237,17 @@
                 <div class="card-head"><h3>工具与动态参数</h3><span class="muted">bundle + 首次启动下载</span></div>
                 <div class="grid2">
                   <div class="row"><label>工具包清单 URL</label><input id="setToolPackUrl" type="text" placeholder="https://…/tools.json（留空不联网）" /></div>
-                  <div class="row"><label>模型扫描深度</label><input id="setScanDepth" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>模型扫描上限</label><input id="setScanLimit" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>工具输出上限（字）</label><input id="setToolOutCap" type="number" min="2000" step="1000" /></div>
+                  <div class="row"><label>工具包最大文件数</label><input id="setToolPackMaxFiles" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>单个工具上限（MB）</label><input id="setToolPackMaxMb" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>原生工具 schema 上限</label><input id="setToolSchemaLimit" type="number" min="0" step="1" /><span class="unit">0=全部，更慢</span></div>
+                  <div class="row"><label>工具说明字数上限</label><input id="setToolPromptChars" type="number" min="0" step="20" /><span class="unit">0=全文</span></div>
+                  <div class="row"><label>工具输出上限（字）</label><input id="setToolOutCap" type="number" min="0" step="1000" /><span class="unit">0=不截断</span></div>
                   <div class="row"><label>写入上限（MB）</label><input id="setWriteCap" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="50" step="50" /></div>
+                  <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="0" step="50" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>代码大纲最多文件</label><input id="setCodeMaxFiles" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>研究最大子问题</label><input id="setResearchDepth" type="number" min="0" step="1" /></div>
+                  <div class="row"><label>研究最大来源</label><input id="setResearchSources" type="number" min="0" step="1" /></div>
                 </div>
                 <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><span class="muted" id="toolListHint"></span></div>
                 <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>
@@ -231,6 +263,19 @@
                   <div class="row"><label>APK 构建超时（秒）</label><input id="setApkTimeout" type="number" min="30" step="30" /></div>
                   <div class="row"><label>图像生成服务 URL</label><input id="setImageApiUrl" type="text" placeholder="http://127.0.0.1:7860" /></div>
                   <div class="row"><label>图像服务 Token</label><input id="setImageApiKey" type="text" placeholder="可选 Bearer token" /></div>
+                  <div class="row"><label class="check"><input id="setImageFallback" type="checkbox" /> 未配置本地 SD 时使用免密在线生成（提示词会发到 image.pollinations.ai）</label></div>
+                  <div class="row"><label>在线模型</label><input id="setImageFallbackModel" type="text" placeholder="flux" /></div>
+                  <div class="row"><label>在线生成 Token</label><input id="setImageFallbackKey" type="text" placeholder="可选，免费通道每 45 秒 1 张" /></div>
+                </div>
+                <div class="grid2">
+                  <div class="row"><label>图像最大边长</label><input id="setImageMaxSide" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>图像最大张数</label><input id="setImageMaxCount" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>SD 最大步数</label><input id="setImageMaxSteps" type="number" min="1" step="10" /></div>
+                  <div class="row"><label>视频最大宽</label><input id="setVideoMaxW" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>视频最大高</label><input id="setVideoMaxH" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>视频最大帧率</label><input id="setVideoMaxFps" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>视频最大秒数</label><input id="setVideoMaxDuration" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>分镜最大张数</label><input id="setVideoMaxScenes" type="number" min="1" step="1" /></div>
                 </div>
                 <div class="row"><label>APK 工程目录</label><div style="display:flex;gap:6px"><input id="setApkDir" type="text" class="grow" placeholder="含 gradlew.bat 的 Android 工程根目录" /><button id="btnPickApkDir" class="small-btn">选择</button></div></div>
                 <div class="row"><label>图像模型 / 采样器</label><div style="display:flex;gap:6px"><input id="setImageModel" type="text" class="grow" placeholder="模型 checkpoint（可空）" /><input id="setImageSampler" type="text" placeholder="采样器 Euler a" style="max-width:160px" /></div></div>
@@ -243,7 +288,8 @@
                 <div class="grid2">
                   <div class="row"><label>默认引擎</label><select id="setEngine"><option value="bing">Bing</option><option value="so">360 搜索</option><option value="ddg">DuckDuckGo</option></select></div>
                   <div class="row"><label>代理</label><input id="setProxy" placeholder="http://127.0.0.1:7890（留空走系统代理）" /></div>
-                  <div class="row"><label>每路翻页</label><input id="setSearchPages" type="number" min="1" max="3" step="1" /></div>
+                  <div class="row"><label>每路翻页</label><input id="setSearchPages" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>最多抓取页</label><input id="setSearchMaxPages" type="number" min="1" step="1" /></div>
                   <div class="row"><label>GitHub Token</label><input id="setGithubToken" placeholder="可选，提高 API 限额" /></div>
                 </div>
                 <div class="row"><label>检索通道</label><div class="src-grid">
@@ -269,10 +315,13 @@
                 <div class="row"><label class="check"><input id="setLocalApi" type="checkbox" /> 开启本地 API</label><span class="muted" id="apiHint"></span></div>
                 <div class="grid2">
                   <div class="row"><label>API 端口</label><input id="setApiPort" type="number" min="1024" max="65535" step="1" /></div>
-                  <div class="row"><label>API Token</label><input id="setApiToken" placeholder="可选 Bearer token" /></div>
+                  <div class="row"><label>API Token</label><input id="setApiToken" type="password" placeholder="可选 Bearer token" /></div>
+                  <div class="row"><label>监听地址</label><input id="setApiHost" type="text" placeholder="0.0.0.0 或 127.0.0.1" /></div>
+                  <div class="row"><label>读取文件上限（MB）</label><input id="setReadCap" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>备份工作区上限（MB）</label><input id="setBackupCap" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
                 </div>
-                <div class="row"><label>监听地址</label><span class="grow path">0.0.0.0（局域网可访问，建议设置 Token）</span></div>
-                <div class="row"><label class="check"><input id="setBackupWorkspace" type="checkbox" /> 备份时包含工作区（超过 400MB 自动跳过）</label></div>
+                <div class="row"><label class="check"><input id="setAutoStart" type="checkbox" /> 启动时自动加载上次模型</label></div>
+                <div class="row"><label class="check"><input id="setBackupWorkspace" type="checkbox" /> 备份时包含工作区（受上面的上限约束）</label></div>
                 <div class="row actions">
                   <button id="btnOpenData" class="small-btn">打开数据目录</button>
                   <button id="btnBackup" class="small-btn">备份</button>

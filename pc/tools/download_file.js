@@ -22,7 +22,10 @@ module.exports = {
     if (!/^https?:\/\//i.test(url)) return { ok: false, output: '只支持 http/https' };
     const ws = path.resolve(ctx.workspace || '.');
     const dest = path.resolve(ws, String(args.path || ''));
-    if (!dest.startsWith(ws) || dest === ws) return { ok: false, output: '目标必须在工作区内' };
+    const win = process.platform === 'win32';
+    const a = win ? dest.toLowerCase() : dest;
+    const r = win ? ws.toLowerCase() : ws;
+    if (a === r || !a.startsWith(r + path.sep)) return { ok: false, output: '目标必须在工作区内' };
 
     const settings = ctx.settings || {};
     const argCap = Math.max(0, Number(args.max_mb) || 0);

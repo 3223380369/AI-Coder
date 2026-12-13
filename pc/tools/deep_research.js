@@ -39,15 +39,17 @@ module.exports = {
     if (!question) return { ok: false, output: 'question 不能为空' };
     if (typeof ctx.complete !== 'function' || !ctx.base) return { ok: false, output: '当前会话没有可用模型连接，不能启动子智能体研究链' };
     const settings = ctx.settings || {};
-    const depth = Math.max(2, Math.min(5, Number(args.depth) || 3));
-    const maxSources = Math.max(2, Math.min(10, Number(args.max_sources) || 6));
+    const depthCap = Math.max(0, Number(settings.deepResearchDepth) || 0);
+    const sourceCap = Math.max(0, Number(settings.deepResearchSources) || 0);
+    const depth = Math.max(2, Math.min(depthCap > 0 ? depthCap : 100, Number(args.depth) || 3));
+    const maxSources = Math.max(2, Math.min(sourceCap > 0 ? sourceCap : 1000, Number(args.max_sources) || 6));
     const fast = Object.assign({}, settings, { maxTokens: 600, deepThinking: false });
 
     // 1) planner：把总问题拆成可独立检索的子问题
     let planner = '';
     try {
       planner = await ctx.complete(ctx.base, [
-        { role: 'system', content: '你是研究规划子智能体。只输出一个 JSON 字符串数组，包含 2-5 个可独立检索、互不重复的子问题；不要解释，不要 Markdown。' },
+        { role: 'system', content: '你是研究规划子智能体。只输出一个 JSON 字符串数组，包含 2-' + Math.max(2, depth) + ' 个可独立检索、互不重复的子问题；不要解释，不要 Markdown。' },
         { role: 'user', content: '总问题：' + question + '\n请拆成 ' + depth + ' 个左右、能分别查证事实的子问题。' },
       ], fast, ctx.signal);
     } catch (e) {
@@ -66,9 +68,9 @@ module.exports = {
         r = await research.collect(q, {
           fetchText: ctx.fetchText,
           settings,
-          maxPages: Math.min(6, 2 + i),
-          pages: Math.max(1, Math.min(3, Number(settings.searchPages) || 2)),
-          budget: 70000,
+          maxPages: Math.max(1, Number(settings.searchMaxPages) || 5),
+          pages: Math.max(1, Number(settings.searchPages) || 2),
+          budget: Math.max(12000, Number(settings.ctx || 16384) * 2),
         });
       } catch (e) {
         trace.push('reader[' + (i + 1) + '] 检索失败：' + e.message);
@@ -82,7 +84,10 @@ module.exports = {
 
     const allItems = [];
     for (const e of evidence) for (const it of e.items) allItems.push(it);
-    const sourceText = research.sourceBlock(allItems, { maxCharsPerItem: 1000, maxBytes: 24000 });
+    const sourceText = research.sourceBlock(allItems, {
+      maxCharsPerItem: 1000,
+      maxBytes: Math.max(5000, Math.round(Number(settings.ctx || 16384) * 0.85)),
+    });
 
     // 3) 汇总：只允许基于编号证据回答，缺证据要说明
     let answer = '';

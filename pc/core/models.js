@@ -5,11 +5,32 @@ const path = require('path');
 const os = require('os');
 const net = require('net');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 
 const RUNTIME_DIR = path.join(__dirname, '..', 'runtime', 'llama');
 const SERVER_EXE = path.join(RUNTIME_DIR, 'llama-server.exe');
+const NO_THINK_TEMPLATE = path.join(RUNTIME_DIR, '..', 'prompts', 'qwen-no-think.jinja');
+
+// 逻辑线程数不等于物理核。CPU 推理超过物理核太多会因超线程争用变慢；
+// 在 6 核 12 线程的 i5 上实测 8 线程明显快于 12 线程，也快于 llama.cpp 默认的 6。
+function physicalCores() {
+  try {
+    const out = execFileSync('wmic', ['cpu', 'get', 'NumberOfCores', '/value'], {
+      windowsHide: true, encoding: 'utf8', timeout: 2000,
+    });
+    let sum = 0;
+    for (const m of out.matchAll(/NumberOfCores=(\d+)/g)) sum += Number(m[1]);
+    if (sum > 0) return sum;
+  } catch (_) {}
+  return Math.max(1, Math.round(os.cpus().length * 0.67));
+}
+
+function autoThreads() {
+  const logical = Math.max(1, os.cpus().length);
+  const physical = physicalCores();
+  return Math.max(1, Math.min(logical, physical + 2));
+}
 
 // ---------------------------------------------------------------- GGUF 元数据
 
@@ -153,7 +174,7 @@ function modelProfile(file, hw) {
   if (canLoad && recommendedCtx >= 4096) stars = 3;
   if (canLoad && recommendedCtx >= 8192) stars = 4;
   if (canLoad && recommendedCtx >= 16384 && weightsGB < Math.max(freeGB * 0.55, totalGB * 0.4)) stars = 5;
-  const threads = Math.max(2, Math.min(Number(mem.cores) || 4, 8));
+  const threads = autoThreads();
   const warnings = [];
   if (!meta.layers) warnings.push('没有读到 block_count，上下文建议会偏保守');
   if (!meta.kvHeads) warnings.push('没有读到 KV 头数，KV 内存估算不可用');
@@ -169,8 +190,8 @@ function modelProfile(file, hw) {
 
 function scanModels(dirs, opts) {
   const o = opts || {};
-  const maxDepth = Math.max(1, Math.min(64, Number(o.depth) || 12));
-  const maxFiles = Math.max(1, Math.min(20000, Number(o.limit) || 2000));
+  const maxDepth = Math.max(1, Number(o.depth) || 12);
+  const maxFiles = Math.max(1, Number(o.limit) || 2000);
   const seenFile = new Set();
   const seenDir = new Set();
   const out = [];
@@ -238,9 +259,10 @@ function httpJson(url, timeout) {
   });
 }
 
-async function waitHealth(port, timeoutMs, onLog) {
+async function waitHealth(port, timeoutMs, onLog, aborted) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
+    if (aborted && aborted()) throw new Error('推理服务已退出，未完成加载；请查看模型日志');
     try {
       const j = await httpJson(`http://127.0.0.1:${port}/health`, 1500);
       if (j && (j.status === 'ok' || j.status === 'loading')) return j;
@@ -262,12 +284,15 @@ class LlamaService extends EventEmitter {
     this.startedAt = 0;
     this.lastLog = '';
     this.logFile = '';
+    this.stopTimeoutMs = 5000;
   }
 
   get base() { return this.port ? `http://127.0.0.1:${this.port}` : ''; }
 
   async start(opts) {
     const { model, ctx, gpuLayers, threads, batch, mmproj, port, kind } = opts;
+    const loadTimeoutMs = Math.max(1000, (Number(opts.loadTimeoutSec) || 600) * 1000);
+    this.stopTimeoutMs = Math.max(500, (Number(opts.stopTimeoutSec) || 5) * 1000);
     if (!model || !fs.existsSync(model)) throw new Error('模型文件不存在：' + model);
     if (!fs.existsSync(SERVER_EXE)) throw new Error('缺少内置推理运行时：runtime/llama/llama-server.exe');
     await this.stop();
@@ -285,9 +310,20 @@ class LlamaService extends EventEmitter {
     const gl = Number(gpuLayers);
     if (gl >= 0) args.push('-ngl', String(gl === 0 ? 0 : gl));
     else args.push('-ngl', '999');
-    if (Number(threads) > 0) args.push('-t', String(Number(threads)));
+    const nThreads = Number(threads) > 0 ? Number(threads) : autoThreads();
+    args.push('-t', String(nThreads));
     if (Number(batch) > 0) args.push('-b', String(Number(batch)), '-ub', String(Number(batch)));
+    // Qwen3.5 的官方模板会给 assistant 预填 <think>，即使服务级 budget=0 也会先生成一大段思考。
+    // 只在关闭深度思考时，用预闭合 </think> 的外置模板，让模型直接进入正文；其他模型/开启思考时不干预。
+    if (kind !== 'embed' && opts.deepThinking === false && /qwen3\.5/i.test(path.basename(model)) && fs.existsSync(NO_THINK_TEMPLATE)) {
+      args.push('--chat-template-file', NO_THINK_TEMPLATE);
+    }
     if (mmproj && fs.existsSync(mmproj)) args.push('--mmproj', mmproj);
+    if (kind !== 'embed') {
+      // 关闭深度思考时，4B Qwen 仍会先吐一大段 reasoning；用服务级预算把思考阶段压到 0。
+      const rb = opts.deepThinking === false ? 0 : Number(opts.reasoningBudget);
+      args.push('--reasoning-budget', String(Number.isFinite(rb) ? rb : -1));
+    }
     if (kind === 'embed') {
       args.push('--embeddings', '--pooling', 'mean');
       args.push('-c', String(Math.max(512, Number(ctx) || 512)));
@@ -302,13 +338,14 @@ class LlamaService extends EventEmitter {
     this.model = model;
     this.startedAt = Date.now();
     this.emit('status', { state: 'starting', kind: this.kind, model, port: this.port, message: '正在加载模型…' });
+    const procEnv = Object.assign({}, process.env, {
+      PATH: RUNTIME_DIR + ';' + (process.env.PATH || ''),
+    });
     const proc = spawn(SERVER_EXE, args, {
       cwd: RUNTIME_DIR,
       windowsHide: true,
       stdio: ['ignore', out, out],
-      env: Object.assign({}, process.env, {
-        PATH: RUNTIME_DIR + ';' + (process.env.PATH || ''),
-      }),
+      env: procEnv,
     });
     this.proc = proc;
     proc.on('error', (err) => {
@@ -322,7 +359,7 @@ class LlamaService extends EventEmitter {
     });
 
     try {
-      await waitHealth(this.port, 10 * 60 * 1000, (s) => this.lastLog = s);
+      await waitHealth(this.port, loadTimeoutMs, (s) => this.lastLog = s, () => !this.proc || this.proc.exitCode !== null);
       let props = null;
       try { props = await httpJson(this.base + '/props', 3000); } catch (_) {}
       const nCtx = props && props.default_generation_settings ? props.default_generation_settings.n_ctx : 0;
@@ -342,13 +379,20 @@ class LlamaService extends EventEmitter {
     const p = this.proc;
     this.proc = null;
     if (!p) return;
-    try {
-      if (process.platform === 'win32') {
-        spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true });
-      } else {
-        p.kill('SIGKILL');
-      }
-    } catch (_) {}
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve(); } };
+      const timer = setTimeout(finish, this.stopTimeoutMs);
+      p.once('exit', finish);
+      try {
+        if (process.platform === 'win32') {
+          spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true });
+        } else {
+          p.kill('SIGKILL');
+        }
+      } catch (_) { try { p.kill('SIGKILL'); } catch (_) {} }
+      if (p.exitCode !== null) finish();
+    });
     this.emit('status', { state: 'stopped', kind: this.kind, model: this.model, port: this.port, message: '模型已卸载' });
   }
 

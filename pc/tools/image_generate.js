@@ -4,68 +4,143 @@ const fs = require('fs');
 const path = require('path');
 const { inside } = require('./_common');
 
+function extFor(contentType, requested) {
+  const ct = String(contentType || '').toLowerCase();
+  if (ct.includes('png')) return '.png';
+  if (ct.includes('webp')) return '.webp';
+  if (ct.includes('jpeg') || ct.includes('jpg')) return '.jpg';
+  return requested || '.png';
+}
+
 module.exports = {
   name: 'image_generate',
-  description: '调用本机/自建的 Stable Diffusion WebUI API 文生图并保存到工作区。需要在设置里填图像生成服务 URL（例如 http://127.0.0.1:7860）；没有服务时不会假装生成。',
+  description: '文生图并保存到工作区。优先调用设置里的 Stable Diffusion WebUI；未配置本地服务时，可按设置使用免密在线生成（image.pollinations.ai，提示词会发送到该服务）。',
   parameters: {
     type: 'object',
     properties: {
       prompt: { type: 'string', description: '正向提示词' },
-      negative: { type: 'string', description: '反向提示词' },
+      negative: { type: 'string', description: '反向提示词（仅 SD WebUI 生效）' },
       out: { type: 'string', description: '输出路径，默认 out/image.png' },
       width: { type: 'integer', description: '宽，默认 512' },
       height: { type: 'integer', description: '高，默认 512' },
-      steps: { type: 'integer', description: '采样步数，默认 20' },
+      steps: { type: 'integer', description: '采样步数，默认 20（仅 SD WebUI）' },
       seed: { type: 'integer', description: '种子，-1 随机' },
       count: { type: 'integer', description: '生成张数，默认 1，最多 4' },
+      model: { type: 'string', description: '在线生成模型，默认 flux；SD WebUI 下忽略' },
     },
     required: ['prompt'],
   },
   async run(args, ctx) {
     const settings = ctx.settings || {};
+    const prompt = String(args.prompt || '').trim();
+    if (!prompt) return { ok: false, output: '提示词不能为空' };
     const base = String(settings.imageApiUrl || '').trim().replace(/\/+$/, '');
-    if (!/^https?:\/\//i.test(base)) return { ok: false, output: '未配置图像生成服务：在「设置 → 工具与动态参数」填 Stable Diffusion WebUI 的 http 地址（如 http://127.0.0.1:7860）' };
+    const useLocal = /^https?:\/\//i.test(base);
+    const useFallback = !useLocal && settings.imageFallback !== false;
+    if (!useLocal && !useFallback) {
+      return { ok: false, output: '未配置图像生成服务。请在「设置 → 工具与动态参数」填 Stable Diffusion WebUI 地址，或勾选「未配置时使用免密在线生成」。' };
+    }
     const ws = path.resolve(ctx.workspace || '.');
     const out = inside(ws, args.out || 'out/image.png');
-    const url = /\/sdapi\/v1\/txt2img$/.test(base) ? base : base + '/sdapi/v1/txt2img';
-    const body = {
-      prompt: String(args.prompt || ''),
-      negative_prompt: String(args.negative || ''),
-      width: Math.max(64, Math.min(2048, Number(args.width) || 512)),
-      height: Math.max(64, Math.min(2048, Number(args.height) || 512)),
-      steps: Math.max(1, Math.min(150, Number(args.steps) || 20)),
-      seed: Number(args.seed) || -1,
-      batch_size: Math.max(1, Math.min(4, Number(args.count) || 1)),
-      sampler_name: settings.imageSampler || 'Euler a',
-      cfg_scale: Number(settings.imageCfg) || 7,
-    };
-    if (settings.imageApiModel) body.override_settings = { sd_model_checkpoint: settings.imageApiModel };
-    let res;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: Object.assign({ 'content-type': 'application/json' }, settings.imageApiKey ? { authorization: 'Bearer ' + settings.imageApiKey } : {}),
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(10 * 60 * 1000),
-      });
-    } catch (e) { return { ok: false, output: '图像服务连接失败：' + e.message }; }
-    if (!res.ok) {
-      const t = await res.text().catch(() => '');
-      return { ok: false, output: '图像服务 HTTP ' + res.status + '：' + t.slice(0, 300) };
-    }
-    const data = await res.json().catch(() => null);
-    const imgs = data && Array.isArray(data.images) ? data.images : [];
-    if (!imgs.length) return { ok: false, output: '图像服务没有返回 images 字段' };
+    const maxSide = Math.max(0, Number(settings.imageMaxSide) || 0);
+    const maxCount = Math.max(1, Number(settings.imageMaxCount) || 1);
+    const maxSteps = Math.max(1, Number(settings.imageMaxSteps) || 1);
+    let width = Math.max(64, Number(args.width) || 512);
+    let height = Math.max(64, Number(args.height) || 512);
+    if (maxSide > 0) { width = Math.min(width, maxSide); height = Math.min(height, maxSide); }
+    const count = Math.min(maxCount, Math.max(1, Number(args.count) || 1));
+    const seed = Number(args.seed);
     fs.mkdirSync(path.dirname(out), { recursive: true });
-    const ext = path.extname(out) || '.png';
-    const stem = out.slice(0, out.length - ext.length);
+
+    if (useLocal) {
+      const url = /\/sdapi\/v1\/txt2img$/.test(base) ? base : base + '/sdapi/v1/txt2img';
+      const body = {
+        prompt,
+        negative_prompt: String(args.negative || ''),
+        width,
+        height,
+        steps: Math.min(maxSteps, Math.max(1, Number(args.steps) || 20)),
+        seed: Number.isFinite(seed) ? seed : -1,
+        batch_size: count,
+        sampler_name: settings.imageSampler || 'Euler a',
+        cfg_scale: Number(settings.imageCfg) || 7,
+      };
+      if (settings.imageApiModel) body.override_settings = { sd_model_checkpoint: settings.imageApiModel };
+      let res;
+      try {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: Object.assign({ 'content-type': 'application/json' }, settings.imageApiKey ? { authorization: 'Bearer ' + settings.imageApiKey } : {}),
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(10 * 60 * 1000),
+        });
+      } catch (e) { return { ok: false, output: '图像服务连接失败：' + e.message }; }
+      if (!res.ok) {
+        const t = await res.text().catch(() => '');
+        return { ok: false, output: '图像服务 HTTP ' + res.status + '：' + t.slice(0, 300) };
+      }
+      const data = await res.json().catch(() => null);
+      const imgs = data && Array.isArray(data.images) ? data.images : [];
+      if (!imgs.length) return { ok: false, output: '图像服务没有返回 images 字段' };
+      const ext = path.extname(out) || '.png';
+      const stem = out.slice(0, out.length - ext.length);
+      const saved = [];
+      imgs.slice(0, count).forEach((b64, i) => {
+        const raw = String(b64).replace(/^data:image\/\w+;base64,/, '');
+        const file = i === 0 ? out : stem + '-' + (i + 1) + ext;
+        fs.writeFileSync(file, Buffer.from(raw, 'base64'));
+        saved.push(file);
+      });
+      return {
+        ok: true,
+        files: saved.map(f => path.relative(ws, f)),
+        output: '已生成 ' + saved.length + ' 张：\n' + saved.map(f => path.relative(ws, f) + '（' + (fs.statSync(f).size / 1024).toFixed(1) + ' KB）').join('\n'),
+      };
+    }
+
+    const model = String(args.model || settings.imageFallbackModel || 'flux').trim() || 'flux';
+    let finalPrompt = prompt;
+    // Pollinations 的 flux 对中文提示词经常跑偏；有本地模型时先让模型转成英文提示词。
+    if (/[\u3400-\u9fff]/.test(finalPrompt) && typeof ctx.complete === 'function' && ctx.base) {
+      try {
+        const tr = await ctx.complete(ctx.base, [
+          { role: 'system', content: 'Translate the user image prompt into concise English for an image generator. Output only the English prompt, no explanation.' },
+          { role: 'user', content: finalPrompt },
+        ], Object.assign({}, settings, { maxTokens: 256, deepThinking: false }), ctx.signal);
+        if (tr && /[A-Za-z]/.test(tr)) finalPrompt = String(tr).trim().replace(/^["'`]+|["'`]+$/g, '');
+      } catch (_) {}
+    }
+    const requestedExt = path.extname(out) || '.png';
+    const stem = out.slice(0, out.length - requestedExt.length);
+    const key = String(settings.imageFallbackKey || '').trim();
+    const n = key ? count : 1;
     const saved = [];
-    imgs.slice(0, 4).forEach((b64, i) => {
-      const raw = String(b64).replace(/^data:image\/\w+;base64,/, '');
-      const file = i === 0 ? out : stem + '-' + (i + 1) + ext;
-      fs.writeFileSync(file, Buffer.from(raw, 'base64'));
+    for (let i = 0; i < n; i++) {
+      const s = Number.isFinite(seed) && seed >= 0 ? seed + i : Math.floor(Math.random() * 2147483647);
+      const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(finalPrompt.slice(0, 2000))
+        + '?width=' + width + '&height=' + height + '&seed=' + s
+        + '&model=' + encodeURIComponent(model) + '&nologo=true';
+      let res;
+      try {
+        res = await fetch(url, { headers: key ? { authorization: 'Bearer ' + key } : {}, signal: AbortSignal.timeout(5 * 60 * 1000) });
+      } catch (e) { return { ok: false, output: '在线图像服务连接失败：' + e.message }; }
+      if (!res.ok) {
+        const t = await res.text().catch(() => '');
+        return { ok: false, output: '在线图像服务 HTTP ' + res.status + '：' + t.slice(0, 300) };
+      }
+      const ext = extFor(res.headers.get('content-type'), requestedExt);
+      const file = i === 0 ? stem + ext : stem + '-' + (i + 1) + ext;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 32) return { ok: false, output: '在线图像服务返回空图片' };
+      fs.writeFileSync(file, buf);
       saved.push(file);
-    });
-    return { ok: true, output: '已生成 ' + saved.length + ' 张：\n' + saved.map(f => path.relative(ws, f) + '（' + (fs.statSync(f).size / 1024).toFixed(1) + ' KB）').join('\n') };
+    }
+    return {
+      ok: true,
+      files: saved.map(f => path.relative(ws, f)),
+      output: '已生成 ' + saved.length + ' 张（在线免密生成，提示词已发送到 image.pollinations.ai）：\n'
+        + saved.map(f => path.relative(ws, f) + '（' + (fs.statSync(f).size / 1024).toFixed(1) + ' KB）').join('\n')
+        + (count > n ? '\n免费通道每 45 秒限 1 张，已先生成 1 张；要一次多张请在设置里填 Pollinations Token。' : ''),
+    };
   },
 };

@@ -5,6 +5,17 @@ const { execFile } = require('child_process');
 
 let ffmpegPath = '';
 try { ffmpegPath = require('@ffmpeg-installer/ffmpeg').path; } catch (_) { ffmpegPath = ''; }
+// 打包后 node_modules 不一定跟着进 resources/app；优先找随包 runtime/ffmpeg。
+if (!ffmpegPath || !fs.existsSync(ffmpegPath)) {
+  const candidates = [
+    path.join(__dirname, '..', 'runtime', 'ffmpeg', 'ffmpeg.exe'),
+    path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe'),
+    path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'ffmpeg', 'ffmpeg.exe'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) { ffmpegPath = p; break; }
+  }
+}
 
 const ASR_DIR = path.join(__dirname, '..', 'runtime', 'asr', 'sherpa-onnx-paraformer-zh-small-2024-03-09');
 const ASR_MODEL = path.join(ASR_DIR, 'model.int8.onnx');
@@ -32,7 +43,7 @@ async function getRecognizer() {
       modelConfig: {
         paraformer: { model: ASR_MODEL },
         tokens: ASR_TOKENS,
-        numThreads: Math.max(2, Math.min(6, os.cpus().length)),
+        numThreads: Math.max(1, os.cpus().length),
         provider: 'cpu',
         debug: 0
       }

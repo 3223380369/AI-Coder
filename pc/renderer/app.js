@@ -334,7 +334,9 @@ function nearBottom() {
 }
 
 function renderStreamNow(a) {
-  if (!a || !a.el) return;
+  if (!a || !a.el || !a.el.body) return;
+  if (!a.streamingDone && a.lastRendered === a.content) return;
+  a.lastRendered = a.content;
   a.el.body.innerHTML = md(a.content) + (a.streamingDone ? '' : '<span class="cursor"></span>');
 }
 
@@ -688,8 +690,9 @@ api.on('chat:event', ev => {
     const finalText = String(ev.text || '').trim();
     // 有些模型在工具轮结束时只回一句“已读取命中页正文”之类的过程占位。
     // 这时保留屏幕上已经流式显示的真实正文，避免回答突然被一行占位替换。
-    const metaOnly = /^(已读取|已抓取|已搜索|命中|正在读取|正在抓取)/.test(finalText) && finalText.length <= 40;
+    const metaOnly = /(已读取|已抓取|已搜索|命中页正文|命中页面|正在读取|正在抓取)/.test(finalText) && finalText.length <= 120;
     a.content = metaOnly && a.content.trim() ? a.content : (finalText || a.content);
+    a.lastRendered = a.content;
     a.el.body.innerHTML = md(a.content);
     a.msg.text = a.content;
     a.msg.sources = ev.sources || a.msg.sources;
@@ -799,7 +802,7 @@ const baseName = p => String(p || '').split(/[\\/]/).pop();
 $('#btnGen').addEventListener('click', async () => {
   if (genBusy) { toast('正在处理上一个音视频任务…'); return; }
   const act = await api.invoke('dialog:mediaAction');
-  if (act === 4 || act === undefined || act === null || act < 0) return;
+  if (act === 5 || act === undefined || act === null || act < 0) return;
   const input = $('#input');
   const text = input.value.trim();
   const hintEl = $('#composerHint');
@@ -836,6 +839,23 @@ $('#btnGen').addEventListener('click', async () => {
       hintEl.textContent = '先本地合成旁白，再和图片合成视频…';
       const r = await api.invoke('media:narrationVideo', text, img, out, { width: 1280, height: 720 });
       if (!r || !r.ok) { toast((r && r.error) || '生成视频失败', true); return; }
+      toast(`已生成 ${baseName(r.file)}（${(r.bytes / 1024 / 1024).toFixed(1)} MB）`);
+      if (await confirmBox('视频已生成，打开所在文件夹？')) api.invoke('app:reveal', r.file);
+      return;
+    }
+    if (act === 4) {
+      if (!text) { toast('先在输入框写视频主题，再点「AI 分镜视频」', true); return; }
+      const out = await api.invoke('dialog:save', {
+        title: '保存 AI 分镜视频', defaultPath: 'AI分镜视频-' + new Date().toISOString().slice(0, 10) + '.mp4',
+        filters: [{ name: 'MP4 视频', extensions: ['mp4'] }]
+      });
+      if (!out) return;
+      hintEl.textContent = '生成画面、旁白并合成视频，免费图像通道可能要等一会儿…';
+      const r = await api.invoke('media:aiVideo', {
+        prompt: text, out, count: 1, duration: 6, width: 1280, height: 720,
+        narration: true, narration_text: text,
+      });
+      if (!r || !r.ok) { toast((r && r.error) || 'AI 分镜视频生成失败', true); return; }
       toast(`已生成 ${baseName(r.file)}（${(r.bytes / 1024 / 1024).toFixed(1)} MB）`);
       if (await confirmBox('视频已生成，打开所在文件夹？')) api.invoke('app:reveal', r.file);
       return;
@@ -969,13 +989,43 @@ function fillSettings() {
   $('#setTopK').value = s.topK;
   $('#setRepeat').value = s.repeatPenalty;
   $('#setMaxTokens').value = s.maxTokens;
+  $('#setReasoningBudget').value = s.reasoningBudget == null ? -1 : s.reasoningBudget;
+  $('#setMinAnswerTokens').value = s.minAnswerTokens == null ? 768 : s.minAnswerTokens;
+  $('#setPort').value = s.port || 18080;
+  $('#setEmbedCtx').value = s.embedCtx == null ? 1024 : s.embedCtx;
+  $('#setEmbedBatch').value = s.embedBatch == null ? 512 : s.embedBatch;
+  $('#setProvider').value = s.provider === 'remote' ? 'remote' : 'local';
+  $('#setRemoteBase').value = s.remoteBase || '';
+  $('#setRemoteKey').value = s.remoteKey || '';
+  $('#setRemoteModel').value = s.remoteModel || '';
+  $('#setContextFill').value = s.contextFill == null ? 0.9 : s.contextFill;
+  $('#setPromptReserve').value = s.promptReserve == null ? 1800 : s.promptReserve;
+  $('#setSingleRatio').value = s.singleMessageRatio == null ? 0.45 : s.singleMessageRatio;
+  $('#setToolFailLimit').value = s.toolFailLimit == null ? 2 : s.toolFailLimit;
+  $('#setCodeMaxFiles').value = s.codeMaxFiles == null ? 500 : s.codeMaxFiles;
+  $('#setResearchDepth').value = s.deepResearchDepth == null ? 5 : s.deepResearchDepth;
+  $('#setResearchSources').value = s.deepResearchSources == null ? 10 : s.deepResearchSources;
+  $('#setImageMaxSide').value = s.imageMaxSide == null ? 2048 : s.imageMaxSide;
+  $('#setImageMaxCount').value = s.imageMaxCount == null ? 4 : s.imageMaxCount;
+  $('#setImageMaxSteps').value = s.imageMaxSteps == null ? 150 : s.imageMaxSteps;
+  $('#setVideoMaxW').value = s.videoMaxWidth == null ? 3840 : s.videoMaxWidth;
+  $('#setVideoMaxH').value = s.videoMaxHeight == null ? 2160 : s.videoMaxHeight;
+  $('#setVideoMaxFps').value = s.videoMaxFps == null ? 60 : s.videoMaxFps;
+  $('#setVideoMaxDuration').value = s.videoMaxDuration == null ? 60 : s.videoMaxDuration;
+  $('#setVideoMaxScenes').value = s.videoMaxScenes == null ? 6 : s.videoMaxScenes;
   $('#setToolPackUrl').value = s.toolPackUrl || '';
+  $('#setToolPackMaxFiles').value = s.toolPackMaxFiles == null ? 30 : s.toolPackMaxFiles;
+  $('#setToolPackMaxMb').value = s.toolPackMaxMb == null ? 2 : s.toolPackMaxMb;
+  $('#setToolSchemaLimit').value = s.toolSchemaLimit == null ? 6 : s.toolSchemaLimit;
+  $('#setToolPromptChars').value = s.toolPromptChars == null ? 120 : s.toolPromptChars;
   $('#setScanDepth').value = s.modelScanDepth || 12;
   $('#setScanLimit').value = s.modelScanLimit || 2000;
-  $('#setToolOutCap').value = s.toolOutputCap || 24000;
+  $('#setModelLoadTimeout').value = s.modelLoadTimeoutSec == null ? 600 : s.modelLoadTimeoutSec;
+  $('#setModelStopTimeout').value = s.modelStopTimeoutSec == null ? 5 : s.modelStopTimeoutSec;
+  $('#setToolOutCap').value = s.toolOutputCap == null ? 24000 : s.toolOutputCap;
   $('#setDownloadCap').value = s.downloadCapMb || 0;
   $('#setWriteCap').value = s.writeCapMb || 2;
-  $('#setListCap').value = s.listCap || 300;
+  $('#setListCap').value = s.listCap == null ? 300 : s.listCap;
   $('#setAllowCodeExec').checked = !!s.allowCodeExec;
   $('#setCodeTimeout').value = s.codeTimeoutSec || 120;
   $('#setApkDir').value = s.apkProjectDir || '';
@@ -983,6 +1033,9 @@ function fillSettings() {
   $('#setApkTimeout').value = s.apkBuildTimeoutSec || 1800;
   $('#setImageApiUrl').value = s.imageApiUrl || '';
   $('#setImageApiKey').value = s.imageApiKey || '';
+  $('#setImageFallback').checked = s.imageFallback !== false;
+  $('#setImageFallbackModel').value = s.imageFallbackModel || 'flux';
+  $('#setImageFallbackKey').value = s.imageFallbackKey || '';
   $('#setImageModel').value = s.imageApiModel || '';
   $('#setImageSampler').value = s.imageSampler || 'Euler a';
   $('#setAgentSteps').value = s.agentSteps || 8;
@@ -992,6 +1045,7 @@ function fillSettings() {
   $('#setEngine').value = ['bing', 'so', 'ddg'].includes(s.searchEngine) ? s.searchEngine : 'bing';
   $('#setProxy').value = s.proxy || '';
   $('#setSearchPages').value = s.searchPages || 2;
+  $('#setSearchMaxPages').value = s.searchMaxPages || 5;
   $('#setGithubToken').value = s.githubToken || '';
   $('#setSearchRss').checked = s.searchRss !== false;
   $('#setBlacklist').value = (s.siteBlacklist || []).join('\n');
@@ -1008,6 +1062,10 @@ function fillSettings() {
   $('#setLocalApi').checked = !!s.localApi;
   $('#setApiPort').value = s.apiPort || 11434;
   $('#setApiToken').value = s.apiToken || '';
+  $('#setApiHost').value = s.apiHost || '0.0.0.0';
+  $('#setReadCap').value = s.readCapMb == null ? 32 : s.readCapMb;
+  $('#setBackupCap').value = s.backupWorkspaceCapMb == null ? 0 : s.backupWorkspaceCapMb;
+  $('#setAutoStart').checked = !!s.autoStart;
   $('#setBackupWorkspace').checked = !!s.backupWorkspace;
   $('#apiHint').textContent = s.localApi ? '已开启 · 0.0.0.0:' + (s.apiPort || 11434) : '';
   $('#setWorkspace').textContent = s.workspace || (S.info && S.info.workspace) || '';
@@ -1089,9 +1147,7 @@ async function refreshModelProfile() {
     `建议上下文 ${x.recommendedCtx} · 建议线程 ${x.threads}`,
     x.warnings.length ? '提示：' + x.warnings.join('；') : '未发现明显风险。',
   ].join('\n');
-  // 没手动改过数值时，把建议值填进去，用户仍可自由覆盖
-  if (!Number($('#setCtx').value)) $('#setCtx').value = x.recommendedCtx;
-  if (!Number($('#setThreads').value)) $('#setThreads').value = x.threads;
+  // 0 是“智能/模型原生”，不要用建议值覆盖；建议值只在状态栏展示。
 }
 
 function renderModelDirs() {
@@ -1118,18 +1174,40 @@ function collectSettings() {
     gpuLayers: Number($('#setGpu').value),
     threads: Number($('#setThreads').value) || 0,
     batch: Number($('#setBatch').value) || 0,
+    port: Number($('#setPort').value) || 18080,
+    embedCtx: Number($('#setEmbedCtx').value) || 0,
+    embedBatch: Number($('#setEmbedBatch').value) || 0,
+    provider: $('#setProvider').value,
+    remoteBase: $('#setRemoteBase').value.trim(),
+    remoteKey: $('#setRemoteKey').value.trim(),
+    remoteModel: $('#setRemoteModel').value.trim(),
+    contextFill: Number($('#setContextFill').value) || 0.9,
+    promptReserve: Number($('#setPromptReserve').value) || 0,
+    singleMessageRatio: Number($('#setSingleRatio').value) || 0.45,
     temperature: Number($('#setTemp').value),
     topP: Number($('#setTopP').value),
     topK: Number($('#setTopK').value),
     repeatPenalty: Number($('#setRepeat').value),
     maxTokens: Number($('#setMaxTokens').value) || 0,
+    reasoningBudget: Number($('#setReasoningBudget').value) >= -1 ? Number($('#setReasoningBudget').value) : -1,
+    minAnswerTokens: Number($('#setMinAnswerTokens').value) || 0,
     toolPackUrl: $('#setToolPackUrl').value.trim(),
+    toolPackMaxFiles: Number($('#setToolPackMaxFiles').value) || 30,
+    toolPackMaxMb: Number($('#setToolPackMaxMb').value) || 2,
+    toolSchemaLimit: Math.max(0, Number($('#setToolSchemaLimit').value) || 0),
+    toolPromptChars: Math.max(0, Number($('#setToolPromptChars').value) || 0),
     modelScanDepth: Number($('#setScanDepth').value) || 12,
     modelScanLimit: Number($('#setScanLimit').value) || 2000,
-    toolOutputCap: Number($('#setToolOutCap').value) || 24000,
+    modelLoadTimeoutSec: Number($('#setModelLoadTimeout').value) || 600,
+    modelStopTimeoutSec: Number($('#setModelStopTimeout').value) || 5,
+    toolOutputCap: Number($('#setToolOutCap').value) || 0,
+    toolFailLimit: Number($('#setToolFailLimit').value) || 2,
+    codeMaxFiles: Number($('#setCodeMaxFiles').value) || 0,
+    deepResearchDepth: Math.max(0, Number($('#setResearchDepth').value) || 0),
+    deepResearchSources: Math.max(0, Number($('#setResearchSources').value) || 0),
     downloadCapMb: Number($('#setDownloadCap').value) || 0,
     writeCapMb: Number($('#setWriteCap').value) || 2,
-    listCap: Number($('#setListCap').value) || 300,
+    listCap: Number($('#setListCap').value) >= 0 ? Number($('#setListCap').value) : 300,
     allowCodeExec: $('#setAllowCodeExec').checked,
     codeTimeoutSec: Number($('#setCodeTimeout').value) || 120,
     apkProjectDir: $('#setApkDir').value.trim(),
@@ -1138,7 +1216,18 @@ function collectSettings() {
     imageApiUrl: $('#setImageApiUrl').value.trim(),
     imageApiKey: $('#setImageApiKey').value.trim(),
     imageApiModel: $('#setImageModel').value.trim(),
+    imageFallback: $('#setImageFallback').checked,
+    imageFallbackModel: $('#setImageFallbackModel').value.trim() || 'flux',
+    imageFallbackKey: $('#setImageFallbackKey').value.trim(),
     imageSampler: $('#setImageSampler').value.trim() || 'Euler a',
+    imageMaxSide: Number($('#setImageMaxSide').value) || 0,
+    imageMaxCount: Number($('#setImageMaxCount').value) || 1,
+    imageMaxSteps: Number($('#setImageMaxSteps').value) || 1,
+    videoMaxWidth: Number($('#setVideoMaxW').value) || 0,
+    videoMaxHeight: Number($('#setVideoMaxH').value) || 0,
+    videoMaxFps: Number($('#setVideoMaxFps').value) || 0,
+    videoMaxDuration: Number($('#setVideoMaxDuration').value) || 0,
+    videoMaxScenes: Number($('#setVideoMaxScenes').value) || 1,
     agentSteps: Number($('#setAgentSteps').value) || 8,
     deepThinking: $('#setDeepThinking').checked,
     showThinking: $('#setShowThinking').checked,
@@ -1146,6 +1235,7 @@ function collectSettings() {
     searchEngine: $('#setEngine').value,
     searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github' })[k]).checked),
     searchPages: Number($('#setSearchPages').value) || 2,
+    searchMaxPages: Number($('#setSearchMaxPages').value) || 5,
     searchRss: $('#setSearchRss').checked,
     siteBlacklist: $('#setBlacklist').value.split(/[\n,，]+/).map(x => x.trim()).filter(Boolean),
     githubToken: $('#setGithubToken').value.trim(),
@@ -1156,6 +1246,10 @@ function collectSettings() {
     localApi: $('#setLocalApi').checked,
     apiPort: Number($('#setApiPort').value) || 11434,
     apiToken: $('#setApiToken').value.trim(),
+    apiHost: $('#setApiHost').value.trim() || '0.0.0.0',
+    readCapMb: Number($('#setReadCap').value) || 0,
+    backupWorkspaceCapMb: Number($('#setBackupCap').value) || 0,
+    autoStart: $('#setAutoStart').checked,
     backupWorkspace: $('#setBackupWorkspace').checked,
   };
 }
@@ -1565,7 +1659,7 @@ async function init() {
     const st = await api.invoke('browser:stats');
     $('#browserBlocked').textContent = st ? `已拦 ${st.blocked} 次 / ${st.rules} 条规则` : '';
   }, 3000);
-  if (S.settings.autoStart && S.settings.chatModel) {
+  if (S.settings.autoStart && S.settings.chatModel && S.settings.provider !== 'remote') {
     // 先让窗口渲染完成，再把耗时的模型加载放到后台，避免启动像卡住
     setTimeout(() => { api.invoke('models:start').catch(() => {}); }, 6000);
   }
