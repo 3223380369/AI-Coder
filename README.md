@@ -1,125 +1,191 @@
-# AI 码匠（AI Coder）
+# AI 码匠 · 电脑版（Electron）
 
-> 跑在 Android 手机上的本地 AI 编程助手。模型在本机推理，代码工作区、联网检索、语音和 API 服务都在一个 APK 里，不依赖云端服务器。
+## 0.1.29 更新（长对话记忆 + 专业项目编辑）
 
-- 包名：`com.codeagent.local`
-- 版本：`0.1.8`（versionCode 158）
-- 平台：Android 7.0+，`arm64-v8a`
-- 推理引擎：llama.cpp 1.1.1（静态链接，含 mtmd 多模态）
-- 语音引擎：whisper.cpp 1.9.6
+- 长对话不再静默丢掉最早历史：`core/memory.js` 把早期用户目标、已记录的决定、涉及文件、执行命令和未解决项压成 `[长期对话摘要]`，继续放在 system 里。触发条数、摘要占上下文比例都可在设置里调整。
+- 新增 `project_index`：扫描工作区生成项目地图（语言、行数、类/函数、入口、package scripts、测试线索），适合接手陌生项目和跨文件任务。
+- 新增 `multi_edit`：一次事务性修改多个文件/多个位置，先全部校验 `old` 是否唯一，任一失败整批不写盘；支持备份、回滚和 dry-run。
+- 新增 `run_tests`：自动识别 package/pytest/cargo/go/maven/gradle 测试或构建命令，改完代码后真实跑一遍并返回退出码和日志。
+- 设置新增：长期摘要占上下文比例、长对话摘要触发条数、单次批量编辑上限、测试/构建超时。
 
-## 0.1.8 说明
+## 0.1.25 更新（清除转写回合里的视频剪辑）
 
-- 把此前只停留在仓库源码里的修复真正打进 APK：模型文件管理后台扫描不再卡死；锚词检索保留完整中文短语、不再切二元碎片；会话回收站支持单条彻底删除与清空。
-- 重新构建 `arm64-v8a` 调试包，versionCode `158` / versionName `0.1.8`，可覆盖 0.1.7 安装。
+- 0.1.24 全链路实测已经成功转写，但模型先误调了一次 `video_edit`，再调 `audio_transcribe`。现在媒体任务的可选工具里同时排除 `video_edit`、`video_compose`、`video_generate`，不会再对一段 wav 做视频剪辑。
+- 执行层白名单继续兜底：媒体任务手动拼任何非转写工具都会被拒绝并提示改走 `audio_transcribe`。
 
-## 0.1.7 说明
+## 0.1.24 更新（转写执行层白名单）
 
-- 「设置 → 模型文件管理」的目录扫描移到后台线程：打开页面立即显示，不再等 `files/models` 遍历完；模型文件很多时也只展示体积最大的前 100 个，避免一次性创建过多卡片。
-- 新增本地知识库工具命令 `<<KB_SEARCH: 问题>>`：只检索用户自己的本地文档，返回 `[K1]` 编号证据；与联网 `[1]` 证据分开，减少两套编号混用。
-- 保留 0.1.6 的流式刷新合并、仅在用户停留底部时自动跟随、以及“被驳回草稿不凭空消失”的处理。
-- 版本号 `0.1.7` / versionCode `156`，可直接覆盖 `0.1.6`。
+- 0.1.23 实测模型又绕到 `video_edit`。这次不只收紧工具列表，还在 `execTool` 执行层加了本轮白名单：媒体任务只允许本轮已暴露的转写/探测工具，手动拼 `video_edit`、`read_file`、`run_command` 都会被直接拒绝并提示改走 `audio_transcribe`。
+- 工具路由仍保留 `audio_transcribe` 优先，且不再暴露 `read_file`、`run_command`、`write_file`、`list_dir`。
 
-## 0.1.3 说明
+## 0.1.23 更新（媒体任务强制单一入口）
 
-- 修复「设置 → 模型文件管理」打开卡死：进入页面不再同步读取 GGUF 头和内存预算，改为“重新评估”按需在后台线程执行，读取期间文件列表立即可用。
-- 会话回收站补齐管理能力：删除会话时保留的副本现在能在「设置 → 数据与清理 → 会话回收站」里看到标题、条数和删除时间，可恢复、单条彻底删除或清空回收站；彻底删除前二次确认，文件名做严格校验，挡掉目录穿越。
-- 版本号 `0.1.3` / versionCode `152`，可直接覆盖 `0.1.2`。
+- 0.1.22 实测里模型仍会绕路：先 `read_file` 被拦，再连续两次 `run_command` 跑 Python `AudioSegment` 查音频。说明只去掉 `read_file` 不够。
+- 现在媒体任务（音视频路径 + 转写/字幕/听写，或“音频/语音”+“转写/字幕/识别”）从工具列表里同时移除 `read_file`、`run_command`、`write_file`、`list_dir`，只留下 `audio_transcribe`、`media_probe`、`tts_file`、`audio_edit` 等音频工具，外加搜索/抓取。
+- system prompt 明确：转写只调用 `audio_transcribe`，禁止用 `run_command` 跑 Python/ffmpeg 做语音识别，禁止 `read_file` 读音视频。
 
-## 0.1.2 说明
+## 0.1.22 更新（媒体任务直接路由转写）
 
-- 修复回答末尾出现「编号」两个字：提示词原来把引用格式写成占位符，小模型会原样照抄；现在只给 `[1]` 这种真实示例，并在最终回答展示前清理照抄的占位符和句末裸词，代码块内的内容不改。
-- 顶栏定位到 `AI 码匠` 顶部 y=120 附近：按系统 inset 再上提 7.5dp，第二行首条消息随之上移。
-- 版本号 `0.1.2` / versionCode `151`，可直接覆盖 `0.1.1`。
+- 只要问题里出现音视频文件名并带“转写/字幕/听写”，或者同时出现“音频/语音”和“转写/字幕/识别”，工具列表就不再向模型暴露 `read_file`。模型不会再出现先读 `.wav` 二进制、再改工具的多余回合，直接走 `audio_transcribe`。
+- 保留 0.1.20 的 `read_file` 二进制拦截作为兜底；即使模型手工拼 JSON 调 `read_file`，也会得到明确指引。
 
-## 0.1.1 说明
+## 0.1.21 更新（ASR 随包与打包路径修复）
 
-本版是 v149 全项目审计修复版的**发布整理版**：功能逻辑与 v149 一致，版本号调整为 `0.1.1`，补齐开源仓库所需的 README、构建脚本、`.gitignore` 和上游源码拉取脚本。没有把“未验证的能力”写进说明。
+- 0.1.20 实测暴露：源码目录里 `audio_transcribe` 能跑，但便携包把 `runtime/asr/**/model.*` 排除了，安装后转写会报“模型文件缺失”。现在用 `extraResources` 把 82MB 的 Paraformer 模型随包复制到 `resources/runtime/asr`。
+- `media.js` 同时查找 `resources/app/runtime/asr` 和 `resources/runtime/asr`，源码运行与打包运行都能命中。
+- 实测 `read_file` 现在已经拒绝 `.wav`，并提示改用 `audio_transcribe` / `media_probe`；模型在第二步确实改调了 `audio_transcribe`，失败原因正是随包模型缺失，本次修复后应通过。
 
-## 能做什么
+## 0.1.20 更新（音视频误读拦截）
 
-- **本地推理**：直接加载 `.gguf`，支持 Q4/Q6/Q8、MoE 与投影器；默认 `n_ctx=16384`、6 线程，参数按设备内存动态给出的上限调整，不写死。
-- **多模态**：接入 llama.cpp 的 `mtmd`，可发图片给支持视觉的模型（需另配 `mmproj` 投影器）。
-- **智能体工具链**：搜索、抓网页、列目录、读文件、写文件、执行沙箱命令；有步数上限、重复命令检测和中断按钮。
-- **代码工作区**：多文件编辑、保存、删除、刷新；可把当前文件交给 AI 解释、查错、加注释。
-- **联网检索**：360、Bing、DuckDuckGo、Hacker News、Stack Overflow、GitHub API 多路并发；支持同引擎翻页与 RSS 补量，结果去重后按来源计分。
-- **一手源优先**：版本/仓库类问题直接查 GitHub Releases；技术文档优先开发者官网，不靠二手摘要。
-- **广告与垃圾拦截**：内置 EasyList China 规则，支持域名拦截、路径规则和例外处理；搜索结果有站点黑名单与正文噪音清洗。
-- **回答校验**：检查引用链接是否来自本轮真实抓取、是否同域超量、是否有空结果；配 `Ledger` 记录证据链，避免“看起来查了其实没查”。
-- **模型适配评估**：按 GGUF 头里的层数、KV 头数、头维、原生上下文上限，结合设备可用内存，算出当前上下文/线程是否合适，给出星级和可撑上下文上限。
-- **语音**：录音转写（whisper.cpp）、系统 TTS 朗读；音频解码在本地完成。
-- **OpenAI 兼容 API**：本机 `11434` 端口提供 `/v1/models`、`/v1/chat/completions`，默认只监听 `0.0.0.0` 的局域网访问，可设 Bearer token。
-- **备份/恢复**：会话、设置、工作区打包为 zip 导入导出，导入有路径穿越校验、清单校验和单条目 64MB 上限。
-- **沙箱**：Alpine rootfs + proot，命令在应用私有目录内运行；解包有 canonical 路径边界检查。
-- **会话管理**：多会话分开保存、单独删除、回收站；支持重命名与导出。
+- 实测发现模型会把 `.wav` 当文本交给 `read_file`，导致先读二进制再转写。现在 `read_file` 对音视频直接返回“音视频不读文本，请用 audio_transcribe / media_probe”，避免无效调用。
+- `read_file` 工具描述改成“读取文本文件；音视频不读，转写用 audio_transcribe”，让模型在选工具阶段就少走错路。
+- 保留 0.1.19 的 `audio_transcribe` 和 system prompt 瘦身。
 
-## 搜索能力的真实边界
+## 0.1.19 更新（ASR 工具与上下文瘦身）
 
-| 通道 | 状态 | 说明 |
-|---|---|---|
-| 360 搜索 | 可用 | 真机自检 5 条 / 821ms |
-| Bing | 可用 | 5 条 / 417ms；另走 `bing2` 翻页与 `bingrss` |
-| DuckDuckGo | 可用 | 5 条 / 857ms，部分网络下需代理 |
-| Hacker News | 可用 | 5 条 / 702ms，走官方 Algolia API |
-| Stack Overflow | 可用 | 5 条 / 936ms，走官方 API |
-| GitHub | 可用 | 仓库搜索 + Releases API 一手源 |
-| Google 网页 | 受限 | 直连返回 JS 挑战页，未做绕验证；保留在浏览器里手动打开 |
-| 百度 / 搜狗 | 已移除 | 移动页解析长期 0 条，按“不行就不要”去掉，旧配置自动迁移到 360 |
+- 新增 `audio_transcribe`：用内置 sherpa-onnx / Paraformer 中文离线模型转写音频或视频，返回全文、分段时间轴，可另存 txt；不联网。实测本地 TTS 生成的 4.6 秒语音转写成功，耗时约 1.7 秒。
+- system prompt 只列本轮路由到的扩展工具说明，不再每次把 28 个工具描述全塞进去；默认路由下扩展提示从 2583 字符降到 641 字符。
+- 音频/语音/字幕/听写类问题会自动路由 `audio_transcribe`，再按需带 `tts_file`、`audio_edit`、`media_probe`。
+- `npm run audit`：168 个 JS、29 个工具、88 个设置字段。
 
-“可用”指本机荣耀 PTP-AN10 / Android 17 上的真实请求结果，不等于所有网络环境都稳定。搜索引擎改版会失效，代码里保留了 HTTP 与 WebView 两条抓取路径。
+## 0.1.18 更新（工具链补强与路由修正）
 
-## 构建
+- 修复“设置了 6 个 schema，结果只剩 6 个核心工具”的问题：核心 6 个始终保留，`toolSchemaLimit` 改为“扩展工具”上限，默认仍为 6，按当前问题路由图片、视频、文档、知识库、代码任务、安全审计等工具。
+- 新增 4 个真实工具：
+  - `edit_file`：按原文精确替换，唯一匹配才写盘，支持全部替换和 dry-run，避免整文件重写浪费 token。
+  - `file_info`：文件大小、时间、行数、字符数、SHA-256、前几行预览。
+  - `document_extract`：抽取 docx、xlsx、pptx、odt/ods、epub、html、csv、txt；xlsx 按工作表输出制表符行；PDF 仅在系统有 `pdftotext` 时可用。
+  - `http_request`：通用 GET/POST/PUT/PATCH/DELETE/HEAD，返回状态、响应头和正文，可核对用户 API/Webhook。
+- 修复重复工具调用拦截过宽：只读/检索类工具允许重复；写文件按参数哈希区分，改同一文件不同内容不会被误判为重复。
+- 实测：4 个新工具全部通过；docx/xlsx 真实样本抽取成功；`edit_file` 的 `$&` 特殊字符不被展开；HTTP 200 请求成功；审计通过 168 个 JS、28 个工具、88 个设置字段。
 
-### 依赖
+## 0.1.17 更新（流式 UI 稳定性）
 
-- Windows 10/11 + PowerShell 7
-- JDK 17（默认找 `tools\jdk\jdk-17.0.21.1+2`，也可设 `JAVA_HOME`）
-- Android SDK：platform 35、build-tools 35.0.0、NDK 27、CMake 3.22（默认找 `sdk\`，也可设 `ANDROID_SDK_ROOT`）
-- Python 3
-- 原生源码：运行 `tools\fetch_src.ps1` 自动拉 llama.cpp `v1.1.1` 与 whisper.cpp `v1.9.6`
+- 流式渲染按内容哈希去重：同一帧内容没有变化时不再整块重写 Markdown DOM，减少生成过程中界面抖动与闪烁。
+- 工具轮结束后，如果模型只回一句“已读取命中页正文 / 已搜索 / 正在抓取”之类过程占位，不再覆盖屏幕上已显示的真实正文；占位判断放宽到 120 字并支持句中关键词，避免带 Markdown 前缀的占位漏网。
+- 原有 0.1.16 性能链路不变：`threads=0` 智能物理核+2、上下文 16384、Qwen 无思考模板。
 
-### 命令
+## 0.1.16 更新（真实性能链路修正）
+
+- 本机实测 4B Q8_0 的线程甜点不是 12 逻辑线程：6 线程约 47 秒、8 线程约 18 秒、12 线程约 47 秒。`threads=0` 现在按“物理核 + 2”智能选 8 线程，用户仍可手动覆盖。
+- 找到 4B 慢的真正原因：官方 Qwen3.5 模板预填 `<think>`，即使 `--reasoning-budget 0` 仍先生成 100~200 个思考 token。关闭深度思考时改用预闭合 `</think>` 的 `runtime/prompts/qwen-no-think.jinja`，正文直接开始。
+  - 本机简单问答：约 **47 秒 → 3.98 秒**，生成 token 数 **205 → 6**。
+  - 完整 `read_file` 工具调用：冷启动约 52 秒，命中 prompt 缓存后约 **13.4 秒**，实际读回文件内容正确。
+- 设置版本升到 3：旧配置里 `threads=8 / ctx=16384 / gpuLayers=0` 的组合会自动迁移为智能线程与全量 GPU；`ctx` 保留 16K 速度甜点，UI 改成 0 可切到模型原生 262144 上下文（更吃内存、更慢）。
+- 去掉检索设置的 UI 上限：每路翻页、最多抓取页不再被 `max=10/30` 限制；单条消息占预算比例上限从 0.95 放宽到 1。
+- `npm run audit` 仍通过：164 个 JS、24 个工具、88 个设置字段。
+
+## 0.1.15 更新（设置补全与硬编码清理）
+
+- 新增 `core/settings-schema.js` 作为全部默认值的单一来源；`npm run audit` 会自动核对 DEFAULTS、UI 收集字段和 `app.js` 引用的控件 id，防止设置漏项。
+- 设置页补齐：远程模型、embedding ctx/batch、服务端口、模型加载/停止超时、上下文填充率、系统提示保留、单条消息占比、工具失败阈值、工具包文件数与大小、代码大纲文件数、研究深度/来源、图像与视频边界、API 监听地址、文件读取上限、备份上限、自动加载。
+- 清理硬编码：模型加载 10 分钟、停止 5 秒、APK 构建 3600 秒、图像 2048px/4 张/150 步、视频 3840×2160/60fps/60 秒、研究 5 子问题/10 来源、9 个工具包文件/2MB 等，改为设置项或参数。
+- 远程模型不再绕过智能体循环：远程只替换生成端点，工具、知识库、子智能体仍可用；`/v1` 基址、Bearer Key 和模型名已统一处理。
+- 原生工具 schema 默认只灌 6 个、工具说明默认截 120 字；UI 可改“schema 上限 / 说明字数”，0 表示全部或全文。4B 模型不再每轮吃 6.6k tokens 的工具说明。
+- 深度思考开关改为启动级 `--reasoning-budget`：关闭深度思考时强制 0，开启时使用 UI 的思考预算（-1=不限）；Qwen3.5 不再把大量 token 只花在 reasoning 上。
+- `toolOutputCap=0` 现在表示不截断；`readCapMb=0`、`backupWorkspaceCapMb=0`、`imageMaxSide=0`、视频尺寸/帧率/时长为 0 均表示不限。
+
+## 0.1.14 更新（并发与本地 API 修正）
+
+- `chat:send` 增加请求格式校验，缺 `text`/附件时直接返回错误，不再把 `undefined` 送进模型。
+- `ensureChat` 加并发锁：两个请求同时发现模型未加载时，只启动一次，避免双实例抢端口和内存。
+- 本地 OpenAI 兼容 API 监听失败时清空服务句柄，不会出现“上次端口占用失败，下次仍报已启动”。
+- 嵌入模型的 `ctx`/`batch` 改为设置项 `embedCtx`/`embedBatch`，不再写死 1024/512。
+
+## 0.1.13 更新（检索预算与重试预算修正）
+
+- 修复空回答重试预算会超过用户「最大生成」的问题：`minAnswerTokens=768`、`maxTokens=64` 时，重试不再偷偷按 768 生成，改为取两者较小值。
+- 联网检索总预算不再硬顶 60000，按 `ctx × 2` 放大；资料来源块上限也不再固定 16000，按上下文比例。
+- 新增「最多抓取页」设置项，`每路翻页` 不再被界面限制为 3 页。
+- `store.safeJoin` 的 Windows 路径边界改为大小写不敏感，`C:\ws` 与 `C:\WS` 视为同一根。
+
+## 0.1.12 更新（代码审查与结构整理）
+
+- 修复模型启动失败要等满 10 分钟才报错的问题：llama-server 提前退出时立即失败，并等旧进程真正退出后再启动新实例。
+- 修复智能体命令工作区边界：`C:\ws` 与 `C:\ws-evil` 这类相似前缀不再误判为同一目录；Windows 大小写不敏感比较。
+- 修复 `download_file` 的同类路径边界漏洞，下载目标必须是工作区内的真实子路径。
+- 去掉 `run_command` 的 120 秒硬顶、模型扫描的 64 层/2 万文件硬顶、推荐线程的 8 线程硬顶；统一由设置或模型规模决定。
+- 工具结果回填不再固定截断 6000 字，改按 `toolOutputCap`；上下文裁剪仍由 `fitMessages` 统一兜底。
+- 新增 `scripts/audit.js`（`npm run audit`）：语法、工具注册/重名、路径边界回归一次跑完。
+- 新增 `docs/ARCHITECTURE.md`：目录职责、对话链路、工具契约和数据边界。
+- 修复 `video_generate` 只给 `images`、不给 `prompt` 时被误判为空输入的问题。
+
+## 0.1.11 更新
+
+- 新增 `code_task` 子智能体工具：planner 先给出目标、步骤和验收，coder 产出可直接落地的完整文件，reviewer 独立挑错；默认只给方案不改盘，`apply=true` 才写，`reviewer=needs_fix` 时默认暂缓写入，`force=true` 才越过。
+- `code_task` 写入前保留 `.bak-时间戳` 备份；拒绝绝对路径和越界路径。
+- `run_command`、`search_web`、`fetch_url` 的超时、检索页数和输出预算改为读设置，不再在代码里写死。
+- 工具总数 24 个。
+
+## 0.1.10 更新
+
+- 新增 `video_generate`：把主题拆成 1-6 个画面（也可直接给 `images`），生成/选择画面后用本地 TTS 旁白，再用 ffmpeg 加轻推镜头合成 mp4。不是视频扩散大模型，画面来自文生图 + 分镜。
+- 「生成」菜单新增「AI 分镜视频（文生图+旁白）」：输入框写主题，选保存位置即可；不需要先准备图片。
+- 免费在线图像通道没有 Token 时每 45 秒限 1 张，所以默认只生成 1 个画面，避免超时或反复限流。
+- 0.1.10 的便携 EXE 已内置 `runtime/ffmpeg/ffmpeg.exe`；实测生成 1280×720、6.4 秒、H.264+AAC 的带旁白 mp4，不再出现“内置 ffmpeg 不可用”。
+
+## 0.1.9 更新
+
+- 推理型模型（Qwen3.5 等）如果把 token 全花在思考上导致正文为空，会按「空回答重试预算」自动关闭思考再重试一次；预算可在设置里改，0 表示关闭。
+- `image_generate` 在未配置 Stable Diffusion WebUI 时，可走免密在线生成（`image.pollinations.ai`）；中文提示词会先让本地模型转英文，免费通道每 45 秒 1 张，填 Token 可一次多张。提示词会发送到该在线服务，可在设置里关闭。
+- 智能体步数不再在代码里硬顶 20，改为完全按设置值执行。
+
+## 运行
 
 ```powershell
-# 1. 拉原生源码（约 240MB，只拉 tag 快照）
-powershell -ExecutionPolicy Bypass -File tools\fetch_src.ps1
-
-# 2. 编译原生库 + Java + 打包签名
-powershell -ExecutionPolicy Bypass -File build.ps1
-
-# 只改了 Java/资源、原生库已存在时，跳过 native 重编
-powershell -ExecutionPolicy Bypass -File build.ps1
+npm install
+npm start
 ```
 
-产物：`build\out\AI-Coder-debug.apk`。首次构建若没有 `debug.keystore`，`pack_apk.py` 会自动生成一个调试签名；正式发布请换成自己的 keystore，并设置 `CODEAGENT_KEYSTORE`。
+需要本地模型时，把 `.gguf` 放进 `runtime/` 或在「设置 → 模型」里选择；推理由仓库内 `runtime/llama/llama-server.exe` 启动。
 
-### 目录
+## 性能参数
 
+「设置 → 推理参数」里的上下文长度、CPU 线程、最大生成、智能体步数都由用户填写，保存后不会被启动流程覆盖。`最大生成 = 0` 表示不限；上下文 `0` 表示使用模型默认值。
+
+## 本地音视频
+
+- 「音视频」：导入音频/视频并离线转写（sherpa-onnx + Paraformer）
+- 「生成」：本地 TTS、图片+旁白合成视频、视频抽帧、媒体信息
+- ffmpeg 现在随包放在 `runtime/ffmpeg/ffmpeg.exe`，打包后不再依赖 `node_modules`；`media.js` 会优先用它
+- 离线转写仍依赖 `sherpa-onnx-node` 与 `runtime/asr`，缺任一项目前会明确报错而不是静默失败
+
+## 可调用工具
+
+内置工具随 EXE 打包（`tools/*.js`），启动即加载，目前包括：
+
+- 研究编排：`deep_research`（planner 拆题 → reader 分别联网检索提炼 → 主模型汇总，带编号来源）
+- 代码子智能体：`code_task`（planner 目标/验收 → coder 完整文件 → reviewer 独立挑错；默认不写盘）
+- 本地知识库：`kb_search`（带 [K1] 证据检索）、`kb_add`（把工作区文本文件入库）、`kb_list`（查看资料）、`kb_remove`（按 id 或标题删除）
+- 文件/代码：`glob_files`、`grep_files`、`code_outline`、`binary_inspect`、`download_file`
+- 安全审计（防御性）：`security_audit`、`dependency_audit`、`http_audit`
+- 媒体：`media_probe`、`tts_file`、`image_edit`、`image_generate`、`video_generate`、`video_compose`、`video_edit`、`audio_edit`
+- 执行与构建：`run_code`（默认关闭，需在设置里勾选高风险开关）、`apk_build`
+
+用户也可以把自己的工具放进 `%APPDATA%/AICoder/tools`，或在「设置 → 工具与动态参数」填一个可信的 https 清单 URL，首次启动/保存时按清单下载到该目录。
+
+`download_file` 采用流式写入和断点续传，默认按磁盘余量，不再有固定的 100MB/2GB 上限；需要硬上限时在工具参数 `max_mb` 或设置里的「下载上限」填值。
+
+清单格式：
+
+```json
+{
+  "tools": [
+    { "file": "json_format.js", "url": "https://example.com/tools/json_format.js", "sha256": "可选" }
+  ]
+}
 ```
-proj/                 Android 工程（Java 源码、res、JNI、assets）
-  java/com/codeagent/local/   42 个 Java 类
-  jni/llama_jni.cpp          llama.cpp JNI
-  jni_audio/whisper_jni.cpp  whisper.cpp JNI
-  assets/alpine.tar.gz       Alpine rootfs（沙箱用，17MB）
-tools/build.py         aapt2 → javac → d8
-tools/pack_apk.py      zip → zipalign -P 16 → apksigner
-tools/fetch_src.ps1    拉取上游原生源码
-assets/libs/           proot / talloc / shmem 预编译库
+
+每个工具模块导出 `{ name, description, parameters, run }`，`parameters` 用 OpenAI function schema。远程工具会在本机执行，等同安装插件，只填可信来源。
+
+## 动态发现
+
+模型目录不再写死盘符：支持「添加模型目录」「添加模型文件」、递归扫描深度/上限（设置里可改）、符号链接与去重。扫描显示文件名，不再被 GGUF 元数据里的模型名覆盖。
+
+## 打包
+
+```powershell
+npx electron-builder --win portable --config.electronDist=node_modules/electron/dist
 ```
 
-## 已知限制
-
-- 只编了 `arm64-v8a`；x86 模拟器装不上。
-- 冷启动首次解析 4GB 级 GGUF 头约 9 秒，之后走磁盘缓存。
-- 本地 `/v1/chat/completions` 的 `usage` 字段暂为 `null`，客户端不能依赖 token 计数。
-- 视频生成未实现；图片生成依赖外部服务，不在本地链路。
-- AdBlock 的 `#@#` 例外规则仍未完整支持。
-- 沙箱依赖 proot，部分 Android 17 设备对 `exec` 有限制，首次运行可能需要在设置里重新解压 rootfs。
-
-## 隐私
-
-本地模式下推理完全离线，对话不出手机。只有主动搜索/抓页或调用云端 API 时才联网；云端 API Key 只存本机 `SharedPreferences`，不会写进日志或备份以外的位置。仓库不包含任何用户数据、模型权重或签名密钥。
-
-## 许可
-
-仓库暂未附加开源许可证。代码、截图和第三方组件（llama.cpp、whisper.cpp、Alpine、EasyList China）各自遵循其上游许可；使用前请自行确认。
+产物在 `dist/`，不要提交 `node_modules/`、`dist/`、`runtime/` 与本机调试截图。
