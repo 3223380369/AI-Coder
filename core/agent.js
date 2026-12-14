@@ -266,7 +266,10 @@ function selectToolSchemas(settings, query, history) {
   const extras = toolbox.schemas();
   const limit = Math.max(0, Number(settings && settings.toolSchemaLimit) || 0);
   if (limit === 0) return core.concat(extras);
-  const text = [query || '', ...(history || []).slice(-3).map(m => String(m.content || ''))]
+  const text = [query || '', ...(history || [])
+    .filter(m => m.role !== 'system')
+    .slice(-3)
+    .map(m => String(m.content || ''))]
     .join(' ')
     .slice(0, 2400);
   // 明确要转写音视频时，不把 read_file 交给模型：它看到路径会先去读二进制，白白浪费一轮。
@@ -294,7 +297,7 @@ function selectToolSchemas(settings, query, history) {
     if (!picked.includes(s)) picked.push(s);
   }
   const blockedForMedia = new Set(['read_file', 'run_command', 'write_file', 'list_dir', 'video_edit', 'video_compose', 'video_generate']);
-  const ci = intent.classify(text);
+  const ci = intent.classify(query || '');
   const blocked = new Set();
   if (mediaTask) for (const n of blockedForMedia) blocked.add(n);
   if (ci.localCode) {
@@ -355,6 +358,10 @@ async function execTool(tool, ctx) {
       return { ok: true, output: lines.slice(0, listCap).join('\n') };
     }
     if (tool.tool === 'run_command') {
+      const command = String(tool.command || '');
+      if (ctx.researchDone && /(?:curl|wget|Invoke-WebRequest|git\s+ls-remote|gh\s+api|api\.github\.com|https?:\/\/)/i.test(command)) {
+        return { ok: false, output: '本轮联网资料已经由系统检索完成，直接用已提供的 [1] [2] 资料回答；不要用 run_command 发 curl/wget 联网，也不要依赖 Windows 没有的 grep。' };
+      }
       const timeout = Math.max(1000, (Number(settings.codeTimeoutSec) || 120) * 1000);
       const r = await runner.runCommand(String(tool.command || ''), ws, timeout, { agent: true });
       return { ok: r.ok, output: r.output || '(没有输出)' };
@@ -569,7 +576,7 @@ async function runTurn(opts) {
         else {
           usedTools.add(key);
           if (onTool) onTool({ name: t.tool, args: t });
-          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText });
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
         }
         if (onTool) onTool({ name: t.tool, args: t, result });
         if (result && result.ok) toolFails = 0; else toolFails++;
@@ -601,7 +608,7 @@ async function runTurn(opts) {
     }
     usedTools.add(key);
     if (onTool) onTool({ name: t.tool.tool, args: t.tool });
-    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
     if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
