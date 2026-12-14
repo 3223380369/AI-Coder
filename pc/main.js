@@ -517,13 +517,14 @@ function registerIpc() {
         // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
         // 这样既不会把无关网页塞进上下文，也不会让用户等几分钟才看到第一句回答。
         const quickFinance = /金价|黄金|银价|白银|xau|xag/i.test(payload.text);
-        const quickDate = !quickFinance && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
-        quickFact = quickFinance || quickDate;
+        const quickExchange = !quickFinance && /美元兑人民币|美元.*人民币|usd.*cny|人民币兑美元/i.test(payload.text);
+        const quickDate = !quickFinance && !quickExchange && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
+        quickFact = quickFinance || quickExchange || quickDate;
         const r = quickFact
           ? await research.collect(payload.text, {
             fetchText, settings: s, sources: [],
             maxPages: 1, pages: 1, budget: 4000, siteBlacklist: s.siteBlacklist,
-            financeOnly: quickFinance,
+            financeOnly: quickFinance || quickExchange,
           })
           : await research.collect(payload.text, {
             fetchText, settings: s, sources: s.searchSources,
@@ -533,6 +534,7 @@ function registerIpc() {
           });
         sources = r.items;
         researchResult = r;
+        if (quickExchange) extra += '\n\n[汇率来源规则] 本轮汇率资料来自 Frankfurter（欧洲央行参考汇率），不是中国人民银行中间价或外汇交易中心报价；回答里不要写错机构名。';
         if (quickFact) researchDone = true;
         if (r.items.length) {
           researchDone = true;
@@ -544,7 +546,7 @@ function registerIpc() {
         } else if (quickDate) {
           researchDone = true;
           extra += '\n\n[日期规则]\n日期问题直接使用上面的[系统时间]，不要再去搜索网页，也不要编制农历/节日信息（除非资料里明确写了）。';
-        } else if (quickFinance) {
+        } else if (quickFinance || quickExchange) {
           researchDone = true;
           extra += '\n\n[行情规则]\n实时行情接口本轮没有返回可用数据。请直接说明“实时行情接口暂时没有返回数据”，日期仍以[系统时间]为准；不要用旧网页价格充数，也不要编造价格。';
         } else {
@@ -596,7 +598,7 @@ function registerIpc() {
       if (simpleResearch) {
         const directSystem = (s.systemPrompt || '')
           + '\n\n' + extra
-          + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号。';
+          + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号；来源机构名必须与资料标题/正文一致，不能把 Frankfurter 写成中国人民银行，也不能编造机构。';
         const directSettings = Object.assign({}, s, {
           temperature: 0.2, topP: 0.9, deepThinking: false,
           maxTokens: Math.max(1024, Number(s.minAnswerTokens) || 768),
