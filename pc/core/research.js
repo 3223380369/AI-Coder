@@ -12,6 +12,7 @@ const SOURCE_NAMES = {
 };
 const ALL_SOURCES = Object.keys(SOURCE_NAMES);
 const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'];
+const financeCache = new Map();
 
 function decode(s) {
   return String(s || '')
@@ -317,6 +318,10 @@ async function searchGithub(q, page, opts) {
     }
   }
   let query = q.replace(/github\.com\/[^\s]+/gi, ' ').replace(/\s+/g, ' ').trim();
+  // GitHub 仓库搜索不认“上/有什么/开源项目”这类口语壳，只保留项目关键词，避免搜成 GitHub 文档。
+  query = query.replace(/github/ig, ' ')
+    .replace(/有什么|有哪些|哪些|推荐|开源项目|开源|项目|仓库|代码库|上|的|找|搜索|搜一下|查一下|看一下/gi, ' ')
+    .replace(/\s+/g, ' ').trim();
   if (!query) query = targets[0] || q;
   const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=stars&order=desc&per_page=10&page=${Math.max(1, page)}`;
   const txt = await opts.fetchText(url, 18000, headers);
@@ -373,10 +378,12 @@ function blacklisted(url, list) {
   });
 }
 
-const JUNK_TITLE = /短视频|视频大全|在线观看|高清观看|免费观看|电影|电视剧|小说|漫画|资源下载|网盘|种子|磁力|成人|福利|彩票|棋牌|今日热榜|热榜|排行榜/i;
+const JUNK_TITLE = /短视频|视频大全|在线观看|高清观看|免费观看|电影|电视剧|小说|漫画|资源下载|网盘|种子|磁力|成人|福利|彩票|棋牌|今日热榜|热榜|排行榜|历史上的今天|每日历史事件|名人诞辰|历史事件查询/i;
 function junkTitle(title, q) {
-  // 用户明确要找影视/小说时不过滤；查日期、金价、资料时把搜索站的泛娱乐聚合页丢掉。
-  if (/视频|电影|电视剧|小说|漫画|影视/.test(String(q || ''))) return false;
+  // 用户明确要找影视/小说/历史时不过滤；查新闻、资料时把搜索站的泛娱乐/历史聚合页丢掉。
+  if (/视频|电影|电视剧|小说|漫画|影视|历史|古代|朝代|诞辰|忌日|大事记/.test(String(q || ''))) return false;
+  // 问开源项目/仓库时，GitHub 入门文档、中文社区不是项目本身，让位给真实仓库。
+  if (/项目|仓库|开源|repo|代码库|llama|gguf/i.test(String(q || '')) && /GitHub(中文社区|入门|文档|教程)|GitHub 文档/i.test(String(title || ''))) return true;
   return JUNK_TITLE.test(String(title || ''));
 }
 
@@ -414,7 +421,9 @@ function scoreItem(it, rank, settings, q) {
   // 权威域名不能压过问题本身：查金价时 GitHub 上的书籍仓库即使“官方”，也不该排在黄金报价前面。
   const relevanceBonus = rel * 55;
   const irrelevantPenalty = rel < 0.12 ? 45 : 0;
-  return base + pointsBonus + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency + relevanceBonus - irrelevantPenalty;
+  // 明确问项目/仓库/开源时，GitHub API 返回的真实仓库应压过“GitHub 入门文档”这类泛页。
+  const projectBoost = it.source === 'github' && /项目|仓库|开源|repo|代码库|llama|gguf|模型|sdk|框架/i.test(String(q || '')) ? 26 : 0;
+  return base + pointsBonus + projectBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency + relevanceBonus - irrelevantPenalty;
 }
 
 async function searchSource(source, q, page, opts) {
@@ -481,13 +490,39 @@ function sourceAllowedForQuery(source, q) {
 }
 
 async function financeItems(q, fetchText) {
-  if (!/金价|黄金|gold|xau|银价|白银|silver|xag/i.test(String(q || ''))) return [];
+  const metalQ = /金价|黄金|gold|xau|银价|白银|silver|xag/i.test(String(q || ''));
+  const fxQ = /美元兑人民币|美元.*人民币|usd.*cny|usd\/cny|人民币兑美元/i.test(String(q || ''));
+  const cacheKey = metalQ ? (/银价|白银|silver|xag/i.test(q) ? 'XAG' : 'XAU') : 'fx';
+  if (!metalQ && !fxQ) return [];
   const get = async (url) => {
-    if (fetchText) return fetchText(url, 12000);
-    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-    return r.text();
+    let last;
+    for (let i = 0; i < 2; i++) {
+      try {
+        if (fetchText) return await fetchText(url, 12000);
+        const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        return r.text();
+      } catch (err) {
+        last = err;
+        if (i === 0) await new Promise(r => setTimeout(r, 250));
+      }
+    }
+    throw last || new Error('fetch failed');
   };
   try {
+    if (!metalQ && fxQ) {
+      const fx = JSON.parse(await get('https://api.frankfurter.app/latest?from=USD&to=CNY'));
+      const rate = Number(fx && fx.rates && fx.rates.CNY);
+      if (!(rate > 0)) return [];
+      const item = {
+        source: 'api', page: 0, rank: 0,
+        title: '美元兑人民币汇率（Frankfurter/欧洲央行参考）',
+        url: 'https://api.frankfurter.app/latest?from=USD&to=CNY',
+        snippet: `1 美元 = ${rate.toFixed(4)} 人民币（汇率日期 ${fx.date || '未知'}；数据提供：Frankfurter，欧洲央行参考汇率）。`,
+        text: `数据接口实时返回：1 美元 = ${rate.toFixed(4)} 人民币；汇率日期 ${fx.date || '未知'}；数据提供方：Frankfurter（欧洲央行参考汇率），不是中国人民银行中间价。`,
+      };
+      financeCache.set(cacheKey, { at: Date.now(), item });
+      return [item];
+    }
     const metal = /银价|白银|silver|xag/i.test(q) ? 'XAG' : 'XAU';
     const metalName = metal === 'XAG' ? '白银' : '黄金';
     const [goldRaw, fxRaw] = await Promise.all([
@@ -501,14 +536,20 @@ async function financeItems(q, fetchText) {
     if (!(usd > 0) || !(rate > 0)) return [];
     const perGram = usd * rate / 31.1035;
     const updated = gold.updatedAtReadable || gold.updatedAt || '';
-    return [{
+    const item = {
       source: 'api', page: 0, rank: 0,
       title: `${metalName}实时报价（国际金价折算）`,
       url: 'https://api.gold-api.com/price/' + metal,
       snippet: `国际现货${metalName} ${usd.toFixed(2)} 美元/盎司（${updated} 更新）；USD/CNY ${rate.toFixed(4)}（汇率日期 ${fx.date || '未知'}）；折合 ${perGram.toFixed(1)} 元/克。`,
       text: `数据接口实时返回：国际现货${metalName} ${usd.toFixed(2)} 美元/盎司；美元兑人民币 ${rate.toFixed(4)}；按 1 盎司=31.1035 克折算 ${perGram.toFixed(1)} 元/克。更新时间 ${gold.updatedAt || ''}。`,
-    }];
+    };
+    financeCache.set(cacheKey, { at: Date.now(), item });
+    return [item];
   } catch (_) {
+    const cached = financeCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+      return [Object.assign({}, cached.item, { snippet: '（最近一次成功数据，接口暂时不可用）' + cached.item.snippet })];
+    }
     return [];
   }
 }
