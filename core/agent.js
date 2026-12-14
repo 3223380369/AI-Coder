@@ -43,6 +43,7 @@ const TOOL_PROMPT = `
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
 接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成项目地图（文件/语言/符号/测试线索），不要凭目录名猜。
+扫描当前工作区、项目地图、项目结构、入口文件、测试线索时，用 project_index（或 list_dir），不要用 search_web 去搜索本地项目。
 一次要改多个文件或多个位置用 multi_edit：先全部校验 old 唯一匹配，任一失败整批不写盘；涉及重命名/批量替换优先用它。
 改完代码用 run_tests 真正跑测试/构建，把退出码和失败日志作为验收；不要只口头说“应该能跑”。
 核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
@@ -291,8 +292,12 @@ function selectToolSchemas(settings, query, history) {
     if (!picked.includes(s)) picked.push(s);
   }
   const blockedForMedia = new Set(['read_file', 'run_command', 'write_file', 'list_dir', 'video_edit', 'video_compose', 'video_generate']);
-  const coreOut = mediaTask ? core.filter(s => !blockedForMedia.has(s.function.name)) : core;
-  const pickedOut = mediaTask ? picked.filter(s => !blockedForMedia.has(s.function.name)) : picked;
+  const localProjectTask = /项目地图|项目结构|当前工作区|扫描.{0,8}工作区|入口文件|测试线索|代码索引|本地项目|工作区文件/i.test(text);
+  const blockedForLocal = new Set(['search_web', 'fetch_url', 'deep_research', 'image_generate', 'image_edit', 'video_generate', 'video_edit', 'video_compose', 'audio_transcribe', 'tts_file', 'audio_edit']);
+  let coreOut = mediaTask ? core.filter(s => !blockedForMedia.has(s.function.name)) : core;
+  if (localProjectTask) coreOut = coreOut.filter(s => !blockedForLocal.has(s.function.name));
+  let pickedOut = mediaTask ? picked.filter(s => !blockedForMedia.has(s.function.name)) : picked;
+  if (localProjectTask) pickedOut = pickedOut.filter(s => !blockedForLocal.has(s.function.name));
   return coreOut.concat(pickedOut.slice(0, limit));
 }
 
@@ -306,7 +311,7 @@ async function execTool(tool, ctx) {
   const listCap = Math.max(50, Number(settings.listCap) || 300);
   try {
     if (ctx.allowedTools && !ctx.allowedTools.has(String(tool.tool || ''))) {
-      return { ok: false, output: '本轮是音视频转写任务，只允许调用本轮已暴露的转写工具（audio_transcribe / media_probe / tts_file / audio_edit 等）；不要绕到 ' + tool.tool + '。' };
+      return { ok: false, output: '工具 ' + tool.tool + ' 未在本轮暴露；本轮只能调用已列出的工具，请改用 project_index / list_dir / read_file / run_tests 等可见工具。' };
     }
     if (tool.tool === 'read_file') {
       if (media.isMedia(rel)) {
@@ -341,6 +346,10 @@ async function execTool(tool, ctx) {
     if (tool.tool === 'search_web') {
       const q = String(tool.query || '').trim();
       if (!q) return { ok: false, output: '搜索词为空' };
+      // 本地项目扫描不要走公网搜索：既慢又容易把“当前工作区”当成网络关键词。
+      if (/当前工作区|本地项目|项目地图|项目结构|代码索引|工作区文件|入口文件|测试线索/i.test(q) && /工作区|项目|代码|文件|目录|入口|测试/i.test(q)) {
+        return { ok: false, output: '这是本地项目扫描，不是公网检索；请改用 project_index（项目地图）或 list_dir（目录列表）。' };
+      }
       const maxPages = Math.max(1, Number(tool.max_results) || 4);
       const pages = Math.max(1, Number(settings.searchPages) || 1);
       const r = await research.collect(q, { fetchText: ctx.fetchText, settings, maxPages, pages, budget: Math.max(12000, Number(settings.toolOutputCap) || 24000) });
@@ -503,7 +512,8 @@ async function runTurn(opts) {
         .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name));
       // 媒体转写是单一路径：只允许本轮 schema 里的工具，防止模型绕到 video_edit/read_file/run_command。
       const names = schemas.map(s => s.function.name);
-      if (agentMode && names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) {
+      const localProjectTask = /项目地图|项目结构|当前工作区|扫描.{0,10}工作区|入口文件|测试线索|代码索引|本地项目|工作区文件/i.test(userText || '');
+      if (agentMode && ((names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) || localProjectTask)) {
         allowedTools = new Set(names);
       }
       r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
