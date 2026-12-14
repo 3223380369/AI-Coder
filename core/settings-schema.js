@@ -54,6 +54,7 @@ const DEFAULTS = {
   sandboxTrackChanges: true,
   sandboxTrackLimit: 20000,
   sandboxBlockNetwork: true,
+  sandboxScrubSecrets: true,
   sandboxCommandMaxChars: 6000,
   sandboxMaxCodeKb: 1024,
   sandboxMaxArgs: 50,

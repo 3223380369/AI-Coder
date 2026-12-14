@@ -19,9 +19,23 @@ function tmpWorkspace() {
     // 1) 路径与命令护栏
     assert.strictEqual(sandbox.guard('echo hi', ws, {}).ok, true);
     assert.strictEqual(sandbox.guard('type C:\\Windows\\win.ini', ws, {}).ok, false);
+    assert.strictEqual(sandbox.guard('type C:/Windows/win.ini', ws, {}).ok, false);
+    assert.strictEqual(sandbox.guard('type \\\\server\\share\\secret.txt', ws, {}).ok, false);
+    assert.strictEqual(sandbox.guard('echo https://example.com', ws, {}).ok, true);
     assert.strictEqual(sandbox.guard('cd .. && dir', ws, {}).ok, false);
     assert.strictEqual(sandbox.guard('npm install', ws, { sandboxBlockNetwork: true }).ok, false);
     assert.strictEqual(sandbox.guard('npm test', ws, { sandboxBlockNetwork: true }).ok, true);
+
+    // 1b) 敏感环境变量默认不进子进程；显式关闭才保留
+    process.env.AICODER_TEST_SECRET = 'value';
+    try {
+      const scrubbed = sandbox.isolatedEnv(ws, { sandboxIsolateEnv: false, sandboxScrubSecrets: true });
+      assert.ok(!('AICODER_TEST_SECRET' in scrubbed), '敏感变量未清除');
+      const kept = sandbox.isolatedEnv(ws, { sandboxIsolateEnv: false, sandboxScrubSecrets: false });
+      assert.strictEqual(kept.AICODER_TEST_SECRET, 'value');
+    } finally {
+      delete process.env.AICODER_TEST_SECRET;
+    }
 
     // 2) 真正执行、隔离 HOME/TEMP、记录改动文件
     fs.writeFileSync(path.join(ws, 'base.txt'), 'base', 'utf8');
@@ -55,10 +69,13 @@ function tmpWorkspace() {
     assert.ok(p.command.startsWith('npm'), p.command);
     assert.strictEqual(p.command, 'npm run test');
 
-    // 5) 设置未允许执行时必须拒绝
-    const gated = await project.run({ task: 'test', preview: true }, { workspace: ws, settings: {} });
-    assert.strictEqual(gated.ok, false);
-    assert.ok(gated.output.includes('未启用'), gated.output);
+    // 5) 设置未允许执行时：真正执行必须拒绝；只读 preview 仍可识别命令
+    const gatedRun = await project.run({ task: 'test' }, { workspace: ws, settings: {} });
+    assert.strictEqual(gatedRun.ok, false);
+    assert.ok(gatedRun.output.includes('未启用'), gatedRun.output);
+    const gatedPreview = await project.run({ task: 'test', preview: true }, { workspace: ws, settings: {} });
+    assert.strictEqual(gatedPreview.ok, true, gatedPreview.output);
+    assert.ok(gatedPreview.output.includes('未执行'), gatedPreview.output);
 
     // 6) preview 只识别、不执行
     const preview = await project.run({ task: 'test', preview: true }, {
@@ -90,6 +107,12 @@ function tmpWorkspace() {
     });
     assert.strictEqual(inline.ok, true, inline.output);
     assert.ok(inline.output.includes('inline-ok'), inline.output);
+
+    // 9) 运行时检测为只读，不依赖代码执行开关
+    const doctor = require('../tools/sandbox_doctor');
+    const dr = await doctor.run({ timeout_sec: 2 }, { workspace: ws, settings: {} });
+    assert.strictEqual(dr.ok, true, dr.output);
+    assert.ok(dr.output.includes('沙盒执行环境检测'), dr.output);
 
     console.log('sandbox checks passed');
   } finally {

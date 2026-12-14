@@ -1,5 +1,13 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.38 更新（沙盒运行时检测 + 安全边界补全）
+
+- 新增 `sandbox_doctor`：只读检测 Node/npm/pnpm/yarn/bun、Python、.NET、Java、Go、Rust、Ruby、PHP、Perl、C/C++、CMake、Make、PowerShell、Bash、Docker、WSL；设置页新增“检测本机运行时”按钮，避免靠猜判断哪条执行链路可用。
+- 修复命令路径护栏：除 `C:\...` 外，现在也拦截 `C:/...`、UNC `\\server\share` 和工作区外绝对路径；`https://` 不会被误判成盘符。
+- 新增“清除敏感环境变量”开关，默认开启：即使关闭 HOME/TEMP 隔离，API Key、Token、密码、Cookie 等变量也不会自动传给子进程；可在设置里显式关闭。
+- `run_project` 的 `preview=true` 改为只读识别，不再要求“允许代码执行”；真正执行仍受开关门禁。
+- 说明：本次仍然没有把 Docker/WSL 伪装成已可用后端；`sandbox_doctor` 会如实报告本机是否具备条件。
+
 ## 0.1.37 更新（项目/代码沙盒执行增强）
 
 - 新增 `core/sandbox.js`：工作区级执行沙盒，统一 cwd、脚本路径和命令绝对路径都锁在工作区内；拦截系统级破坏命令、`..` 越界和常见联网/安装命令（可配置）。

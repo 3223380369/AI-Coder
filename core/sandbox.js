@@ -35,6 +35,8 @@ const DANGEROUS = [
   /\b(?:runas|psexec|schtasks\s+\/create|wsl\.exe\s+-u\s+root)\b/i,
 ];
 
+const SECRET_ENV = /(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|COOKIE|SESSION)/i;
+
 const NETWORK = [
   /\bcurl(?:\.exe)?\b/i, /\bwget(?:\.exe)?\b/i, /\bInvoke-WebRequest\b/i,
   /\bInvoke-RestMethod\b/i, /\bgit\s+(?:clone|fetch|pull|ls-remote|push)\b/i,
@@ -94,11 +96,13 @@ function guard(command, root, settings, opts) {
   }
   const rootResolved = path.resolve(root);
   const trusted = new Set(((opts && opts.trustedPaths) || []).map(norm));
-  // 同时处理带引号和不带引号的绝对路径；带空格路径必须由调用方加引号。
+  // 同时处理正斜杠、反斜杠和 UNC 路径；lookbehind 避免把 https:// 里的 s:// 当成盘符。
   const abs = [];
-  for (const m of cmd.matchAll(/"([A-Za-z]:\\[^"]+)"|([A-Za-z]:\\[^\s"'|&<>]+)/g)) abs.push(m[1] || m[2]);
+  const absRe = /(?<![A-Za-z0-9])"([A-Za-z]:[\\/][^"]*)"|(?<![A-Za-z0-9])([A-Za-z]:[\\/][^\s"'|&<>]+)|"\\\\([^"]+)"|\\\\([^\s"'|&<>]+)/g;
+  for (const m of cmd.matchAll(absRe)) abs.push(m[1] || m[2] || m[3] || m[4]);
   for (const raw of abs) {
-    const clean = raw.replace(/[),;]+$/, '');
+    const clean = String(raw || '').replace(/[),;]+$/, '');
+    if (!clean) continue;
     if (!isInside(rootResolved, clean) && !trusted.has(norm(clean))) {
       return { ok: false, error: '命令中的绝对路径越出工作区：' + clean };
     }
@@ -116,9 +120,19 @@ function guard(command, root, settings, opts) {
   return { ok: true, command: cmd };
 }
 
+function scrubSecrets(env) {
+  for (const k of Object.keys(env)) {
+    if (SECRET_ENV.test(k)) delete env[k];
+  }
+  return env;
+}
+
 function isolatedEnv(workspace, settings) {
   const base = Object.assign({}, process.env);
-  if (!settings || settings.sandboxIsolateEnv === false) return base;
+  if (!settings || settings.sandboxIsolateEnv === false) {
+    // 即使不隔离目录，也默认不把 API Key/Token/密码带进子进程。
+    return settings && settings.sandboxScrubSecrets === false ? base : scrubSecrets(base);
+  }
   const keep = [
     'PATH', 'Path', 'PATHEXT', 'SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR',
     'ComSpec', 'COMSPEC', 'OS', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS',
@@ -157,6 +171,7 @@ function isolatedEnv(workspace, settings) {
   env.GIT_TERMINAL_PROMPT = '0';
   env.AICODER_SANDBOX = '1';
   env.AICODER_SANDBOX_HOME = home;
+  if (settings && settings.sandboxScrubSecrets !== false) scrubSecrets(env);
   return env;
 }
 
@@ -293,6 +308,7 @@ function run(command, opts) {
       audit({
         at: new Date().toISOString(), tool: opts.tool || 'sandbox', cwd, command: guardResult.command.slice(0, 4000),
         ok: result.ok, code, timedOut, durationMs, changed: changed.map(x => x.path), sandbox: opts.settings && opts.settings.sandboxIsolateEnv !== false,
+        scrubbed: opts.settings && opts.settings.sandboxScrubSecrets !== false,
       });
       cleanupHome(env);
       resolve(result);

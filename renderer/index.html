@@ -370,11 +370,14 @@
                   <div class="row"><label class="check"><input id="setSandboxIsolateEnv" type="checkbox" /> 隔离 HOME/TEMP/包缓存，避免污染用户配置</label></div>
                   <div class="row"><label class="check"><input id="setSandboxTrackChanges" type="checkbox" /> 记录每次执行真实改动/新增/删除的文件</label></div>
                   <div class="row"><label class="check"><input id="setSandboxBlockNetwork" type="checkbox" /> 拦截常见联网/安装命令（curl、git clone、npm install 等）</label></div>
+                  <div class="row"><label class="check"><input id="setSandboxScrubSecrets" type="checkbox" /> 清除 API Key/Token/密码等敏感环境变量</label></div>
                   <div class="row"><label>改动扫描文件上限</label><input id="setSandboxTrackLimit" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>单条命令长度上限</label><input id="setSandboxCommandMaxChars" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>内联代码上限（KB）</label><input id="setSandboxMaxCodeKb" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>脚本参数个数上限</label><input id="setSandboxMaxArgs" type="number" min="0" step="10" /><span class="unit">0=不限</span></div>
                 </div>
+                <div class="row"><label>沙盒运行时</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnSandboxDoctor" class="small-btn">检测本机运行时</button><span id="sandboxDoctorHint" class="muted">检测 Node / Python / .NET / Docker / WSL 等是否可用</span></div></div>
+                <pre id="sandboxDoctorOut" class="doctor-out hidden"></pre>
                 <div class="muted">沙盒是工作区级隔离：锁定 cwd 与路径、过滤系统级破坏命令、隔离 HOME/TEMP、回收退出码与改动；仍以当前用户权限运行，不等于虚拟机/容器。每次执行会写本地审计日志。</div>
               </div>
 

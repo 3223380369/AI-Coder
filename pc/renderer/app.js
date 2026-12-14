@@ -1215,6 +1215,7 @@ function fillSettings() {
   $('#setSandboxIsolateEnv').checked = s.sandboxIsolateEnv !== false;
   $('#setSandboxTrackChanges').checked = s.sandboxTrackChanges !== false;
   $('#setSandboxBlockNetwork').checked = s.sandboxBlockNetwork !== false;
+  $('#setSandboxScrubSecrets').checked = s.sandboxScrubSecrets !== false;
   $('#setSandboxTrackLimit').value = s.sandboxTrackLimit == null ? 20000 : s.sandboxTrackLimit;
   $('#setSandboxCommandMaxChars').value = s.sandboxCommandMaxChars == null ? 6000 : s.sandboxCommandMaxChars;
   $('#setSandboxMaxCodeKb').value = s.sandboxMaxCodeKb == null ? 1024 : s.sandboxMaxCodeKb;
@@ -1605,6 +1606,7 @@ function collectSettings() {
     sandboxIsolateEnv: $('#setSandboxIsolateEnv').checked,
     sandboxTrackChanges: $('#setSandboxTrackChanges').checked,
     sandboxBlockNetwork: $('#setSandboxBlockNetwork').checked,
+    sandboxScrubSecrets: $('#setSandboxScrubSecrets').checked,
     sandboxTrackLimit: Math.max(0, Number($('#setSandboxTrackLimit').value) || 0),
     sandboxCommandMaxChars: Math.max(0, Number($('#setSandboxCommandMaxChars').value) || 0),
     sandboxMaxCodeKb: Math.max(0, Number($('#setSandboxMaxCodeKb').value) || 0),
@@ -1656,6 +1658,27 @@ function collectSettings() {
     modelProfile: $('#setModelProfile').value || 'auto',
   };
 }
+
+$('#btnSandboxDoctor').addEventListener('click', async () => {
+  const btn = $('#btnSandboxDoctor');
+  const out = $('#sandboxDoctorOut');
+  const hint = $('#sandboxDoctorHint');
+  if (!btn || !out) return;
+  btn.disabled = true;
+  out.classList.remove('hidden');
+  out.textContent = '正在探测本机运行时…';
+  if (hint) hint.textContent = '探测中，单个运行时最多 8 秒';
+  try {
+    const r = await api.invoke('sandbox:doctor');
+    out.textContent = (r && r.output) || '检测失败：没有返回结果';
+    if (hint) hint.textContent = r && r.ok ? '检测完成，可据此决定运行哪种项目' : '检测失败';
+  } catch (e) {
+    out.textContent = '检测失败：' + e.message;
+    if (hint) hint.textContent = '检测失败';
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 $('#btnSaveSettings').addEventListener('click', async () => {
   S.settings = await api.invoke('settings:save', collectSettings());

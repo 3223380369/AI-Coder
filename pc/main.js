@@ -343,6 +343,13 @@ function registerIpc() {
   });
 
   ipcMain.handle('tools:list', () => toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })));
+  ipcMain.handle('sandbox:doctor', async () => {
+    try {
+      return await toolbox.run('sandbox_doctor', {}, { workspace: store.workspace(), settings: store.getSettings() });
+    } catch (e) {
+      return { ok: false, output: '沙盒运行时检测失败：' + e.message };
+    }
+  });
   ipcMain.handle('tools:reload', () => { toolbox.reload(); return toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })); });
   ipcMain.handle('tools:ensurePack', async (e, force) => toolbox.ensureOptional(store.getSettings(), !!force));
 
