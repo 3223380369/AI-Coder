@@ -37,4 +37,11 @@ if (!r2.roles.find(x => x.key === 'coder').label.includes('27B')) throw new Erro
 // 4) 32GB 显存要单独成档，不能被 24GB 档吞掉。
 const r3 = a.advise({ hardware: { memGB: 64 }, gpu: { name: 'RTX 5090', vramGB: 32 }, models: [], profile: 'auto' });
 if (r3.profile !== 'gpu32') throw new Error('32GB profile mismatch');
+
+// 5) 本地档位每个角色都必须有真实模型源；云端档位允许只给 API 入口。
+for (const profile of ['cpu16', 'cpu32', 'gpu8', 'gpu16', 'gpu24', 'gpu32', 'gpu48', 'gpu80', 'gpu160', 'gpu320']) {
+  const roles = Object.values(a.advise({ profile }).roles);
+  const missing = roles.filter(x => !x.downloadUrl).map(x => x.key);
+  if (missing.length) throw new Error(`${profile} missing downloadUrl: ${missing.join(',')}`);
+}
 console.log('model advisor checks passed');
