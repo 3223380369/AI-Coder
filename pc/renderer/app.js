@@ -274,6 +274,53 @@ function renderKbSources(list, bub) {
   bub.appendChild(box);
 }
 
+// 工具真实产出的图片/视频/音频直接显示在对话里，避免用户只看到一行路径。
+function renderToolMedia(bub, files, toolName) {
+  if (!bub || !Array.isArray(files) || !files.length) return;
+  const root = (S.settings && S.settings.workspace) || (S.info && S.info.workspace) || S.treeRoot || '';
+  const imgs = [];
+  const vids = [];
+  const auds = [];
+  for (const f of files) {
+    const raw = String(f || '').trim();
+    if (!raw) continue;
+    const ext = (raw.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+    const abs = /^[A-Za-z]:[\\/]/.test(raw) || /^\//.test(raw) ? raw : (root ? root.replace(/[\\/]+$/, '') + '/' + raw : raw);
+    const url = 'file:///' + encodeURI(abs.replace(/\\/g, '/')).replace(/#/g, '%23');
+    if (/^(png|jpe?g|webp|gif|svg)$/i.test(ext)) imgs.push({ url, raw });
+    else if (/^(mp4|webm|mov|mkv|avi)$/i.test(ext)) vids.push({ url, raw });
+    else if (/^(mp3|wav|m4a|ogg|flac|aac)$/i.test(ext)) auds.push({ url, raw });
+  }
+  if (!imgs.length && !vids.length && !auds.length) return;
+  const box = document.createElement('div');
+  box.className = 'tool-media';
+  if (toolName) {
+    const cap = document.createElement('div');
+    cap.className = 'tool-media-cap';
+    cap.textContent = toolName + ' 产物';
+    box.appendChild(cap);
+  }
+  imgs.slice(0, 4).forEach(x => {
+    const img = document.createElement('img');
+    img.src = x.url;
+    img.alt = x.raw;
+    img.loading = 'lazy';
+    img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { className: 'tool-media-err', textContent: '无法预览：' + x.raw })); };
+    box.appendChild(img);
+  });
+  vids.slice(0, 2).forEach(x => {
+    const v = document.createElement('video');
+    v.src = x.url; v.controls = true; v.preload = 'metadata';
+    box.appendChild(v);
+  });
+  auds.slice(0, 2).forEach(x => {
+    const au = document.createElement('audio');
+    au.src = x.url; au.controls = true; au.preload = 'metadata';
+    box.appendChild(au);
+  });
+  bub.appendChild(box);
+}
+
 function addMessage(role, text, opts) {
   const o = opts || {};
   const wrap = document.createElement('div');
@@ -686,6 +733,8 @@ api.on('chat:event', ev => {
     chip.textContent = '🔧 ' + (ev.tool && ev.tool.name ? ev.tool.name : '工具') + (ev.tool && ev.tool.result ? (ev.tool.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
     a.el.bub.insertBefore(chip, a.el.body);
     a.msg.tools.push(ev.tool);
+    const files = ev.tool && ev.tool.result && ev.tool.result.ok ? ev.tool.result.files : null;
+    if (Array.isArray(files) && files.length) renderToolMedia(a.el.bub, files, ev.tool.name);
   } else if (ev.type === 'research') {
     S.currentSources = ev.items || [];
     const src = document.createElement('div');
@@ -721,6 +770,12 @@ api.on('chat:event', ev => {
       chip.className = 'validation ' + cls;
       chip.textContent = (v.ok ? '✓ 引用已核验' : '⚠ 引用需复核') + (v.issues && v.issues.length ? '：' + v.issues.slice(0, 3).join('；') : '');
       a.el.bub.appendChild(chip);
+    }
+    if (ev.memory && ev.memory.compacted > 0 && !a.el.bub.querySelector('.memory-chip')) {
+      const mc = document.createElement('div');
+      mc.className = 'tool-chip memory-chip';
+      mc.textContent = '🧠 已压缩 ' + ev.memory.compacted + ' 条早期对话，保留目标、文件和未完成项';
+      a.el.bub.appendChild(mc);
     }
     if (ev.usage && ev.usage.total_tokens) {
       const u = document.createElement('div');
@@ -1010,8 +1065,12 @@ function fillSettings() {
   $('#setContextFill').value = s.contextFill == null ? 0.9 : s.contextFill;
   $('#setPromptReserve').value = s.promptReserve == null ? 1800 : s.promptReserve;
   $('#setSingleRatio').value = s.singleMessageRatio == null ? 0.45 : s.singleMessageRatio;
+  $('#setMemorySummary').checked = s.memorySummaryEnabled !== false;
+  $('#setMemorySummaryRatio').value = s.memorySummaryRatio == null ? 0.2 : s.memorySummaryRatio;
+  $('#setMemoryCompactAfter').value = s.memoryCompactAfter == null ? 40 : s.memoryCompactAfter;
   $('#setToolFailLimit').value = s.toolFailLimit == null ? 2 : s.toolFailLimit;
   $('#setCodeMaxFiles').value = s.codeMaxFiles == null ? 500 : s.codeMaxFiles;
+  $('#setMultiEditMaxOps').value = s.multiEditMaxOps == null ? 400 : s.multiEditMaxOps;
   $('#setResearchDepth').value = s.deepResearchDepth == null ? 5 : s.deepResearchDepth;
   $('#setResearchSources').value = s.deepResearchSources == null ? 10 : s.deepResearchSources;
   $('#setImageMaxSide').value = s.imageMaxSide == null ? 2048 : s.imageMaxSide;
@@ -1037,6 +1096,7 @@ function fillSettings() {
   $('#setListCap').value = s.listCap == null ? 300 : s.listCap;
   $('#setAllowCodeExec').checked = !!s.allowCodeExec;
   $('#setCodeTimeout').value = s.codeTimeoutSec || 120;
+  $('#setTestTimeout').value = s.testTimeoutSec || 900;
   $('#setApkDir').value = s.apkProjectDir || '';
   $('#setApkTask').value = s.apkTask || 'assembleDebug';
   $('#setApkTimeout').value = s.apkBuildTimeoutSec || 1800;
@@ -1045,6 +1105,7 @@ function fillSettings() {
   $('#setImageFallback').checked = s.imageFallback !== false;
   $('#setImageFallbackModel').value = s.imageFallbackModel || 'flux';
   $('#setImageFallbackKey').value = s.imageFallbackKey || '';
+  $('#setImageTimeout').value = s.imageTimeoutSec || 90;
   $('#setImageModel').value = s.imageApiModel || '';
   $('#setImageSampler').value = s.imageSampler || 'Euler a';
   $('#setAgentSteps').value = s.agentSteps || 8;
@@ -1193,6 +1254,9 @@ function collectSettings() {
     contextFill: Number($('#setContextFill').value) || 0.9,
     promptReserve: Number($('#setPromptReserve').value) || 0,
     singleMessageRatio: Number($('#setSingleRatio').value) || 0.45,
+    memorySummaryEnabled: $('#setMemorySummary').checked,
+    memorySummaryRatio: Math.max(0.01, Math.min(0.5, Number($('#setMemorySummaryRatio').value) || 0.2)),
+    memoryCompactAfter: Math.max(0, Number($('#setMemoryCompactAfter').value) || 0),
     temperature: Number($('#setTemp').value),
     topP: Number($('#setTopP').value),
     topK: Number($('#setTopK').value),
@@ -1212,6 +1276,7 @@ function collectSettings() {
     toolOutputCap: Number($('#setToolOutCap').value) || 0,
     toolFailLimit: Number($('#setToolFailLimit').value) || 2,
     codeMaxFiles: Number($('#setCodeMaxFiles').value) || 0,
+    multiEditMaxOps: Number($('#setMultiEditMaxOps').value) || 0,
     deepResearchDepth: Math.max(0, Number($('#setResearchDepth').value) || 0),
     deepResearchSources: Math.max(0, Number($('#setResearchSources').value) || 0),
     downloadCapMb: Number($('#setDownloadCap').value) || 0,
@@ -1219,6 +1284,7 @@ function collectSettings() {
     listCap: Number($('#setListCap').value) >= 0 ? Number($('#setListCap').value) : 300,
     allowCodeExec: $('#setAllowCodeExec').checked,
     codeTimeoutSec: Number($('#setCodeTimeout').value) || 120,
+    testTimeoutSec: Number($('#setTestTimeout').value) || 900,
     apkProjectDir: $('#setApkDir').value.trim(),
     apkTask: $('#setApkTask').value.trim() || 'assembleDebug',
     apkBuildTimeoutSec: Number($('#setApkTimeout').value) || 1800,
@@ -1228,6 +1294,7 @@ function collectSettings() {
     imageFallback: $('#setImageFallback').checked,
     imageFallbackModel: $('#setImageFallbackModel').value.trim() || 'flux',
     imageFallbackKey: $('#setImageFallbackKey').value.trim(),
+    imageTimeoutSec: Number($('#setImageTimeout').value) || 90,
     imageSampler: $('#setImageSampler').value.trim() || 'Euler a',
     imageMaxSide: Number($('#setImageMaxSide').value) || 0,
     imageMaxCount: Number($('#setImageMaxCount').value) || 1,

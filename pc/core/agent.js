@@ -8,6 +8,8 @@ const runner = require('./runner');
 const research = require('./research');
 const media = require('./media');
 const toolbox = require('./toolbox');
+const memory = require('./memory');
+const intent = require('./intent');
 
 const TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；音视频不读，转写用 audio_transcribe。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
@@ -24,6 +26,9 @@ const TOOL_ALIAS = {
   read: 'read_file', write: 'write_file', list: 'list_dir', ls: 'list_dir',
   shell: 'run_command', bash: 'run_command', exec: 'run_command',
   edit: 'edit_file', patch: 'edit_file', replace: 'edit_file',
+  apply_patch: 'multi_edit', multi_patch: 'multi_edit', batch_edit: 'multi_edit',
+  code_index: 'project_index', project_map: 'project_index',
+  test: 'run_tests', tests: 'run_tests', run_test: 'run_tests',
   stat: 'file_info', fileinfo: 'file_info',
   doc_extract: 'document_extract', read_document: 'document_extract',
   http: 'http_request', request: 'http_request',
@@ -38,6 +43,11 @@ const TOOL_PROMPT = `
 要生成视频用 video_generate：它先生成画面/使用已有图片，再用本地 TTS 旁白和 ffmpeg 合成；不是视频扩散大模型。已有图片优先用 images 参数，避免重复生图。
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
+接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成项目地图（文件/语言/符号/测试线索），不要凭目录名猜。
+扫描当前工作区、项目地图、项目结构、入口文件、测试线索时，用 project_index（或 list_dir），不要用 search_web 去搜索本地项目。
+本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
+一次要改多个文件或多个位置用 multi_edit：先全部校验 old 唯一匹配，任一失败整批不写盘；涉及重命名/批量替换优先用它。
+改完代码用 run_tests 真正跑测试/构建，把退出码和失败日志作为验收；不要只口头说“应该能跑”。
 核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
 音视频转文字、字幕、听写用 audio_transcribe：本地离线 Paraformer，不联网。转写音视频时只调用 audio_transcribe，禁止用 run_command 跑 python/ffmpeg 做语音识别，禁止用 read_file 读音视频。
 {"tool":"read_file","path":"相对路径"}
@@ -73,26 +83,52 @@ function msgCost(m) {
   return Buffer.byteLength(c, 'utf8') / 3 + 8; // 约等于中文 token 数
 }
 
-// 上下文装不下时从最早的历史开始丢，保留 system、最新用户消息和最近工具结果
+// 上下文装不下时从最早的历史开始压缩：不静默丢掉任务目标，而是把早期消息
+// 压成 system 里的长期摘要，保留目标、决定、涉及文件和未解决项。
 function fitMessages(messages, settings) {
   const ctx = Number(settings && settings.ctx) || 32768;
   const reserve = Math.max(0, Number(settings && settings.promptReserve) || 0);
   const fill = Math.min(1, Math.max(0.05, Number(settings && settings.contextFill) || 0.9));
   const ratio = Math.min(1, Math.max(0.05, Number(settings && settings.singleMessageRatio) || 0.45));
   const budget = Math.max(512, Math.floor((ctx - reserve) * fill));
+  if (!Array.isArray(messages.__rollup)) messages.__rollup = [];
   const cost = () => messages.reduce((n, m) => n + msgCost(m), 0);
+  const dropped = [];
   while (messages.length > 2 && cost() > budget) {
-    // 优先丢最早的 user/assistant 对；工具消息已靠后，尽量保留
+    // system 始终保留；从最早的 user/assistant 开始压缩，最新用户消息留在末尾
     let i = 1;
     if (messages[i] && messages[i].role === 'system') i = 2;
-    messages.splice(i, 1);
+    dropped.push(messages.splice(i, 1)[0]);
   }
-  // 单条超长时截断，避免最后一条把请求打爆
-  for (const m of messages) {
+  // 长对话即使还没撑满上下文，也按设置条数提前压缩，避免模型处理上百条短消息拖慢首字和工具轮。
+  const compactAfter = Number(settings && settings.memoryCompactAfter);
+  if (settings && settings.memorySummaryEnabled !== false && compactAfter > 0) {
+    while (messages.length > compactAfter && messages.length > 2) {
+      let i = 1;
+      if (messages[i] && messages[i].role === 'system') i = 2;
+      dropped.push(messages.splice(i, 1)[0]);
+    }
+  }
+  if (dropped.length) {
+    messages.__rollup.push(...dropped);
+    const summary = memory.summarize(messages.__rollup, settings, budget);
+    const block = memory.block(summary, messages.__rollup.length);
+    if (messages[0] && messages[0].role === 'system') {
+      const base = String(messages[0].content || '').replace(/\n\n\[长期对话摘要\][\s\S]*$/, '');
+      messages[0].content = base + block;
+    } else if (block) {
+      messages.unshift({ role: 'system', content: block.trim() });
+    }
+    messages.__compacted = messages.__rollup.length;
+  }
+  // 单条超长时截断，避免最后一条把请求打爆；system 已由摘要控制，不再二次截断。
+  for (let i = 1; i < messages.length; i++) {
+    const m = messages[i];
     if (typeof m.content !== 'string') continue;
     const max = Math.max(256, Math.floor(budget * ratio));
     if (m.content.length > max) m.content = m.content.slice(0, max) + '\n…（已按上下文预算截断）';
   }
+  return { compacted: Number(messages.__compacted) || 0 };
 }
 
 // APK 0.1.2 的修复：只清理代码块外的「编号 / [编号] / 来源：编号」占位符
@@ -176,15 +212,20 @@ function rmToolBlock(text, raw) {
 const REPEATABLE_TOOLS = new Set([
   'read_file', 'list_dir', 'file_info', 'glob_files', 'grep_files', 'search_web',
   'fetch_url', 'kb_search', 'media_probe', 'document_extract', 'code_outline',
-  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit',
+  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit', 'project_index', 'run_tests',
 ]);
+const PREFETCH_TOOLS = new Set(['search_web', 'deep_research', 'fetch_url']);
+const LOOP_SENSITIVE = new Set(['search_web', 'fetch_url', 'deep_research', 'http_request']);
 
 const TOOL_ROUTES = [
   { re: /图片|照片|头像|海报|插画|封面|logo|图标|banner|image|photo|poster|draw|绘画/i, names: ['image_generate', 'image_edit'] },
   { re: /视频|短片|剪辑|分镜|镜头|video|clip|storyboard/i, names: ['video_generate', 'video_edit', 'video_compose', 'media_probe'] },
   { re: /音频|语音|配音|朗读|播音|转码|转写|字幕|听写|audio|voice|speech|tts|asr|transcribe/i, names: ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'] },
   { re: /文档|表格|word|docx|xlsx|excel|ppt|pptx|pdf|epub|odt|ods|读取文件|解析文件/i, names: ['document_extract', 'file_info'] },
-  { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['edit_file', 'file_info'] },
+  { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['multi_edit', 'edit_file', 'file_info'] },
+  { re: /跨文件|多处|批量(?:修改|替换|改写)|一起改|批量重构|rename|重命名/i, names: ['multi_edit', 'project_index', 'code_outline'] },
+  { re: /项目结构|项目地图|代码地图|代码索引|架构|入口|哪些文件|文件结构|接手项目|项目分析|代码库/i, names: ['project_index', 'code_outline', 'glob_files'] },
+  { re: /运行测试|跑测试|测试|单测|构建|build|typecheck|lint|ci|验收|验证/i, names: ['run_tests', 'code_task'] },
   { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
   { re: /研究|查证|多来源|论文|事实核对|调研|deep research/i, names: ['deep_research', 'http_request'] },
   { re: /重构|跨文件|实现功能|修\s*bug|写测试|测试覆盖|code task|子智能体/i, names: ['code_task', 'code_outline', 'glob_files', 'grep_files'] },
@@ -197,8 +238,9 @@ const TOOL_ROUTES = [
 ];
 
 const EXTRA_TOOL_PRIORITY = [
-  'edit_file', 'file_info', 'document_extract', 'audio_transcribe', 'code_task', 'deep_research',
-  'glob_files', 'grep_files', 'http_request', 'media_probe', 'kb_search',
+  'project_index', 'multi_edit', 'run_tests', 'edit_file', 'file_info', 'document_extract',
+  'audio_transcribe', 'code_task', 'deep_research', 'glob_files', 'grep_files',
+  'http_request', 'media_probe', 'kb_search',
 ];
 
 function stableArgs(tool) {
@@ -223,8 +265,11 @@ function selectToolSchemas(settings, query, history) {
   const core = TOOL_SCHEMAS;
   const extras = toolbox.schemas();
   const limit = Math.max(0, Number(settings && settings.toolSchemaLimit) || 0);
-  if (limit === 0) return core.concat(extras);
-  const text = [query || '', ...(history || []).slice(-3).map(m => String(m.content || ''))]
+  const allExtra = limit === 0;
+  const text = [query || '', ...(history || [])
+    .filter(m => m.role !== 'system')
+    .slice(-3)
+    .map(m => String(m.content || ''))]
     .join(' ')
     .slice(0, 2400);
   // 明确要转写音视频时，不把 read_file 交给模型：它看到路径会先去读二进制，白白浪费一轮。
@@ -242,19 +287,35 @@ function selectToolSchemas(settings, query, history) {
     const s = available.get(name);
     if (s && !picked.includes(s)) picked.push(s);
   }
-  for (const name of EXTRA_TOOL_PRIORITY) {
-    if (picked.length >= limit) break;
-    const s = available.get(name);
-    if (s && !picked.includes(s)) picked.push(s);
-  }
-  for (const s of extras) {
-    if (picked.length >= limit) break;
-    if (!picked.includes(s)) picked.push(s);
+  if (!allExtra) {
+    for (const name of EXTRA_TOOL_PRIORITY) {
+      if (picked.length >= limit) break;
+      const s = available.get(name);
+      if (s && !picked.includes(s)) picked.push(s);
+    }
+    for (const s of extras) {
+      if (picked.length >= limit) break;
+      if (!picked.includes(s)) picked.push(s);
+    }
   }
   const blockedForMedia = new Set(['read_file', 'run_command', 'write_file', 'list_dir', 'video_edit', 'video_compose', 'video_generate']);
-  const coreOut = mediaTask ? core.filter(s => !blockedForMedia.has(s.function.name)) : core;
-  const pickedOut = mediaTask ? picked.filter(s => !blockedForMedia.has(s.function.name)) : picked;
-  return coreOut.concat(pickedOut.slice(0, limit));
+  const ci = intent.classify(query || '');
+  const blocked = new Set();
+  // 只有“纯转写”任务才收掉代码工具；本地项目里给视频加字幕仍需要 read/write。
+  if (mediaTask && !ci.localCode) for (const n of blockedForMedia) blocked.add(n);
+  if (ci.localCode) {
+    // 本地项目任务按“用户明确要什么”逐项放开，未明确的能力一律不暴露。
+    if (!ci.web) for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
+    if (!ci.visual) for (const n of ['image_generate', 'image_edit']) blocked.add(n);
+    if (!ci.video) for (const n of ['video_generate', 'video_edit', 'video_compose', 'media_probe']) blocked.add(n);
+    if (!ci.audio && !mediaTask) for (const n of ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe']) blocked.add(n);
+  } else if (!ci.web && (ci.visual || ci.video || ci.audio)) {
+    // 纯图片/视频/音频任务也不需要把公网搜索工具塞进来，除非用户明确要查资料。
+    for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
+  }
+  const coreOut = core.filter(s => !blocked.has(s.function.name));
+  const extrasOut = (allExtra ? extras : picked.slice(0, limit)).filter(s => !blocked.has(s.function.name));
+  return coreOut.concat(extrasOut);
 }
 
 async function execTool(tool, ctx) {
@@ -267,7 +328,12 @@ async function execTool(tool, ctx) {
   const listCap = Math.max(50, Number(settings.listCap) || 300);
   try {
     if (ctx.allowedTools && !ctx.allowedTools.has(String(tool.tool || ''))) {
-      return { ok: false, output: '本轮是音视频转写任务，只允许调用本轮已暴露的转写工具（audio_transcribe / media_probe / tts_file / audio_edit 等）；不要绕到 ' + tool.tool + '。' };
+      return { ok: false, output: '工具 ' + tool.tool + ' 未在本轮暴露；本轮只能调用已列出的工具，请改用 project_index / list_dir / read_file / run_tests 等可见工具。' };
+    }
+    // 第二道护栏：即使 allowedTools 没被传到某条调用路径，纯本地项目任务也不能被图片/视频/联网工具带偏。
+    const scenarioNow = intent.classify(ctx.userText || '');
+    if (scenarioNow.localOnly && ['search_web', 'fetch_url', 'deep_research', 'image_generate', 'image_edit', 'video_generate', 'video_edit', 'video_compose', 'audio_transcribe', 'tts_file', 'audio_edit'].includes(String(tool.tool || ''))) {
+      return { ok: false, output: '这是纯本地项目任务，本轮不暴露联网/图片/视频工具；请改用 project_index、list_dir、read_file、edit_file、run_tests 等代码工具。' };
     }
     if (tool.tool === 'read_file') {
       if (media.isMedia(rel)) {
@@ -295,6 +361,10 @@ async function execTool(tool, ctx) {
       return { ok: true, output: lines.slice(0, listCap).join('\n') };
     }
     if (tool.tool === 'run_command') {
+      const command = String(tool.command || '');
+      if (ctx.researchDone && /(?:curl|wget|Invoke-WebRequest|git\s+ls-remote|gh\s+api|api\.github\.com|https?:\/\/)/i.test(command)) {
+        return { ok: false, output: '本轮联网资料已经由系统检索完成，直接用已提供的 [1] [2] 资料回答；不要用 run_command 发 curl/wget 联网，也不要依赖 Windows 没有的 grep。' };
+      }
       const timeout = Math.max(1000, (Number(settings.codeTimeoutSec) || 120) * 1000);
       const r = await runner.runCommand(String(tool.command || ''), ws, timeout, { agent: true });
       return { ok: r.ok, output: r.output || '(没有输出)' };
@@ -302,6 +372,10 @@ async function execTool(tool, ctx) {
     if (tool.tool === 'search_web') {
       const q = String(tool.query || '').trim();
       if (!q) return { ok: false, output: '搜索词为空' };
+      // 本地项目扫描不要走公网搜索：既慢又容易把“当前工作区”当成网络关键词。
+      if (/当前工作区|本地项目|项目地图|项目结构|代码索引|工作区文件|入口文件|测试线索/i.test(q) && /工作区|项目|代码|文件|目录|入口|测试/i.test(q)) {
+        return { ok: false, output: '这是本地项目扫描，不是公网检索；请改用 project_index（项目地图）或 list_dir（目录列表）。' };
+      }
       const maxPages = Math.max(1, Number(tool.max_results) || 4);
       const pages = Math.max(1, Number(settings.searchPages) || 1);
       const r = await research.collect(q, { fetchText: ctx.fetchText, settings, maxPages, pages, budget: Math.max(12000, Number(settings.toolOutputCap) || 24000) });
@@ -419,14 +493,15 @@ async function streamChat(opts) {
 }
 
 async function runTurn(opts) {
-  const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal } = opts;
+  const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal, researchDone } = opts;
   const ws = opts.workspace || store.workspace();
   const agentMode = opts.agentMode !== false;
   let context = '';
   if (opts.context) context += opts.context;
   const hist = normMessages(history);
   // 只把本轮路由到的扩展工具写进 system prompt；避免每次把 28 个工具说明全塞进上下文。
-  const initialSchemas = agentMode ? selectToolSchemas(settings, userText, hist) : [];
+  const initialSchemas = agentMode ? selectToolSchemas(settings, userText, hist)
+    .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name)) : [];
   const coreNames = new Set(TOOL_SCHEMAS.map(s => s.function.name));
   const extraNames = new Set(initialSchemas.map(s => s.function.name).filter(n => !coreNames.has(n)));
   const extraPrompt = agentMode ? toolbox.prompt(settings, extraNames) : '';
@@ -448,6 +523,9 @@ async function runTurn(opts) {
   let lastUsage = null;
   let toolCount = 0;
   let toolFails = 0;
+  let prefetchBlocked = false;
+  let lastToolName = '';
+  let lastToolResult = null;
   const usedTools = new Set();
   const maxSteps = Math.max(1, Number(settings.agentSteps) || 8);
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
@@ -458,10 +536,14 @@ async function runTurn(opts) {
     try {
       fitMessages(messages, settings);
       const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit) ? 'none' : 'auto') : 'none';
-      const schemas = selectToolSchemas(settings, userText, messages.slice(-4));
+      const schemas = selectToolSchemas(settings, userText, messages.slice(-4))
+        .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name));
       // 媒体转写是单一路径：只允许本轮 schema 里的工具，防止模型绕到 video_edit/read_file/run_command。
       const names = schemas.map(s => s.function.name);
-      if (agentMode && names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) {
+      // 本地项目/媒体任务只允许本轮 schema 里的工具，防止模型绕到未暴露的联网、图片或视频工具。
+      const scenario = intent.classify(userText || '');
+      const localRestricted = scenario.localCode;
+      if (agentMode && ((names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) || localRestricted)) {
         allowedTools = new Set(names);
       }
       r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
@@ -494,16 +576,20 @@ async function runTurn(opts) {
         const key = toolKey(t);
         let result;
         if (!c.name) result = { ok: false, output: '模型返回了空工具名' };
-        else if (!REPEATABLE_TOOLS.has(c.name) && usedTools.has(key)) result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
+        else if (researchDone && PREFETCH_TOOLS.has(c.name)) { result = { ok: false, output: '本轮资料已由系统检索完成，请直接根据已提供的资料回答，不要再次搜索。' }; prefetchBlocked = true; }
+        else if (usedTools.has(key) && (!REPEATABLE_TOOLS.has(c.name) || LOOP_SENSITIVE.has(c.name))) result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
         else {
           usedTools.add(key);
           if (onTool) onTool({ name: t.tool, args: t });
-          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools });
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
         }
         if (onTool) onTool({ name: t.tool, args: t, result });
+        lastToolName = t.tool;
+        lastToolResult = result;
         if (result && result.ok) toolFails = 0; else toolFails++;
         messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, toolResultCap) });
       }
+      if (prefetchBlocked) { answer = ''; break; }
       answer = '';
       if (step >= maxSteps - 1) break;
       continue;
@@ -511,11 +597,15 @@ async function runTurn(opts) {
 
     const t = agentMode ? findTool(answer) : null;
     if (!t) break;
+    if (researchDone && PREFETCH_TOOLS.has(t.tool.tool)) {
+      answer = '';
+      break;
+    }
     toolCount++;
     const clean = rmToolBlock(answer, t.raw);
     if (clean && onDelta) onDelta(clean, '');
     const key = toolKey(t.tool);
-    if (!REPEATABLE_TOOLS.has(t.tool.tool) && usedTools.has(key)) {
+    if (usedTools.has(key) && (!REPEATABLE_TOOLS.has(t.tool.tool) || LOOP_SENSITIVE.has(t.tool.tool))) {
       const result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
       if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
       messages.push({ role: 'assistant', content: answer });
@@ -525,8 +615,10 @@ async function runTurn(opts) {
     }
     usedTools.add(key);
     if (onTool) onTool({ name: t.tool.tool, args: t.tool });
-    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
     if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
+    lastToolName = t.tool.tool;
+    lastToolResult = result;
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
     messages.push({ role: 'user', content: '[工具结果]\n' + String(result.output || '').slice(0, toolResultCap) + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
@@ -568,12 +660,17 @@ async function runTurn(opts) {
       lastUsage = r.usage || lastUsage;
     } catch (_) {}
   }
+  if (!answer && toolCount > 0 && lastToolResult) {
+    const files = Array.isArray(lastToolResult.files) && lastToolResult.files.length ? '\n产物：' + lastToolResult.files.join('、') : '';
+    answer = '工具 `' + (lastToolName || '工具') + '` 已执行' + (lastToolResult.ok ? '完成' : '结束') + '。\n\n'
+      + String(lastToolResult.output || '').slice(0, 2000) + files;
+  }
   if (!answer) {
     answer = lastThinking
       ? '模型只输出了思考过程，没有给出正文；已按「空回答重试预算」重试仍为空，请把「最大生成」调大，或关闭深度思考后重试。'
       : '任务没有产生最终回答。';
   }
-  return { answer, tools: toolCount, usage: lastUsage };
+  return { answer, tools: toolCount, usage: lastUsage, memory: { compacted: Number(messages.__compacted) || 0 } };
 }
 
 // 空回答重试预算不能超过用户设定的最大生成；否则 64 的预算会被重试成 768，反而更慢。
@@ -623,4 +720,4 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, findTool, execTool, normMessages, TOOL_PROMPT, selectToolSchemas, toolKey };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, findTool, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey };

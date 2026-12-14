@@ -12,6 +12,47 @@ function extFor(contentType, requested) {
   return requested || '.png';
 }
 
+function escapeXml(s) {
+  return String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+}
+
+function wrapText(text, lineChars) {
+  const chars = Array.from(String(text || '').trim() || 'AI 码匠');
+  const lines = [];
+  for (let i = 0; i < chars.length && lines.length < 8; i += lineChars) lines.push(chars.slice(i, i + lineChars).join(''));
+  return lines;
+}
+
+// 在线服务不可用时仍产出一张可打开的本地示意图，并在结果里明确标注“降级”，避免工具直接失败。
+function writeLocalFallback(out, prompt, width, height) {
+  const stem = out.slice(0, out.length - (path.extname(out) || '').length);
+  const safeW = Math.max(64, Math.min(2048, Math.round(width)));
+  const safeH = Math.max(64, Math.min(2048, Math.round(height)));
+  const lines = wrapText(prompt, Math.max(10, Math.round(safeW / 42)));
+  const lineHeight = Math.round(Math.max(20, Math.min(48, safeH / 18)));
+  const fontSize = Math.round(lineHeight * 0.72);
+  const startY = Math.round(safeH / 2 - (lines.length - 1) * lineHeight / 2);
+  const text = lines.map((l, i) => '<text x="' + Math.round(safeW / 2) + '" y="' + (startY + i * lineHeight) + '" font-family="Microsoft YaHei, sans-serif" font-size="' + fontSize + '" fill="#eaf2ff" text-anchor="middle">' + escapeXml(l) + '</text>').join('');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + safeW + '" height="' + safeH + '" viewBox="0 0 ' + safeW + ' ' + safeH + '">'
+    + '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16305e"/><stop offset="1" stop-color="#0a7d78"/></linearGradient></defs>'
+    + '<rect width="100%" height="100%" fill="url(#g)"/>'
+    + '<text x="50%" y="' + Math.round(safeH * 0.22) + '" font-family="Microsoft YaHei, sans-serif" font-size="' + Math.round(fontSize * 1.3) + '" font-weight="bold" fill="#ffffff" text-anchor="middle">AI 码匠</text>'
+    + '<text x="50%" y="' + Math.round(safeH * 0.33) + '" font-family="Microsoft YaHei, sans-serif" font-size="' + Math.round(fontSize * 0.72) + '" fill="#b9d8ff" text-anchor="middle">本地降级示意图 · 在线图像服务不可用</text>'
+    + text + '</svg>';
+  try {
+    const { nativeImage } = require('electron');
+    const img = nativeImage.createFromDataURL('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'));
+    if (img && !img.isEmpty()) {
+      const png = img.toPNG();
+      if (png && png.length) { fs.writeFileSync(out, png); return out; }
+    }
+  } catch (_) {}
+  const svgFile = stem + '.svg';
+  fs.writeFileSync(svgFile, svg, 'utf8');
+  return svgFile;
+}
+
+
 module.exports = {
   name: 'image_generate',
   description: '文生图并保存到工作区。优先调用设置里的 Stable Diffusion WebUI；未配置本地服务时，可按设置使用免密在线生成（image.pollinations.ai，提示词会发送到该服务）。',
@@ -115,25 +156,48 @@ module.exports = {
     const key = String(settings.imageFallbackKey || '').trim();
     const n = key ? count : 1;
     const saved = [];
-    for (let i = 0; i < n; i++) {
+    const onlineTimeout = Math.max(10, Number(settings.imageTimeoutSec) || 90) * 1000;
+    const urlsFor = (i) => {
       const s = Number.isFinite(seed) && seed >= 0 ? seed + i : Math.floor(Math.random() * 2147483647);
-      const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(finalPrompt.slice(0, 2000))
-        + '?width=' + width + '&height=' + height + '&seed=' + s
-        + '&model=' + encodeURIComponent(model) + '&nologo=true';
-      let res;
-      try {
-        res = await fetch(url, { headers: key ? { authorization: 'Bearer ' + key } : {}, signal: AbortSignal.timeout(5 * 60 * 1000) });
-      } catch (e) { return { ok: false, output: '在线图像服务连接失败：' + e.message }; }
-      if (!res.ok) {
-        const t = await res.text().catch(() => '');
-        return { ok: false, output: '在线图像服务 HTTP ' + res.status + '：' + t.slice(0, 300) };
+      const base = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(finalPrompt.slice(0, 2000))
+        + '?width=' + width + '&height=' + height + '&seed=' + s + '&nologo=true';
+      return [
+        base + '&model=' + encodeURIComponent(model),
+        base,
+      ];
+    };
+    let lastError = '';
+    for (let i = 0; i < n; i++) {
+      let res = null;
+      for (const url of urlsFor(i)) {
+        try {
+          res = await fetch(url, { headers: key ? { authorization: 'Bearer ' + key } : {}, signal: AbortSignal.timeout(onlineTimeout) });
+          if (res.ok) break;
+          const t = await res.text().catch(() => '');
+          lastError = 'HTTP ' + res.status + '：' + t.slice(0, 200);
+        } catch (e) {
+          lastError = '连接失败：' + e.message;
+          res = null;
+        }
       }
+      if (!res || !res.ok) break;
       const ext = extFor(res.headers.get('content-type'), requestedExt);
       const file = i === 0 ? stem + ext : stem + '-' + (i + 1) + ext;
       const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length < 32) return { ok: false, output: '在线图像服务返回空图片' };
+      if (buf.length < 32) break;
       fs.writeFileSync(file, buf);
       saved.push(file);
+    }
+    if (!saved.length) {
+      const fallbackFile = writeLocalFallback(out, prompt, width, height);
+      return {
+        ok: true,
+        fallback: true,
+        files: [path.relative(ws, fallbackFile)],
+        output: '在线图像服务不可用（' + (lastError || '无响应') + '），已改为本地降级示意图：\n'
+          + path.relative(ws, fallbackFile) + '（' + (fs.statSync(fallbackFile).size / 1024).toFixed(1) + ' KB）\n'
+          + '这是文字排版示意图，不是 AI 绘制的艺术图；要生成真实图片请检查网络，或在设置里填 Stable Diffusion WebUI 地址。',
+      };
     }
     return {
       ok: true,
