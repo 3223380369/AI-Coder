@@ -11,6 +11,7 @@ const store = require('./core/store');
 const models = require('./core/models');
 const research = require('./core/research');
 const kb = require('./core/kb');
+const intent = require('./core/intent');
 function plainMath(s) {
   return String(s || '')
     .replace(/\\frac/g, ' / ').replace(/\\text/g, '')
@@ -534,8 +535,11 @@ function registerIpc() {
       const timeOnly = /现在几点|几点|现在时间|当前时间|今天几号|今天星期几|今天日期|日期是|星期几/i.test(payload.text);
       if (timeOnly) quickFact = true;
       // 本地代码/项目任务不应该因为“联网”开关被提前抓网页：会污染上下文，还会让模型误以为这是公网检索。
-      const localCodeTask = /项目地图|项目结构|当前工作区|扫描.{0,10}工作区|入口文件|测试线索|代码索引|本地项目|工作区文件|改文件|跨文件|重构|写代码|修\s*bug|运行测试|跑测试/i.test(payload.text);
-      const wantResearch = !localCodeTask && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text));
+      // 但用户在同一轮明确要求查最新资料/官方文档/开源实现时，仍允许联网预取。
+      const scenario = intent.classify(payload.text);
+      const localOnly = scenario.localCode && !scenario.web && !scenario.visual && !scenario.video && !scenario.audio;
+      const localMedia = scenario.localCode && !scenario.web && (scenario.visual || scenario.video || scenario.audio);
+      const wantResearch = scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text)));
       if (wantResearch) {
         const ctxTokens = Number(s.ctx || 16384);
         // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
@@ -621,8 +625,9 @@ function registerIpc() {
         onTool: (t) => win && win.webContents.send('chat:event', { id, type: 'tool', tool: t }),
       };
       // 简单事实查询已经由主流程拿到资料，直接做一次无工具回答，避免模型在工具/长历史里绕圈。
-      // 复杂任务（写文件、跨文件改代码等）仍交给完整智能体。
-      const simpleResearch = quickFact || (researchDone && (payload.text.length < 40 || /日期|时间|几点|金价|黄金|银价|价格|天气|汇率|股价|新闻|热搜|行情/i.test(payload.text)));
+      // 复杂任务（写文件、跨文件改代码、图片/视频、明确联网研究等）仍交给完整智能体。
+      const localTaskNow = scenario.localCode || scenario.visual || scenario.video || scenario.audio;
+      const simpleResearch = quickFact || (!localTaskNow && researchDone && (payload.text.length < 40 || /日期|时间|几点|金价|黄金|银价|价格|天气|汇率|股价|新闻|热搜|行情/i.test(payload.text)));
       let r;
       if (simpleResearch) {
         const directSystem = (s.systemPrompt || '')
