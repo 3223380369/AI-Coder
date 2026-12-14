@@ -64,9 +64,10 @@ function schemas() {
   }));
 }
 
-function prompt(settings) {
+function prompt(settings, names) {
   const cap = Number(settings && settings.toolPromptChars);
-  return all().map(t => {
+  const only = names instanceof Set ? names : null;
+  return all().filter(t => !only || only.has(t.name)).map(t => {
     const d = String(t.description || '').replace(/\s+/g, ' ').trim();
     const text = cap > 0 ? d.slice(0, cap) : d;
     return `- ${t.name}: ${text}`;

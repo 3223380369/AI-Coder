@@ -38,6 +38,7 @@ const TOOL_PROMPT = `
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
 核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
+音视频转文字、字幕、听写用 audio_transcribe：本地离线 Paraformer，不联网。
 {"tool":"read_file","path":"相对路径"}
 {"tool":"write_file","path":"相对路径","content":"完整文件内容"}
 {"tool":"list_dir","path":"."}
@@ -180,7 +181,7 @@ const REPEATABLE_TOOLS = new Set([
 const TOOL_ROUTES = [
   { re: /图片|照片|头像|海报|插画|封面|logo|图标|banner|image|photo|poster|draw|绘画/i, names: ['image_generate', 'image_edit'] },
   { re: /视频|短片|剪辑|分镜|镜头|video|clip|storyboard/i, names: ['video_generate', 'video_edit', 'video_compose', 'media_probe'] },
-  { re: /音频|语音|配音|朗读|播音|转码|audio|voice|speech|tts/i, names: ['tts_file', 'audio_edit', 'media_probe'] },
+  { re: /音频|语音|配音|朗读|播音|转码|转写|字幕|听写|audio|voice|speech|tts|asr|transcribe/i, names: ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'] },
   { re: /文档|表格|word|docx|xlsx|excel|ppt|pptx|pdf|epub|odt|ods|读取文件|解析文件/i, names: ['document_extract', 'file_info'] },
   { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['edit_file', 'file_info'] },
   { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
@@ -195,7 +196,7 @@ const TOOL_ROUTES = [
 ];
 
 const EXTRA_TOOL_PRIORITY = [
-  'edit_file', 'file_info', 'document_extract', 'code_task', 'deep_research',
+  'edit_file', 'file_info', 'document_extract', 'audio_transcribe', 'code_task', 'deep_research',
   'glob_files', 'grep_files', 'http_request', 'media_probe', 'kb_search',
 ];
 
@@ -409,12 +410,16 @@ async function runTurn(opts) {
   const agentMode = opts.agentMode !== false;
   let context = '';
   if (opts.context) context += opts.context;
-  const extraPrompt = toolbox.prompt(settings);
+  const hist = normMessages(history);
+  // 只把本轮路由到的扩展工具写进 system prompt；避免每次把 28 个工具说明全塞进上下文。
+  const initialSchemas = agentMode ? selectToolSchemas(settings, userText, hist) : [];
+  const coreNames = new Set(TOOL_SCHEMAS.map(s => s.function.name));
+  const extraNames = new Set(initialSchemas.map(s => s.function.name).filter(n => !coreNames.has(n)));
+  const extraPrompt = agentMode ? toolbox.prompt(settings, extraNames) : '';
   const system = (settings.systemPrompt || '')
     + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
     + (context ? '\n\n' + context : '');
   const messages = [{ role: 'system', content: system }];
-  const hist = normMessages(history);
   // 前端历史里已经包含刚发出的这条用户消息，避免重复投喂
   if (hist.length && hist[hist.length - 1].role === 'user') {
     const last = String(hist[hist.length - 1].content || '').trim();
