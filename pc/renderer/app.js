@@ -346,6 +346,15 @@ function addMessage(role, text, opts) {
     bub.appendChild(src);
   }
   if (o.kb && o.kb.length) renderKbSources(o.kb, bub);
+  if (Array.isArray(o.tools) && o.tools.length) {
+    for (const t of o.tools) {
+      const chip = document.createElement('div');
+      chip.className = 'tool-chip';
+      chip.textContent = '🔧 ' + (t && t.name ? t.name : '工具') + (t && t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : '');
+      bub.insertBefore(chip, body);
+      if (t && t.result && t.result.ok && Array.isArray(t.result.files) && t.result.files.length) renderToolMedia(bub, t.result.files, t.name);
+    }
+  }
   if (role === 'assistant') {
     const acts = document.createElement('div');
     acts.className = 'actions';
@@ -451,7 +460,7 @@ async function loadSession(id) {
   if (!msgs || !msgs.length) { renderWelcome(); $('#chatTitle').textContent = '新对话'; refreshSessionSidebar(); return; }
   for (const m of msgs) {
     if (m.role === 'system') continue;
-    addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], noStore: true });
+    addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], noStore: true });
     S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [] });
   }
   const first = msgs.find(m => m.role === 'user');
@@ -754,7 +763,7 @@ api.on('chat:event', ev => {
     a.el.body.innerHTML = md(a.content);
     a.msg.text = a.content;
     a.msg.sources = ev.sources || a.msg.sources;
-    a.msg.tools = ev.tools || a.msg.tools;
+    a.msg.tools = Array.isArray(ev.tools) ? ev.tools : a.msg.tools;
     a.msg.kb = ev.kb || a.msg.kb || [];
     if (ev.kb && ev.kb.length && !a.el.bub.querySelector('.kb-sources')) renderKbSources(ev.kb, a.el.bub);
     if (ev.sources && ev.sources.length && !a.el.bub.querySelector('.sources')) {
