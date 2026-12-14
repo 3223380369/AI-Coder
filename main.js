@@ -533,7 +533,9 @@ function registerIpc() {
       // 纯时间问题不需要联网：早上问“纽约现在几点”时不能拿北京时间硬答。
       const timeOnly = /现在几点|几点|现在时间|当前时间|今天几号|今天星期几|今天日期|日期是|星期几/i.test(payload.text);
       if (timeOnly) quickFact = true;
-      const wantResearch = payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text);
+      // 本地代码/项目任务不应该因为“联网”开关被提前抓网页：会污染上下文，还会让模型误以为这是公网检索。
+      const localCodeTask = /项目地图|项目结构|当前工作区|扫描.{0,10}工作区|入口文件|测试线索|代码索引|本地项目|工作区文件|改文件|跨文件|重构|写代码|修\s*bug|运行测试|跑测试/i.test(payload.text);
+      const wantResearch = !localCodeTask && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text));
       if (wantResearch) {
         const ctxTokens = Number(s.ctx || 16384);
         // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
