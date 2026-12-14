@@ -9,6 +9,7 @@ const research = require('./research');
 const media = require('./media');
 const toolbox = require('./toolbox');
 const memory = require('./memory');
+const intent = require('./intent');
 
 const TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；音视频不读，转写用 audio_transcribe。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
@@ -44,6 +45,7 @@ const TOOL_PROMPT = `
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
 接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成项目地图（文件/语言/符号/测试线索），不要凭目录名猜。
 扫描当前工作区、项目地图、项目结构、入口文件、测试线索时，用 project_index（或 list_dir），不要用 search_web 去搜索本地项目。
+本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
 一次要改多个文件或多个位置用 multi_edit：先全部校验 old 唯一匹配，任一失败整批不写盘；涉及重命名/批量替换优先用它。
 改完代码用 run_tests 真正跑测试/构建，把退出码和失败日志作为验收；不要只口头说“应该能跑”。
 核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
@@ -292,12 +294,21 @@ function selectToolSchemas(settings, query, history) {
     if (!picked.includes(s)) picked.push(s);
   }
   const blockedForMedia = new Set(['read_file', 'run_command', 'write_file', 'list_dir', 'video_edit', 'video_compose', 'video_generate']);
-  const localProjectTask = /项目地图|项目结构|当前工作区|扫描.{0,8}工作区|入口文件|测试线索|代码索引|本地项目|工作区文件/i.test(text);
-  const blockedForLocal = new Set(['search_web', 'fetch_url', 'deep_research', 'image_generate', 'image_edit', 'video_generate', 'video_edit', 'video_compose', 'audio_transcribe', 'tts_file', 'audio_edit']);
-  let coreOut = mediaTask ? core.filter(s => !blockedForMedia.has(s.function.name)) : core;
-  if (localProjectTask) coreOut = coreOut.filter(s => !blockedForLocal.has(s.function.name));
-  let pickedOut = mediaTask ? picked.filter(s => !blockedForMedia.has(s.function.name)) : picked;
-  if (localProjectTask) pickedOut = pickedOut.filter(s => !blockedForLocal.has(s.function.name));
+  const ci = intent.classify(text);
+  const blocked = new Set();
+  if (mediaTask) for (const n of blockedForMedia) blocked.add(n);
+  if (ci.localCode) {
+    // 本地项目任务按“用户明确要什么”逐项放开，未明确的能力一律不暴露。
+    if (!ci.web) for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
+    if (!ci.visual) for (const n of ['image_generate', 'image_edit']) blocked.add(n);
+    if (!ci.video) for (const n of ['video_generate', 'video_edit', 'video_compose', 'media_probe']) blocked.add(n);
+    if (!ci.audio && !mediaTask) for (const n of ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe']) blocked.add(n);
+  } else if (!ci.web && (ci.visual || ci.video || ci.audio)) {
+    // 纯图片/视频/音频任务也不需要把公网搜索工具塞进来，除非用户明确要查资料。
+    for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
+  }
+  const coreOut = core.filter(s => !blocked.has(s.function.name));
+  const pickedOut = picked.filter(s => !blocked.has(s.function.name));
   return coreOut.concat(pickedOut.slice(0, limit));
 }
 
@@ -312,6 +323,11 @@ async function execTool(tool, ctx) {
   try {
     if (ctx.allowedTools && !ctx.allowedTools.has(String(tool.tool || ''))) {
       return { ok: false, output: '工具 ' + tool.tool + ' 未在本轮暴露；本轮只能调用已列出的工具，请改用 project_index / list_dir / read_file / run_tests 等可见工具。' };
+    }
+    // 第二道护栏：即使 allowedTools 没被传到某条调用路径，纯本地项目任务也不能被图片/视频/联网工具带偏。
+    const scenarioNow = intent.classify(ctx.userText || '');
+    if (scenarioNow.localOnly && ['search_web', 'fetch_url', 'deep_research', 'image_generate', 'image_edit', 'video_generate', 'video_edit', 'video_compose', 'audio_transcribe', 'tts_file', 'audio_edit'].includes(String(tool.tool || ''))) {
+      return { ok: false, output: '这是纯本地项目任务，本轮不暴露联网/图片/视频工具；请改用 project_index、list_dir、read_file、edit_file、run_tests 等代码工具。' };
     }
     if (tool.tool === 'read_file') {
       if (media.isMedia(rel)) {
@@ -512,8 +528,10 @@ async function runTurn(opts) {
         .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name));
       // 媒体转写是单一路径：只允许本轮 schema 里的工具，防止模型绕到 video_edit/read_file/run_command。
       const names = schemas.map(s => s.function.name);
-      const localProjectTask = /项目地图|项目结构|当前工作区|扫描.{0,10}工作区|入口文件|测试线索|代码索引|本地项目|工作区文件/i.test(userText || '');
-      if (agentMode && ((names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) || localProjectTask)) {
+      // 本地项目/媒体任务只允许本轮 schema 里的工具，防止模型绕到未暴露的联网、图片或视频工具。
+      const scenario = intent.classify(userText || '');
+      const localRestricted = scenario.localCode;
+      if (agentMode && ((names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) || localRestricted)) {
         allowedTools = new Set(names);
       }
       r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
@@ -551,7 +569,7 @@ async function runTurn(opts) {
         else {
           usedTools.add(key);
           if (onTool) onTool({ name: t.tool, args: t });
-          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools });
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText });
         }
         if (onTool) onTool({ name: t.tool, args: t, result });
         if (result && result.ok) toolFails = 0; else toolFails++;
@@ -583,7 +601,7 @@ async function runTurn(opts) {
     }
     usedTools.add(key);
     if (onTool) onTool({ name: t.tool.tool, args: t.tool });
-    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText });
     if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
