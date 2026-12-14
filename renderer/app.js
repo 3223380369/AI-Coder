@@ -274,6 +274,53 @@ function renderKbSources(list, bub) {
   bub.appendChild(box);
 }
 
+// 工具真实产出的图片/视频/音频直接显示在对话里，避免用户只看到一行路径。
+function renderToolMedia(bub, files, toolName) {
+  if (!bub || !Array.isArray(files) || !files.length) return;
+  const root = (S.settings && S.settings.workspace) || (S.info && S.info.workspace) || S.treeRoot || '';
+  const imgs = [];
+  const vids = [];
+  const auds = [];
+  for (const f of files) {
+    const raw = String(f || '').trim();
+    if (!raw) continue;
+    const ext = (raw.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+    const abs = /^[A-Za-z]:[\\/]/.test(raw) || /^\//.test(raw) ? raw : (root ? root.replace(/[\\/]+$/, '') + '/' + raw : raw);
+    const url = 'file:///' + encodeURI(abs.replace(/\\/g, '/')).replace(/#/g, '%23');
+    if (/^(png|jpe?g|webp|gif|svg)$/i.test(ext)) imgs.push({ url, raw });
+    else if (/^(mp4|webm|mov|mkv|avi)$/i.test(ext)) vids.push({ url, raw });
+    else if (/^(mp3|wav|m4a|ogg|flac|aac)$/i.test(ext)) auds.push({ url, raw });
+  }
+  if (!imgs.length && !vids.length && !auds.length) return;
+  const box = document.createElement('div');
+  box.className = 'tool-media';
+  if (toolName) {
+    const cap = document.createElement('div');
+    cap.className = 'tool-media-cap';
+    cap.textContent = toolName + ' 产物';
+    box.appendChild(cap);
+  }
+  imgs.slice(0, 4).forEach(x => {
+    const img = document.createElement('img');
+    img.src = x.url;
+    img.alt = x.raw;
+    img.loading = 'lazy';
+    img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { className: 'tool-media-err', textContent: '无法预览：' + x.raw })); };
+    box.appendChild(img);
+  });
+  vids.slice(0, 2).forEach(x => {
+    const v = document.createElement('video');
+    v.src = x.url; v.controls = true; v.preload = 'metadata';
+    box.appendChild(v);
+  });
+  auds.slice(0, 2).forEach(x => {
+    const au = document.createElement('audio');
+    au.src = x.url; au.controls = true; au.preload = 'metadata';
+    box.appendChild(au);
+  });
+  bub.appendChild(box);
+}
+
 function addMessage(role, text, opts) {
   const o = opts || {};
   const wrap = document.createElement('div');
@@ -299,6 +346,15 @@ function addMessage(role, text, opts) {
     bub.appendChild(src);
   }
   if (o.kb && o.kb.length) renderKbSources(o.kb, bub);
+  if (Array.isArray(o.tools) && o.tools.length) {
+    for (const t of o.tools) {
+      const chip = document.createElement('div');
+      chip.className = 'tool-chip';
+      chip.textContent = '🔧 ' + (t && t.name ? t.name : '工具') + (t && t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : '');
+      bub.insertBefore(chip, body);
+      if (t && t.result && t.result.ok && Array.isArray(t.result.files) && t.result.files.length) renderToolMedia(bub, t.result.files, t.name);
+    }
+  }
   if (role === 'assistant') {
     const acts = document.createElement('div');
     acts.className = 'actions';
@@ -404,7 +460,7 @@ async function loadSession(id) {
   if (!msgs || !msgs.length) { renderWelcome(); $('#chatTitle').textContent = '新对话'; refreshSessionSidebar(); return; }
   for (const m of msgs) {
     if (m.role === 'system') continue;
-    addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], noStore: true });
+    addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], noStore: true });
     S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [] });
   }
   const first = msgs.find(m => m.role === 'user');
@@ -686,6 +742,8 @@ api.on('chat:event', ev => {
     chip.textContent = '🔧 ' + (ev.tool && ev.tool.name ? ev.tool.name : '工具') + (ev.tool && ev.tool.result ? (ev.tool.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
     a.el.bub.insertBefore(chip, a.el.body);
     a.msg.tools.push(ev.tool);
+    const files = ev.tool && ev.tool.result && ev.tool.result.ok ? ev.tool.result.files : null;
+    if (Array.isArray(files) && files.length) renderToolMedia(a.el.bub, files, ev.tool.name);
   } else if (ev.type === 'research') {
     S.currentSources = ev.items || [];
     const src = document.createElement('div');
@@ -705,7 +763,7 @@ api.on('chat:event', ev => {
     a.el.body.innerHTML = md(a.content);
     a.msg.text = a.content;
     a.msg.sources = ev.sources || a.msg.sources;
-    a.msg.tools = ev.tools || a.msg.tools;
+    a.msg.tools = Array.isArray(ev.tools) ? ev.tools : a.msg.tools;
     a.msg.kb = ev.kb || a.msg.kb || [];
     if (ev.kb && ev.kb.length && !a.el.bub.querySelector('.kb-sources')) renderKbSources(ev.kb, a.el.bub);
     if (ev.sources && ev.sources.length && !a.el.bub.querySelector('.sources')) {
@@ -1038,6 +1096,7 @@ function fillSettings() {
   $('#setToolSchemaLimit').value = s.toolSchemaLimit == null ? 6 : s.toolSchemaLimit;
   $('#setToolPromptChars').value = s.toolPromptChars == null ? 120 : s.toolPromptChars;
   $('#setScanDepth').value = s.modelScanDepth || 12;
+  $('#setModelProfile').value = s.modelProfile || 'auto';
   $('#setScanLimit').value = s.modelScanLimit || 2000;
   $('#setModelLoadTimeout').value = s.modelLoadTimeoutSec == null ? 600 : s.modelLoadTimeoutSec;
   $('#setModelStopTimeout').value = s.modelStopTimeoutSec == null ? 5 : s.modelStopTimeoutSec;
@@ -1056,6 +1115,7 @@ function fillSettings() {
   $('#setImageFallback').checked = s.imageFallback !== false;
   $('#setImageFallbackModel').value = s.imageFallbackModel || 'flux';
   $('#setImageFallbackKey').value = s.imageFallbackKey || '';
+  $('#setImageTimeout').value = s.imageTimeoutSec || 90;
   $('#setImageModel').value = s.imageApiModel || '';
   $('#setImageSampler').value = s.imageSampler || 'Euler a';
   $('#setAgentSteps').value = s.agentSteps || 8;
@@ -1142,6 +1202,48 @@ async function refreshModels() {
   if (S.settings.mmproj) mm.value = S.settings.mmproj;
   if (S.settings.embeddingModel) em.value = S.settings.embeddingModel;
   if (chat.value) refreshModelProfile();
+  refreshAdvice();
+}
+
+async function refreshAdvice() {
+  const out = $('#advisorOut');
+  if (!out) return;
+  out.textContent = '正在按硬件评估推荐组合…';
+  const profile = $('#setModelProfile').value || (S.settings && S.settings.modelProfile) || 'auto';
+  const r = await api.invoke('models:advice', { profile });
+  if (!r || !r.ok) { out.textContent = (r && r.error) || '评估失败'; return; }
+  S.advice = r;
+  const hw = r.hardware || {};
+  const gpu = r.gpu ? `${r.gpu.name} · ${r.gpu.vramGB}GB 显存` : '未检测到 NVIDIA 显存（按 CPU 档）';
+  const mark = { installed: '● 已安装', missing: '○ 未安装', reuse: '↺ 复用主模型', external: '↗ 外部/需 GPU' };
+  const lines = [];
+  lines.push(`硬件：${hw.cpu || '未知'} · ${hw.memGB || '?'}GB 内存 · ${gpu}`);
+  lines.push(`档位：${r.profileLabel} — ${r.summary}`);
+  if (r.note) lines.push(`口径：${r.note}`);
+  for (const x of r.roles || []) {
+    lines.push(`${mark[x.status] || '·'} ${x.title}：${x.label}${x.status === 'installed' ? '（本机：' + x.shown + '）' : ''}`);
+    if (x.status === 'missing' && x.download) lines.push(`    下载：${x.download}`);
+    if (x.alt) lines.push(`    备选：${x.alt}`);
+    if (x.why) lines.push(`    理由：${x.why}`);
+  }
+  if (r.warnings && r.warnings.length) lines.push('注意：' + r.warnings.join('；'));
+  const patchKeys = Object.keys(r.patch || {});
+  const patchLabel = { chatModel: '主模型', mmproj: '视觉投影', embeddingModel: '嵌入模型' };
+  lines.push(patchKeys.length
+    ? '可选：把本机已存在的同名推荐文件填入设置（' + patchKeys.map(k => patchLabel[k] || k).join(' / ') + '），不改变上面的推荐组合。'
+    : '上面的推荐文件本机还没有；先按“下载”项获取，再扫描模型。');
+  out.textContent = lines.join('\n');
+}
+
+async function applyAdvice() {
+  const a = S.advice;
+  if (!a || !a.ok) { toast('先点「重新评估」'); return; }
+  const patch = Object.assign(collectSettings(), a.patch || {});
+  if (!patch.chatModel) { toast('没有可填入的主模型，先下载/扫描模型'); return; }
+  S.settings = await api.invoke('settings:save', patch);
+  fillSettings();
+  await refreshModels();
+  toast('已填入本机同名的推荐文件；推荐组合本身不变');
 }
 function sizeText(n) {
   if (!n) return '';
@@ -1244,6 +1346,7 @@ function collectSettings() {
     imageFallback: $('#setImageFallback').checked,
     imageFallbackModel: $('#setImageFallbackModel').value.trim() || 'flux',
     imageFallbackKey: $('#setImageFallbackKey').value.trim(),
+    imageTimeoutSec: Number($('#setImageTimeout').value) || 90,
     imageSampler: $('#setImageSampler').value.trim() || 'Euler a',
     imageMaxSide: Number($('#setImageMaxSide').value) || 0,
     imageMaxCount: Number($('#setImageMaxCount').value) || 1,
@@ -1276,6 +1379,7 @@ function collectSettings() {
     backupWorkspaceCapMb: Number($('#setBackupCap').value) || 0,
     autoStart: $('#setAutoStart').checked,
     backupWorkspace: $('#setBackupWorkspace').checked,
+    modelProfile: $('#setModelProfile').value || 'auto',
   };
 }
 
@@ -1283,6 +1387,7 @@ $('#btnSaveSettings').addEventListener('click', async () => {
   S.settings = await api.invoke('settings:save', collectSettings());
   $('#saveHint').textContent = '已保存 · ' + new Date().toLocaleTimeString('zh-CN');
   fillSettings();
+  refreshAdvice();
   await api.invoke('localapi:stop');
   if (S.settings.localApi) {
     const lr = await api.invoke('localapi:start');
@@ -1309,6 +1414,9 @@ $('#btnPackTools').addEventListener('click', async () => {
   toast(r && r.ok ? '工具包已更新 · ' + (r.count || 0) + ' 个' : '工具包下载失败：' + ((r && r.error) || '未知错误'));
 });
 $('#btnModelEval').addEventListener('click', refreshModelProfile);
+$('#btnModelAdvice').addEventListener('click', refreshAdvice);
+$('#btnApplyAdvice').addEventListener('click', applyAdvice);
+$('#setModelProfile').addEventListener('change', refreshAdvice);
 $('#btnPickApkDir').addEventListener('click', async () => {
   const dir = await api.invoke('dialog:folder');
   if (dir) $('#setApkDir').value = dir;
