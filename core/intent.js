@@ -29,4 +29,23 @@ function classify(text) {
   };
 }
 
-module.exports = { classify, RE_LOCAL_CODE, RE_VISUAL, RE_VIDEO, RE_AUDIO, RE_WEB };
+// 从“扫描项目结构，并联网查 Electron 最新稳定版本”这类混合句里提取真正的网页检索词。
+// 否则整句会被当作搜索词，搜回来的是“扫描仪/扫描软件”，完全跑偏。
+function extractWebQuery(text) {
+  const t = String(text || '').trim();
+  if (!RE_WEB.test(t) || /不(?:要|需要|用|必)?(?:联网|上网|搜索)|禁止(?:联网|上网|搜索)|无需(?:联网|搜索|上网)|别(?:联网|搜索|上网)/i.test(t)) {
+    return t;
+  }
+  const m = t.match(/(?:并|同时|然后|顺便|另外)?\s*(?:联网|上网|在线|网上|网页)?\s*(?:搜索|检索|查询|查(?!找|看|阅)|找)\s*(?:一下|下)?\s*([^。；\n]+)/i);
+  if (m && String(m[1] || '').trim().length >= 2) {
+    return String(m[1])
+      .replace(/[，,；;]\s*(?:不改文件|不要改|不需修改|只读|不联网|不用联网).*$/i, '')
+      .trim();
+  }
+  // 没有明显的检索动词时，至少去掉本地扫描前缀。
+  return t
+    .replace(/^(?:请|帮我|麻烦)?\s*(?:扫描|查看|分析).{0,40}(?:项目结构|项目地图|项目目录)[，,、；;]?\s*/i, '')
+    .trim();
+}
+
+module.exports = { classify, extractWebQuery, RE_LOCAL_CODE, RE_VISUAL, RE_VIDEO, RE_AUDIO, RE_WEB };
