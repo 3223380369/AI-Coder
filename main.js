@@ -5,13 +5,32 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
 const store = require('./core/store');
 const models = require('./core/models');
 const research = require('./core/research');
 const kb = require('./core/kb');
 const intent = require('./core/intent');
+const modelAdvisor = require('./core/model-advisor');
+
+// 显存探测只用于给建议，不参与准入或限速；没有 NVIDIA 驱动时返回 null。
+let gpuCache;
+function detectGpu() {
+  if (gpuCache !== undefined) return gpuCache;
+  try {
+    const out = execFileSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], {
+      encoding: 'utf8', timeout: 1800, windowsHide: true,
+    });
+    const first = String(out || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean)[0] || '';
+    const parts = first.split(',').map(x => x.trim());
+    const vramMB = Number(parts[1]) || 0;
+    gpuCache = parts[0] ? { name: parts[0], vramMB, vramGB: Math.round(vramMB / 1024) } : null;
+  } catch (_) {
+    gpuCache = null;
+  }
+  return gpuCache;
+}
 function plainMath(s) {
   return String(s || '')
     .replace(/\\frac/g, ' / ').replace(/\\text/g, '')
@@ -440,6 +459,14 @@ function registerIpc() {
       const p = file || store.getSettings().chatModel;
       if (!p || !fs.existsSync(p)) return { ok: false, error: '模型文件不存在' };
       return { ok: true, profile: models.modelProfile(p, models.hardware()) };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('models:advice', (e, opts) => {
+    try {
+      const s = store.getSettings();
+      const list = models.scanModels(s.modelDirs, { depth: s.modelScanDepth, limit: s.modelScanLimit });
+      const profile = (opts && opts.profile) || s.modelProfile || 'auto';
+      return modelAdvisor.advise({ hardware: models.hardware(), gpu: detectGpu(), models: list, profile });
     } catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('models:addDir', async () => {
