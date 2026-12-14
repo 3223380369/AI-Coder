@@ -542,6 +542,8 @@ function registerIpc() {
       const wantResearch = scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text)));
       if (wantResearch) {
         const ctxTokens = Number(s.ctx || 16384);
+        // 混合任务只把真正的网页检索部分交给检索器；不要把“扫描项目结构”整句当搜索词。
+        const researchText = scenario.web ? intent.extractWebQuery(payload.text) : payload.text;
         // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
         // 这样既不会把无关网页塞进上下文，也不会让用户等几分钟才看到第一句回答。
         const quickFinance = /金价|黄金|银价|白银|xau|xag/i.test(payload.text);
@@ -550,12 +552,12 @@ function registerIpc() {
         const quickDate = !quickFinance && !quickExchange && !quickWeather && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
         quickFact = quickFinance || quickExchange || quickWeather || quickDate;
         const r = quickFact
-          ? await research.collect(payload.text, {
+          ? await research.collect(researchText, {
             fetchText, settings: s, sources: [],
             maxPages: 1, pages: 1, budget: 4000, siteBlacklist: s.siteBlacklist,
             financeOnly: quickFinance || quickExchange || quickWeather,
           })
-          : await research.collect(payload.text, {
+          : await research.collect(researchText, {
             fetchText, settings: s, sources: s.searchSources,
             maxPages: Math.max(1, Number(s.searchMaxPages) || 5),
             pages: Math.max(1, Number(s.searchPages) || 3),
