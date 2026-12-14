@@ -163,6 +163,24 @@
               <div class="setting-card">
                 <div class="card-head"><h3>模型</h3><button id="btnScanModels" class="small-btn">重新扫描</button></div>
                 <div class="model-dirs" id="modelDirs"></div>
+                <div class="advisor-box">
+                  <div class="card-head"><h3 style="font-size:13px">模型搭配建议</h3><span class="muted">只给建议，不锁性能</span></div>
+                  <div class="row">
+                    <label>硬件档位</label>
+                    <select id="setModelProfile" class="grow">
+                      <option value="auto">自动判断</option>
+                      <option value="cpu16">CPU / 16GB 内存</option>
+                      <option value="cpu32">CPU / 32GB 内存</option>
+                      <option value="gpu8">8GB 显存 / 16GB 内存</option>
+                      <option value="gpu16">16GB 显存 / 32GB 内存</option>
+                      <option value="gpu24">24GB 显存 / 32GB+ 内存</option>
+                      <option value="gpu32">32GB+ 显存 / 64GB 内存</option>
+                    </select>
+                    <button id="btnModelAdvice" class="small-btn">重新评估</button>
+                    <button id="btnApplyAdvice" class="small-btn">填入同名已安装文件（可选）</button>
+                  </div>
+                  <pre class="model-eval advisor-out" id="advisorOut">正在读取硬件与已安装模型…</pre>
+                </div>
                 <div class="row">
                   <label>对话模型</label>
                   <select id="setChatModel" class="grow"></select>
@@ -271,6 +289,7 @@
                   <div class="row"><label class="check"><input id="setImageFallback" type="checkbox" /> 未配置本地 SD 时使用免密在线生成（提示词会发到 image.pollinations.ai）</label></div>
                   <div class="row"><label>在线模型</label><input id="setImageFallbackModel" type="text" placeholder="flux" /></div>
                   <div class="row"><label>在线生成 Token</label><input id="setImageFallbackKey" type="text" placeholder="可选，免费通道每 45 秒 1 张" /></div>
+                  <div class="row"><label>在线生成超时（秒）</label><input id="setImageTimeout" type="number" min="10" step="10" /></div>
                 </div>
                 <div class="grid2">
                   <div class="row"><label>图像最大边长</label><input id="setImageMaxSide" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
