@@ -13,6 +13,7 @@ const SOURCE_NAMES = {
 const ALL_SOURCES = Object.keys(SOURCE_NAMES);
 const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'];
 const financeCache = new Map();
+const weatherCache = new Map();
 
 function decode(s) {
   return String(s || '')
@@ -383,7 +384,7 @@ function junkTitle(title, q) {
   // 用户明确要找影视/小说/历史时不过滤；查新闻、资料时把搜索站的泛娱乐/历史聚合页丢掉。
   if (/视频|电影|电视剧|小说|漫画|影视|历史|古代|朝代|诞辰|忌日|大事记/.test(String(q || ''))) return false;
   // 问开源项目/仓库时，GitHub 入门文档、中文社区不是项目本身，让位给真实仓库。
-  if (/项目|仓库|开源|repo|代码库|llama|gguf/i.test(String(q || '')) && /GitHub(中文社区|入门|文档|教程)|GitHub 文档/i.test(String(title || ''))) return true;
+  if (/项目|仓库|开源|repo|代码库|llama|gguf/i.test(String(q || '')) && (/GitHub(中文社区|入门|文档|教程)|GitHub 文档/i.test(String(title || '')) || /^GitHub\s*·|^Sign in to GitHub|^GitHub$/i.test(String(title || '')))) return true;
   return JUNK_TITLE.test(String(title || ''));
 }
 
@@ -554,6 +555,54 @@ async function financeItems(q, fetchText) {
   }
 }
 
+async function weatherItems(q, fetchText) {
+  if (!/天气|气温|下雨|降雨|温度|晴天|阴天/i.test(String(q || ''))) return [];
+  const cleaned = String(q || '')
+    .replace(/联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|今天|今日|明天|现在|天气|气温|下雨|降雨|温度|怎么样|如何|查询|查一下|看一下|帮我|请|一下|的|了/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const city = (cleaned.match(/[\u4e00-\u9fa5]{2,8}/) || [])[0] || '';
+  if (!city) return [];
+  const key = 'weather:' + city;
+  const get = async (url) => {
+    let last;
+    for (let i = 0; i < 2; i++) {
+      try { return await fetchText(url, 12000); }
+      catch (err) { last = err; if (i === 0) await new Promise(r => setTimeout(r, 250)); }
+    }
+    throw last || new Error('weather fetch failed');
+  };
+  try {
+    const geo = JSON.parse(await get('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=zh&format=json'));
+    const place = geo.results && geo.results[0];
+    if (!place) return [];
+    const forecast = JSON.parse(await get('https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude
+      + '&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FShanghai&forecast_days=1'));
+    const cur = forecast.current || {};
+    const daily = (forecast.daily || {});
+    const codeMap = { 0: '晴', 1: '大部晴朗', 2: '多云', 3: '阴', 45: '雾', 48: '霜雾', 51: '小毛毛雨', 53: '毛毛雨', 55: '强毛毛雨', 61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '强冻雨', 71: '小雪', 73: '中雪', 75: '大雪', 77: '米雪', 80: '小阵雨', 81: '阵雨', 82: '强阵雨', 85: '小阵雪', 86: '强阵雪', 95: '雷暴', 96: '雷暴伴小冰雹', 99: '雷暴伴大冰雹' };
+    const desc = codeMap[Number(cur.weather_code)] || '天气';
+    const temp = Number(cur.temperature_2m);
+    const max = Number((daily.temperature_2m_max || [])[0]);
+    const min = Number((daily.temperature_2m_min || [])[0]);
+    const rain = Number((daily.precipitation_probability_max || [])[0]);
+    const item = {
+      source: 'api', page: 0, rank: 0,
+      title: `${place.name}今日天气（Open-Meteo）`,
+      url: 'https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude,
+      snippet: `当前 ${desc}，${Number.isFinite(temp) ? temp + '℃' : '气温未知'}；今日 ${Number.isFinite(min) ? min + '~' + (Number.isFinite(max) ? max : '?') + '℃' : '温度未知'}；降水概率 ${Number.isFinite(rain) ? rain + '%' : '未知'}。数据来自 Open-Meteo（open-meteo.com）。`,
+      text: `Open-Meteo 实时天气接口：${place.name}（${place.country || ''}${place.admin1 ? ' / ' + place.admin1 : ''}）当前${desc}，气温 ${Number.isFinite(temp) ? temp : '未知'}℃；今日最低 ${Number.isFinite(min) ? min : '未知'}℃，最高 ${Number.isFinite(max) ? max : '未知'}℃，降水概率 ${Number.isFinite(rain) ? rain : '未知'}%；数据提供方 Open-Meteo，不是中国气象局官方预报。`,
+    };
+    weatherCache.set(key, { at: Date.now(), item });
+    return [item];
+  } catch (_) {
+    const cached = weatherCache.get(key);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+      return [Object.assign({}, cached.item, { snippet: '（最近一次成功数据，天气接口暂时不可用）' + cached.item.snippet })];
+    }
+    return [];
+  }
+}
+
 async function collect(question, opts) {
   const rawQuestion = String(question || '').trim();
   const q = normalizeQuery(rawQuestion);
@@ -586,7 +635,12 @@ async function collect(question, opts) {
       }));
     }
   }
-  const [lists, apiItems] = await Promise.all([Promise.all(tasks), financeItems(q, opts.fetchText)]);
+  const [lists, finance, weather] = await Promise.all([
+    Promise.all(tasks),
+    financeItems(q, opts.fetchText),
+    weatherItems(q, opts.fetchText),
+  ]);
+  const apiItems = (finance || []).concat(weather || []);
   const gathered = dedupe((apiItems || []).concat(lists.flat())
     .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q)));
   const scored = gathered.map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
