@@ -20,6 +20,7 @@ const DEFAULTS = {
   chatModel: '',
   mmproj: '',
   embeddingModel: '',
+  modelProfile: 'auto',
   embedCtx: 1024,
   embedBatch: 512,
   ctx: 16384,
