@@ -42,6 +42,12 @@ const cases = [
     must: ['search_web'],
     mustNot: ['image_generate', 'image_edit', 'video_generate'],
   },
+  {
+    name: '项目内视频转写：保留代码工具与转写',
+    q: '项目里的 video.mp4 需要转写并生成字幕，最后保存到项目',
+    must: ['read_file', 'write_file', 'audio_transcribe'],
+    mustNot: ['image_generate', 'search_web'],
+  },
 ];
 
 for (const c of cases) {
@@ -49,6 +55,13 @@ for (const c of cases) {
   for (const n of c.must) assert.ok(names.includes(n), c.name + ' 应包含 ' + n + '；实际：' + names.join(','));
   for (const n of c.mustNot) assert.ok(!names.includes(n), c.name + ' 不应包含 ' + n + '；实际：' + names.join(','));
 }
+
+// 用户把扩展工具上限设为 0（全部开放）时，场景隔离仍必须生效。
+const allExtraNames = agent.selectToolSchemas({ toolSchemaLimit: 0 }, '扫描当前工作区项目结构，不联网，不要生图', []).map(s => s.function.name);
+assert.ok(allExtraNames.includes('project_index'));
+assert.ok(!allExtraNames.includes('image_generate'));
+assert.ok(!allExtraNames.includes('search_web'));
+assert.ok(!allExtraNames.includes('video_generate'));
 
 assert.strictEqual(intent.classify('项目结构，不要联网搜索').web, false);
 assert.strictEqual(intent.classify('项目结构，不要联网搜索').localOnly, true);

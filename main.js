@@ -13,6 +13,8 @@ const research = require('./core/research');
 const kb = require('./core/kb');
 const intent = require('./core/intent');
 const modelAdvisor = require('./core/model-advisor');
+const modelCatalog = require('./core/model-catalog');
+const modelDownload = require('./core/model-download');
 
 // 显存探测只用于给建议，不参与准入或限速；没有 NVIDIA 驱动时返回 null。
 let gpuCache;
@@ -448,12 +450,71 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: err.message }; }
   });
 
+  function modelDownloadDir() {
+    const s = store.getSettings();
+    const dirs = (s.modelDirs || []).filter(Boolean);
+    return dirs[0] || path.join(app.getPath('userData'), 'models');
+  }
+  function knownModelDirs() {
+    const home = process.env.USERPROFILE || '';
+    const candidates = [
+      'C:\\Program Files\\AI Workflow Studio\\models',
+      path.join(home, '.cache', 'lm-studio', 'models'),
+      path.join(home, 'Models'),
+      'D:\\models',
+    ].filter(Boolean);
+    return candidates.filter(p => { try { return fs.existsSync(p) && fs.statSync(p).isDirectory(); } catch (_) { return false; } });
+  }
+
   ipcMain.handle('models:scan', (e, dirs) => {
     try {
       const s = store.getSettings();
       return models.scanModels(dirs || s.modelDirs, { depth: s.modelScanDepth, limit: s.modelScanLimit });
     } catch (err) { return { error: err.message }; }
   });
+  ipcMain.handle('models:catalog', () => {
+    try {
+      const s = store.getSettings();
+      const dirs = Array.from(new Set((s.modelDirs || []).concat(knownModelDirs())));
+      return { ok: true, dir: modelDownloadDir(), knownDirs: knownModelDirs(), packs: modelCatalog.list(dirs, fs) };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('models:download', async (e, opts) => {
+    const id = String((opts && opts.id) || '');
+    if (!modelCatalog.get(id)) return { ok: false, error: '模型包不存在：' + id };
+    const dir = String((opts && opts.dir) || modelDownloadDir());
+    if (modelDownload.isCanceled(id)) return { ok: false, error: '已取消' };
+    modelDownload.begin(id);
+    try {
+      const r = await modelDownload.downloadPack({
+        id, dir,
+        emit: d => { if (win && !win.isDestroyed()) win.webContents.send('models:download', d); },
+        shouldStop: () => modelDownload.isCanceled(id),
+      });
+      return Object.assign({ ok: true }, r);
+    } catch (err) {
+      return { ok: false, error: err.message, id };
+    } finally {
+      modelDownload.end(id);
+    }
+  });
+  ipcMain.handle('models:downloadCancel', (e, id) => modelDownload.cancel(String(id || '')));
+  ipcMain.handle('models:openDir', (e, dir) => {
+    const p = String(dir || modelDownloadDir());
+    try { fs.mkdirSync(p, { recursive: true }); shell.openPath(p); return { ok: true, dir: p }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('models:importKnown', () => {
+    try {
+      const s = store.getSettings();
+      const known = knownModelDirs();
+      if (!known.length) return { ok: false, error: '未发现常见模型目录，请用「添加模型目录」手选' };
+      const dirs = Array.from(new Set((s.modelDirs || []).concat(known)));
+      const saved = store.saveSettings({ modelDirs: dirs });
+      return { ok: true, dirs: saved.modelDirs };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+
   ipcMain.handle('models:profile', (e, file) => {
     try {
       const p = file || store.getSettings().chatModel;
@@ -464,7 +525,8 @@ function registerIpc() {
   ipcMain.handle('models:advice', (e, opts) => {
     try {
       const s = store.getSettings();
-      const list = models.scanModels(s.modelDirs, { depth: s.modelScanDepth, limit: s.modelScanLimit });
+      const dirs = Array.from(new Set((s.modelDirs || []).concat(knownModelDirs())));
+      const list = models.scanModels(dirs, { depth: s.modelScanDepth, limit: s.modelScanLimit });
       const profile = (opts && opts.profile) || s.modelProfile || 'auto';
       return modelAdvisor.advise({ hardware: models.hardware(), gpu: detectGpu(), models: list, profile });
     } catch (err) { return { ok: false, error: err.message }; }

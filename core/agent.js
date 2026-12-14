@@ -151,6 +151,11 @@ function cleanPlaceholder(s) {
   return src;
 }
 
+function isProcessPlaceholder(text) {
+  const s = String(text || '').trim();
+  return /(已读取|已抓取|已搜索|命中页正文|命中页面|正在读取|正在抓取)/.test(s) && s.length <= 120;
+}
+
 function findTool(text) {
   const s = String(text || '');
   // Spark/Qwen 等模型的 Jinja 模板会输出原生 <tool_call>name<arg_key>..</arg_key><arg_value>..</arg_value></tool_call>
@@ -265,7 +270,7 @@ function selectToolSchemas(settings, query, history) {
   const core = TOOL_SCHEMAS;
   const extras = toolbox.schemas();
   const limit = Math.max(0, Number(settings && settings.toolSchemaLimit) || 0);
-  if (limit === 0) return core.concat(extras);
+  const allExtra = limit === 0;
   const text = [query || '', ...(history || [])
     .filter(m => m.role !== 'system')
     .slice(-3)
@@ -287,19 +292,22 @@ function selectToolSchemas(settings, query, history) {
     const s = available.get(name);
     if (s && !picked.includes(s)) picked.push(s);
   }
-  for (const name of EXTRA_TOOL_PRIORITY) {
-    if (picked.length >= limit) break;
-    const s = available.get(name);
-    if (s && !picked.includes(s)) picked.push(s);
-  }
-  for (const s of extras) {
-    if (picked.length >= limit) break;
-    if (!picked.includes(s)) picked.push(s);
+  if (!allExtra) {
+    for (const name of EXTRA_TOOL_PRIORITY) {
+      if (picked.length >= limit) break;
+      const s = available.get(name);
+      if (s && !picked.includes(s)) picked.push(s);
+    }
+    for (const s of extras) {
+      if (picked.length >= limit) break;
+      if (!picked.includes(s)) picked.push(s);
+    }
   }
   const blockedForMedia = new Set(['read_file', 'run_command', 'write_file', 'list_dir', 'video_edit', 'video_compose', 'video_generate']);
   const ci = intent.classify(query || '');
   const blocked = new Set();
-  if (mediaTask) for (const n of blockedForMedia) blocked.add(n);
+  // 只有“纯转写”任务才收掉代码工具；本地项目里给视频加字幕仍需要 read/write。
+  if (mediaTask && !ci.localCode) for (const n of blockedForMedia) blocked.add(n);
   if (ci.localCode) {
     // 本地项目任务按“用户明确要什么”逐项放开，未明确的能力一律不暴露。
     if (!ci.web) for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
@@ -311,8 +319,8 @@ function selectToolSchemas(settings, query, history) {
     for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
   }
   const coreOut = core.filter(s => !blocked.has(s.function.name));
-  const pickedOut = picked.filter(s => !blocked.has(s.function.name));
-  return coreOut.concat(pickedOut.slice(0, limit));
+  const extrasOut = (allExtra ? extras : picked.slice(0, limit)).filter(s => !blocked.has(s.function.name));
+  return coreOut.concat(extrasOut);
 }
 
 async function execTool(tool, ctx) {
@@ -489,10 +497,18 @@ async function streamChat(opts) {
   return { text: full, thinking, finish, usage, toolCalls: toolAcc.filter(Boolean) };
 }
 
+function looksLikeSimpleChat(text) {
+  const s = String(text || '').trim();
+  if (!s || s.length > 80) return false;
+  if (/^(你好|您好|hi|hello|谢谢|收到|在吗|只回复|回复|测试|连接测试|随便聊聊|讲个笑话)/i.test(s)) return true;
+  if (/代码|文件|目录|项目|搜索|联网|查一下|查询|下载|运行|命令|终端|测试|安装|修复|报错|生成|图片|视频|音频|转写|分析|审计|优化|实现|写|改|删除|apk|github|网页|接口|工具/i.test(s)) return false;
+  return false;
+}
+
 async function runTurn(opts) {
   const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal, researchDone } = opts;
   const ws = opts.workspace || store.workspace();
-  const agentMode = opts.agentMode !== false;
+  const agentMode = opts.agentMode !== false && !looksLikeSimpleChat(userText);
   let context = '';
   if (opts.context) context += opts.context;
   const hist = normMessages(history);
@@ -516,11 +532,14 @@ async function runTurn(opts) {
   fitMessages(messages, settings);
 
   let answer = '';
+  let bestAnswer = '';
   let lastThinking = '';
   let lastUsage = null;
   let toolCount = 0;
   let toolFails = 0;
   let prefetchBlocked = false;
+  let lastToolName = '';
+  let lastToolResult = null;
   const usedTools = new Set();
   const maxSteps = Math.max(1, Number(settings.agentSteps) || 8);
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
@@ -552,6 +571,7 @@ async function runTurn(opts) {
       throw e;
     }
     answer = r.text || '';
+    if (answer && !isProcessPlaceholder(answer) && answer.length > bestAnswer.length) bestAnswer = answer;
     lastThinking = r.thinking || '';
     lastUsage = r.usage || lastUsage;
 
@@ -579,6 +599,8 @@ async function runTurn(opts) {
           result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
         }
         if (onTool) onTool({ name: t.tool, args: t, result });
+        lastToolName = t.tool;
+        lastToolResult = result;
         if (result && result.ok) toolFails = 0; else toolFails++;
         messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, toolResultCap) });
       }
@@ -597,6 +619,7 @@ async function runTurn(opts) {
     toolCount++;
     const clean = rmToolBlock(answer, t.raw);
     if (clean && onDelta) onDelta(clean, '');
+    if (clean && !isProcessPlaceholder(clean) && clean.length > bestAnswer.length) bestAnswer = clean;
     const key = toolKey(t.tool);
     if (usedTools.has(key) && (!REPEATABLE_TOOLS.has(t.tool.tool) || LOOP_SENSITIVE.has(t.tool.tool))) {
       const result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
@@ -610,6 +633,8 @@ async function runTurn(opts) {
     if (onTool) onTool({ name: t.tool.tool, args: t.tool });
     const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
     if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
+    lastToolName = t.tool.tool;
+    lastToolResult = result;
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
     messages.push({ role: 'user', content: '[工具结果]\n' + String(result.output || '').slice(0, toolResultCap) + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
@@ -624,10 +649,13 @@ async function runTurn(opts) {
         settings, signal, tools: null, toolChoice: 'none', onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking,
       });
       answer = r.text || '';
+      if (answer && !isProcessPlaceholder(answer) && answer.length > bestAnswer.length) bestAnswer = answer;
       lastUsage = r.usage || lastUsage;
     } catch (_) {}
   }
   answer = cleanPlaceholder(answer || '');
+  // 工具轮收尾时模型可能只回“已读取命中页正文”这类过程占位；保留本轮已经产出的最长正文。
+  if ((!answer || isProcessPlaceholder(answer)) && bestAnswer) answer = bestAnswer;
   // 推理型模型（Qwen3.5 等）在预算偏小时会把 token 全花在思考上，正文为空。
   // 这里只做“空回答”兜底：关闭思考、用用户设定的重试预算再给一次机会，不改用户平时上限。
   const retryTokens = retryBudget(settings);
@@ -650,6 +678,11 @@ async function runTurn(opts) {
       answer = cleanPlaceholder(r.text || '');
       lastUsage = r.usage || lastUsage;
     } catch (_) {}
+  }
+  if (!answer && toolCount > 0 && lastToolResult) {
+    const files = Array.isArray(lastToolResult.files) && lastToolResult.files.length ? '\n产物：' + lastToolResult.files.join('、') : '';
+    answer = '工具 `' + (lastToolName || '工具') + '` 已执行' + (lastToolResult.ok ? '完成' : '结束') + '。\n\n'
+      + String(lastToolResult.output || '').slice(0, 2000) + files;
   }
   if (!answer) {
     answer = lastThinking

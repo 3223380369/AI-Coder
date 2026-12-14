@@ -11,6 +11,19 @@
 
 const ROLE_ORDER = ['main', 'coder', 'vision', 'embedding', 'rerank', 'asr', 'image', 'video'];
 
+// 每个项目功能角色的“全网备选”，用于告诉用户本地之外还有哪些模型可接。
+// 这不是安装清单；本机连接仍以 label/下载项为准。
+const WEB_OPTIONS = {
+  main: 'Claude Opus 5 / GPT-5.6 Sol / Gemini 3.1 Pro / Qwen3.5-397B-A17B',
+  coder: 'Claude Opus 5 / GPT-5.6 Sol / Grok 4.6 / GLM-5.3 / Qwen3-Coder-480B',
+  vision: 'Gemini 3.1 Pro / Claude Opus 5 / Qwen3-VL-235B-A22B',
+  embedding: 'Qwen3-Embedding-8B / Gemini Embedding 2 / Cohere Embed 4',
+  rerank: 'Qwen3-Reranker-8B / Cohere Rerank 3.5',
+  asr: 'Whisper large-v3 / Qwen3-ASR-Flash / Gemini 3 audio',
+  image: 'FLUX.2 pro / Qwen-Image / GPT Image 2 / Midjourney v7',
+  video: 'Veo 3.1 / Sora 2 / Kling 2.5 / Wan2.2',
+};
+
 const PROFILES = {
   cpu16: {
     label: 'CPU / 16GB 内存（低显存也按此档）',
@@ -201,6 +214,76 @@ const PROFILES = {
       video: { label: 'Wan2.2 5B / LTX-2.3 22B（实测）', external: true, why: 'LTX-2.3 22B 官方最低约 32GB，24GB 不建议当主力；先小分辨率验证。' },
     },
   },
+  gpu48: {
+    label: '48GB 显存 / 64GB+ 内存（高性能档）',
+    summary: '主模型上 Qwen3.6-27B Q8；代码单独用 Qwen3-Coder-Next 80B-A3B Q4；嵌入/重排升 8B。',
+    roles: {
+      main: { label: 'Qwen3.6-27B Q8_0', match: ['qwen3.6-27b'], why: '27B 在 48GB 卡上可用 Q8，通用智能体、长上下文和代码审阅明显强于 9B；工具调用仍建议配 Qwen3.5-9B 做快路由。', alt: 'Qwen3.5-9B Q8：工具路由更快，复杂代码审阅交给 27B。', download: 'unsloth/Qwen3.6-27B-GGUF · Q8_0' },
+      coder: { label: 'Qwen3-Coder-Next 80B-A3B Q4_K_M', match: ['qwen3-coder-next'], why: '80B 总参 / 3B 激活，Q4 约 45GB；SWE 级代码修复比 27B 更稳，48GB 卡可放。', alt: 'Qwen3.6-27B Q8：单卡更轻，适合日常改码。', download: 'unsloth/Qwen3-Coder-Next-GGUF · Q4_K_M' },
+      vision: { label: 'Qwen3.6-27B + mmproj / Qwen3-VL-8B', match: ['qwen3.6-27b'], why: '通用视觉用 27B+同家族 mmproj；只做截图/OCR 时 Qwen3-VL-8B 更省显存。', download: 'Qwen3.6-27B + mmproj' },
+      embedding: { label: 'Qwen3-Embedding-8B Q8', match: ['qwen3-embedding-8b'], why: '批量建库用 8B，离线质量优先；在线问答仍可切 0.6B 降延迟。', alt: 'Qwen3-Embedding-4B：质量/显存折中。', download: 'Qwen/Qwen3-Embedding-8B-GGUF · Q8_0' },
+      rerank: { label: 'Qwen3-Reranker-8B Q8', match: ['qwen3-reranker-8b'], why: '大批量代码/中文检索重排用 8B；实时链路可回退 0.6B。', alt: 'Qwen3-Reranker-4B / 0.6B。', download: 'Qwen/Qwen3-Reranker-8B-GGUF · Q8_0' },
+      asr: { label: 'Qwen3-ASR-1.7B', match: ['qwen3-asr'], why: '复杂会议/方言优先 1.7B；在线可接 Whisper large-v3。' },
+      image: { label: 'Qwen-Image / FLUX.2 dev', external: true, why: '48GB 可本地跑 Qwen-Image 或 FLUX.2 dev；文字海报优先 Qwen-Image。' },
+      video: { label: 'Wan2.2 14B / LTX-2.3 22B', external: true, why: '48GB 可跑 14B 视频或 LTX-2.3；先低分辨率验证显存峰值。' },
+    },
+  },
+  gpu80: {
+    label: '80GB 显存 / 128GB 内存（工作站档）',
+    summary: '代码主力 Qwen3-Coder-Next 80B Q6；主智能体 27B Q8 / 9B 快路由；云端旗舰作为质量上限。',
+    roles: {
+      main: { label: 'Qwen3.6-27B Q8 + Qwen3.5-9B 快路由', match: ['qwen3.6-27b', 'qwen3.5-9b'], why: '9B 负责意图/工具路由，27B 负责复杂规划；比单一大模型更稳，也保留低延迟。', alt: 'Claude Opus 5 / GPT-5.6 Sol（API）作质量上限。', download: 'Qwen3.6-27B Q8 + Qwen3.5-9B Q8' },
+      coder: { label: 'Qwen3-Coder-Next 80B-A3B Q6_K', match: ['qwen3-coder-next'], why: '80B Q6 约 60GB，80GB 卡可常驻；长仓库修复和终端任务比 27B 更强。', alt: 'Qwen3-Coder-480B-A35B Q2 需 160GB+，本档不常驻。', download: 'unsloth/Qwen3-Coder-Next-GGUF · Q6_K' },
+      vision: { label: 'Qwen3.5-397B-A17B Q2 + mmproj', match: ['qwen3.5-397b'], why: '80GB 可放 397B 的低比特量化做通用视觉/长视频理解；精度敏感任务仍建议云端。', alt: 'Qwen3-VL-235B（API/多卡）。', download: 'Qwen3.5-397B-A17B · Q2_K + mmproj' },
+      embedding: { label: 'Qwen3-Embedding-8B Q8', match: ['qwen3-embedding-8b'], why: '8B 建库质量优先；80GB 可并行多路。', download: 'Qwen/Qwen3-Embedding-8B-GGUF · Q8_0' },
+      rerank: { label: 'Qwen3-Reranker-8B Q8', match: ['qwen3-reranker-8b'], why: '8B 重排，适合大知识库/代码库。', download: 'Qwen/Qwen3-Reranker-8B-GGUF · Q8_0' },
+      asr: { label: 'Whisper large-v3 / Qwen3-ASR-1.7B', match: ['qwen3-asr'], why: '多语种/噪声会议用 Whisper large-v3；中文短音频用 Qwen3-ASR。' },
+      image: { label: 'FLUX.2 dev / Qwen-Image', external: true, why: '80GB 可高分辨率批量出图；商用授权需按模型许可确认。' },
+      video: { label: 'Wan2.2 14B / LTX-2.3 22B / 云端 Veo', external: true, why: '本地 14B/22B 可跑，长镜头和一致性仍建议云端旗舰。' },
+    },
+  },
+  gpu160: {
+    label: '160GB 显存 / 256GB 内存（大工作站）',
+    summary: '本地可上 397B 级 MoE；代码可上 480B 级低比特；主智能体仍建议 27B/9B 分工，避免单模型过慢。',
+    roles: {
+      main: { label: 'Qwen3.5-397B-A17B Q3_K', match: ['qwen3.5-397b'], why: '397B 总参 / 17B 激活，Q3 约 150GB；长上下文和复杂规划接近云端旗舰，但 CPU 卸载会明显变慢。', alt: 'Qwen3.6-27B Q8：延迟更低，适合日常。', download: 'Qwen/Qwen3.5-397B-A17B-GGUF · Q3_K' },
+      coder: { label: 'Qwen3-Coder-480B-A35B Q2_K / Q3', match: ['qwen3-coder-480b'], why: '480B 总参 / 35B 激活，Q2 约 140GB、Q3 约 200GB；仓库级修复优先，但必须实测显存峰值。', alt: 'Qwen3-Coder-Next 80B Q6：更稳的日常代码主力。', download: 'unsloth/Qwen3-Coder-480B-GGUF · Q2_K' },
+      vision: { label: 'Qwen3.5-397B-A17B + mmproj', match: ['qwen3.5-397b'], why: '397B 原生视觉做长视频/复杂截图理解；普通 OCR 仍可用 9B/27B。', alt: 'Gemini 3.1 Pro API。', download: 'Qwen3.5-397B-A17B + mmproj' },
+      embedding: { label: 'Qwen3-Embedding-8B Q8', match: ['qwen3-embedding-8b'], why: '8B 已足够；更大嵌入模型收益递减。' },
+      rerank: { label: 'Qwen3-Reranker-8B Q8', match: ['qwen3-reranker-8b'], why: '8B 重排，大库离线批量。' },
+      asr: { label: 'Whisper large-v3 / Qwen3-ASR-1.7B', match: ['qwen3-asr'], why: '本地多语种用 Whisper；中文实时用 Qwen3-ASR。' },
+      image: { label: 'FLUX.2 dev / Qwen-Image', external: true, why: '160GB 可批量高分辨率；视频/图片商用授权单独确认。' },
+      video: { label: 'Wan2.2 14B / LTX-2.3 22B', external: true, why: '本地可跑中长视频；一致性/长镜头仍可接 Veo 3.1。' },
+    },
+  },
+  gpu320: {
+    label: '320GB+ 显存 / 512GB 内存（不限性能本地档）',
+    summary: '本地可常驻 Kimi-K2.5 / DeepSeek-V3.2 / Qwen3-Coder-480B 的低比特版；质量上限与云端旗舰交叉验证。',
+    roles: {
+      main: { label: 'Kimi-K2.5 UD-Q3_K_XL / Qwen3.5-397B Q4', match: ['kimi-k2.5', 'qwen3.5-397b'], why: 'Kimi-K2.5 Q3 约 480GB，320GB 需部分卸载；397B Q4 约 220GB 更稳。两者都适合超长上下文/复杂规划。', alt: 'DeepSeek-V3.2 Q3 / GLM-5.1 IQ4_XS。', download: 'unsloth/Kimi-K2.5-GGUF · UD-Q3_K_XL' },
+      coder: { label: 'Qwen3-Coder-480B-A35B Q4_K_XL', match: ['qwen3-coder-480b'], why: '480B Q4 约 276GB，320GB 可放；仓库级多文件修复的本地上限。', alt: 'Kimi-K2.5 Q3 / DeepSeek-V3.2 Q4（430GB 需 512GB）。', download: 'unsloth/Qwen3-Coder-480B-GGUF · Q4_K_XL' },
+      vision: { label: 'Qwen3.5-397B Q4 + mmproj / Gemini 3.1 Pro', match: ['qwen3.5-397b'], why: '本地 397B 视觉做长视频；云端 Gemini 3.1 Pro 仍是多模态质量上限。', download: 'Qwen3.5-397B-A17B · Q4 + mmproj' },
+      embedding: { label: 'Qwen3-Embedding-8B Q8', match: ['qwen3-embedding-8b'], why: '8B 建库；多路并发可复制实例。' },
+      rerank: { label: 'Qwen3-Reranker-8B Q8', match: ['qwen3-reranker-8b'], why: '8B 重排。' },
+      asr: { label: 'Whisper large-v3 / Qwen3-ASR-1.7B', match: ['qwen3-asr'], why: '本地多语种 Whisper；中文实时 Qwen3-ASR。' },
+      image: { label: 'FLUX.2 dev / Qwen-Image', external: true, why: '批量高分辨率本地出图；商用授权确认。' },
+      video: { label: 'Wan2.2 14B / LTX-2.3 22B / Veo 3.1', external: true, why: '本地 14B/22B；长片一致性接云端。' },
+    },
+  },
+  cloud: {
+    label: '云端旗舰 / 不限本地硬件',
+    summary: '本地只保留 9B 快路由与轻量工具；主智能体、代码审阅、视觉、长视频走云端旗舰，按质量优先。',
+    roles: {
+      main: { label: 'Claude Opus 5 / GPT-5.6 Sol / Gemini 3.1 Pro', external: true, why: 'Arena/工具调用与长任务规划的第一梯队；本地 9B 只做路由和离线兜底。', alt: 'Qwen3.5-397B-A17B（可本地/私有云）。' },
+      coder: { label: 'Claude Opus 5 / GPT-5.6 Sol / Grok 4.6', external: true, why: 'SWE-bench Verified 公开榜前三（97% / 96.2% / 95.6%）；复杂仓库修复优先云端。', alt: 'GLM-5.3 95.4% / DeepSeek V4 Pro / Qwen3-Coder-480B 本地。' },
+      vision: { label: 'Gemini 3.1 Pro / Claude Opus 5', external: true, why: '长视频、复杂截图和多图推理优先 Gemini/Claude；本地 9B+mmproj 做离线 OCR。' },
+      embedding: { label: 'Qwen3-Embedding-8B / Gemini Embedding 2', external: true, why: '大批量建库用云端嵌入；敏感数据留在本地 8B。' },
+      rerank: { label: 'Qwen3-Reranker-8B / Cohere Rerank 3.5', external: true, why: '代码/中文重排本地 8B 足够；跨语种可用 Cohere。' },
+      asr: { label: 'Whisper large-v3 / Qwen3-ASR-Flash', external: true, why: '多语种/噪声会议用 Whisper；中文实时用 Qwen3-ASR。' },
+      image: { label: 'FLUX.2 pro / Qwen-Image / GPT Image 2', external: true, why: '文字海报优先 Qwen-Image，写实优先 FLUX.2 pro；按商用授权选。' },
+      video: { label: 'Veo 3.1 / Sora 2 / Kling 2.5', external: true, why: '长镜头、角色一致性优先云端；本地 Wan2.2 做离线草稿。' },
+    },
+  },
 };
 
 function norm(s) { return String(s || '').toLowerCase().replace(/\\/g, '/'); }
@@ -211,16 +294,52 @@ function familyKey(name) {
   const mm = n.match(/mmproj[-_.]?(qwen[0-9.]*[-_.]?[0-9.]+b)/);
   return mm ? mm[1].replace(/[_.]/g, '-') : '';
 }
-function hasModel(models, patterns) {
-  return (models || []).find(m => !m.mmproj && patterns.some(p => norm(m.name).includes(p))) || null;
+function hasModel(models, patterns, label) {
+  const candidates = (models || []).filter(m => !m.mmproj && patterns.some(p => norm(m.name).includes(p)));
+  if (!candidates.length) return null;
+  const q = quantOf(label);
+  if (!q) return candidates[0];
+  return candidates.find(m => quantOf(m.name) === q) || candidates[0];
+}
+function quantOf(s) {
+  const m = String(s || '').match(/q(\d+(?:_[a-z0-9]+)?)/i);
+  return m ? m[1].toUpperCase() : '';
 }
 function modelText(m, fallback) {
   if (!m) return '未安装 · 推荐 ' + fallback;
   return (m.name || fallback) + ' · ' + ((m.size || 0) / 1024 / 1024 / 1024).toFixed(2) + 'GB';
 }
+function downloadUrlFor(label) {
+  const l = String(label || '');
+  const rules = [
+    [/Qwen3\.5-9B Q4_K_M/, 'https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf'],
+    [/Qwen3\.5-9B Q8_0/, 'https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q8_0.gguf'],
+    [/mmproj-BF16|mmproj-F16|9B \+ mmproj/, 'https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/main/mmproj-F16.gguf'],
+    [/Qwen3\.6-27B Q8_0/, 'https://hf-mirror.com/unsloth/Qwen3.6-27B-GGUF/resolve/main/Qwen3.6-27B-Q8_0.gguf'],
+    [/Qwen3-Coder-Next 80B-A3B Q4_K_M/, 'https://hf-mirror.com/unsloth/Qwen3-Coder-Next-GGUF/resolve/main/Qwen3-Coder-Next-Q4_K_M.gguf'],
+    [/Qwen3-Coder-Next 80B-A3B Q6_K/, 'https://hf-mirror.com/unsloth/Qwen3-Coder-Next-GGUF'],
+    [/Qwen3\.5-397B-A17B Q3_K/, 'https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF'],
+    [/Qwen3\.5-397B Q4|397B Q4/, 'https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF'],
+    [/Qwen3-Coder-480B-A35B Q2_K/, 'https://hf-mirror.com/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF'],
+    [/Qwen3-Coder-480B-A35B Q4_K_XL/, 'https://hf-mirror.com/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF'],
+    [/Kimi-K2\.5 UD-Q3_K_XL/, 'https://hf-mirror.com/unsloth/Kimi-K2.5-GGUF'],
+    [/Qwen3-Embedding-8B/, 'https://hf-mirror.com/Qwen/Qwen3-Embedding-8B-GGUF/resolve/main/Qwen3-Embedding-8B-Q8_0.gguf'],
+    [/Qwen3-Embedding-0\.6B/, 'https://hf-mirror.com/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/main/Qwen3-Embedding-0.6B-Q8_0.gguf'],
+    [/Qwen3-Reranker-8B/, 'https://hf-mirror.com/mradermacher/Qwen3-Reranker-8B-GGUF/resolve/main/Qwen3-Reranker-8B.Q8_0.gguf'],
+    [/Qwen3-Reranker-0\.6B/, 'https://hf-mirror.com/Qwen/Qwen3-Reranker-0.6B-GGUF'],
+    [/Qwen3-ASR-1\.7B/, 'https://huggingface.co/Qwen/Qwen3-ASR-1.7B'],
+    [/Whisper large-v3/, 'https://huggingface.co/openai/whisper-large-v3'],
+  ];
+  const hit = rules.find(([re]) => re.test(l));
+  return hit ? hit[1] : '';
+}
 function detectProfile(hardware, gpu) {
   const ram = Number(hardware && hardware.memGB) || 0;
   const vram = Number(gpu && gpu.vramGB) || 0;
+  if (vram >= 300) return 'gpu320';
+  if (vram >= 140) return 'gpu160';
+  if (vram >= 70) return 'gpu80';
+  if (vram >= 44) return 'gpu48';
   if (vram >= 30) return 'gpu32';
   if (vram >= 22) return 'gpu24';
   if (vram >= 11) return 'gpu16';
@@ -243,7 +362,7 @@ function advise(opts) {
   for (const key of ROLE_ORDER) {
     const spec = profile.roles[key];
     if (!spec) continue;
-    let found = spec.external || spec.reuse ? null : hasModel(models, spec.match || []);
+    let found = spec.external || spec.reuse ? null : hasModel(models, spec.match || [], spec.label);
     // 视觉必须同时有同家族 mmproj；只有文本权重不能算“视觉可用”。
     if (found && key === 'vision') {
       const fk = familyKey(found.name);
@@ -253,7 +372,7 @@ function advise(opts) {
     let status = 'missing';
     if (spec.external) status = 'external';
     else if (spec.reuse) status = 'reuse';
-    else if (found) status = 'installed';
+    else if (found) status = quantOf(spec.label) && quantOf(found.name) !== quantOf(spec.label) ? 'nearby' : 'installed';
     if (found && key === 'main') mainFound = found;
     if (found && key === 'vision') visionFound = found;
     roles.push({
@@ -262,7 +381,9 @@ function advise(opts) {
       label: spec.label,
       why: spec.why || '',
       alt: spec.alt || '',
+      cloud: WEB_OPTIONS[key] || '',
       download: spec.download || '',
+      downloadUrl: spec.url || downloadUrlFor(spec.label),
       reuse: !!spec.reuse,
       external: !!spec.external,
       status,

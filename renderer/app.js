@@ -20,6 +20,9 @@ const S = {
   currentSources: [],
   pendingPrompt: null,
   pendingConfirm: null,
+  catalog: null,
+  downloads: {},
+  lastRunError: false,
 };
 
 let monacoEditor = null;
@@ -428,13 +431,14 @@ function clearChat() {
 function renderWelcome() {
   $('#messages').innerHTML = `
     <div class="welcome" id="welcome">
-      <div class="welcome-title">👋 本地模型，随时开工</div>
-      <div class="welcome-sub" id="welcomeSub">${S.settings && S.settings.chatModel ? '模型已选：' + esc(S.settings.chatModel.split(/[\\/]/).pop()) + '。直接说需求，或点下面的快捷入口。' : '先在「设置 → 模型」里选一个 GGUF 文件，然后直接说需求。'}</div>
+      <div class="welcome-kicker">LOCAL WORKSPACE</div>
+      <div class="welcome-title">今天想做什么？</div>
+      <div class="welcome-sub" id="welcomeSub">${S.settings && S.settings.chatModel ? '模型已选：' + esc(S.settings.chatModel.split(/[\\/]/).pop()) + '。直接说需求，或点下面的快捷入口。' : '选择一个模型，然后直接说需求。文件可读可写，联网前会明确提示。'}</div>
       <div class="quick-row">
-        <button class="quick" data-prompt="联网查一下今天最新的 AI 编程工具动态，并给出来源">联网查资料</button>
-        <button class="quick" data-prompt="看一下我的工作区代码结构，告诉我主要文件是做什么的">看看我的代码</button>
-        <button class="quick" data-prompt="帮我在工作区写一个新文件，并说明用途">写个新文件</button>
-        <button class="quick" data-prompt="解释下面这段报错，并给出修复步骤：">解释报错</button>
+        <button class="quick" data-prompt="联网查一下今天最新的 AI 编程工具动态，并给出来源"><span class="quick-t">查最新资料</span><span class="quick-d">多路联网检索并核对来源</span></button>
+        <button class="quick" data-prompt="看一下我的工作区代码结构，告诉我主要文件是做什么的"><span class="quick-t">读懂我的代码</span><span class="quick-d">扫描目录、生成项目地图</span></button>
+        <button class="quick" data-prompt="帮我在工作区写一个新文件，并说明用途"><span class="quick-t">新建一个文件</span><span class="quick-d">直接写入工作区并说明用途</span></button>
+        <button class="quick" data-prompt="解释下面这段报错，并给出修复步骤："><span class="quick-t">解释报错</span><span class="quick-d">定位原因并给出修复步骤</span></button>
       </div>
     </div>`;
   $$('.quick').forEach(b => b.addEventListener('click', () => { $('#input').value = b.dataset.prompt; $('#input').focus(); autoGrow(); }));
@@ -606,6 +610,8 @@ async function send() {
   S.attachments = [];
   renderAttachments();
   if ($('#welcome')) $('#welcome').remove();
+  runReset();
+  runState('思考中', 'running');
 
   addMessage('user', text || '[附件]', { sources: [] });
   if ($('#chatTitle').textContent === '新对话' && text) $('#chatTitle').textContent = text.slice(0, 48);
@@ -622,7 +628,7 @@ async function send() {
   const assistantMsg = { role: 'assistant', text: '', sources: [], tools: [] };
   S.messages.push(assistantMsg);
   const aid = id;
-  S.assistants.set(aid, { el: assistant, msg: assistantMsg, content: '', thinking: '', streamingDone: false, renderRaf: 0 });
+  S.assistants.set(aid, { el: assistant, msg: assistantMsg, content: '', best: '', thinking: '', streamingDone: false, renderRaf: 0 });
 
   const useResearch = $('#chipResearch').classList.contains('on');
   const useKb = $('#chipKb').classList.contains('on');
@@ -644,17 +650,55 @@ async function send() {
   } catch (e) {
     const a = S.assistants.get(aid);
     if (a) a.el.body.innerHTML = '<span style="color:#ff9b9b">' + esc(e.message) + '</span>';
+    S.lastRunError = true;
+    runState('失败', '');
     toast(e.message, true);
   } finally {
     S.streaming = false;
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
+    runState(S.lastRunError ? '失败' : '完成', S.lastRunError ? '' : 'ok');
+    S.lastRunError = false;
     if (S.followStream || nearBottom()) scrollBottom();
     if (S.sessionId) {
       await api.invoke('sessions:save', { id: S.sessionId, messages: S.messages.filter(m => m.role !== 'system'), title: S.messages.find(m => m.role === 'user') ? S.messages.find(m => m.role === 'user').text.slice(0, 20) : '新对话' });
       refreshSessionSidebar();
     }
   }
+}
+
+function runState(text, kind) {
+  const st = $('#runStatus');
+  if (st) { st.textContent = text; st.className = kind || ''; }
+  const empty = $('#runList .run-empty');
+  if (empty && text) empty.textContent = text === '思考中' ? '模型正在思考…' : text === '生成中' ? '正在输出正文…' : text === '执行工具' ? '正在执行工具…' : text;
+}
+function runReset() {
+  const list = $('#runList');
+  if (!list) return;
+  list.innerHTML = '<div class="run-empty">正在准备任务…</div>';
+  runState('准备', 'running');
+}
+function runAdd(name, ok, meta) {
+  const list = $('#runList');
+  if (!list) return;
+  const empty = list.querySelector('.run-empty');
+  if (empty) empty.remove();
+  if (ok !== null && ok !== undefined) {
+    const running = Array.from(list.querySelectorAll('.run-step.running')).reverse().find(x => x.dataset.name === name);
+    if (running) {
+      running.className = 'run-step ' + (ok === false ? 'fail' : 'ok');
+      running.querySelector('.rs-meta').textContent = ok === false ? '失败' : '完成';
+      if (meta) running.querySelector('.rs-meta').title = meta;
+      return;
+    }
+  }
+  const row = document.createElement('div');
+  row.className = 'run-step ' + (ok === false ? 'fail' : ok === true ? 'ok' : 'running');
+  row.dataset.name = name || '';
+  row.innerHTML = `<div class="rs-line"><span class="rs-name">${esc(name || '工具')}</span><span class="rs-meta">${esc(ok === false ? '失败' : ok === true ? '完成' : '执行中')}</span></div>${meta ? `<div class="rs-meta">${esc(meta)}</div>` : ''}`;
+  list.appendChild(row);
+  list.scrollTop = list.scrollHeight;
 }
 
 function retryMessage(wrap) {
@@ -684,6 +728,36 @@ function autoGrow() {
 $('#input').addEventListener('input', autoGrow);
 $('#btnHistory').addEventListener('click', () => { refreshHistory(); openModal('historyModal'); });
 $('#btnNew').addEventListener('click', newChat);
+$('#modelPill').addEventListener('click', () => { switchView('settings'); setTimeout(() => $('#card-model') && $('#card-model').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); });
+$('#btnModelLibrary').addEventListener('click', () => { switchView('settings'); setTimeout(() => $('#card-library') && $('#card-library').scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); });
+$('#btnRunToggle').addEventListener('click', () => {
+  const p = $('#runPanel');
+  if (!p) return;
+  p.classList.toggle('hidden');
+  $('#btnRunToggle').classList.toggle('on', !p.classList.contains('hidden'));
+});
+$$('.settings-nav-btn').forEach(b => b.addEventListener('click', () => {
+  $$('.settings-nav-btn').forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  const t = document.getElementById(b.dataset.target);
+  if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}));
+const settingsScroller = document.querySelector('.settings-main');
+if (settingsScroller) {
+  let navTick = 0;
+  settingsScroller.addEventListener('scroll', () => {
+    if (navTick) return;
+    navTick = requestAnimationFrame(() => {
+      navTick = 0;
+      const cards = $$('.settings-main .setting-card');
+      const top = settingsScroller.getBoundingClientRect().top + 24;
+      let cur = cards[0];
+      for (const c of cards) if (c.getBoundingClientRect().top <= top) cur = c;
+      if (!cur) return;
+      $$('.settings-nav-btn').forEach(x => x.classList.toggle('active', x.dataset.target === cur.id));
+    });
+  });
+}
 $('#btnSideNew').addEventListener('click', newChat);
 $('#btnSideHistory').addEventListener('click', () => { refreshHistory(); openModal('historyModal'); });
 $('#btnToggleSide').addEventListener('click', toggleChatSide);
@@ -718,11 +792,18 @@ $('#chipAgent').addEventListener('click', e => e.currentTarget.classList.toggle(
 
 // ---------------------------------------------------------------- 流事件
 
+function isProcessPlaceholder(text) {
+  const s = String(text || '').trim();
+  return /(已读取|已抓取|已搜索|命中页正文|命中页面|正在读取|正在抓取)/.test(s) && s.length <= 120;
+}
+
 api.on('chat:event', ev => {
   const a = S.assistants.get(ev.id);
   if (!a) return;
   if (ev.type === 'delta') {
+    runState('生成中', 'running');
     a.content = cleanForDisplay(ev.text || '');
+    if (a.content.trim() && !isProcessPlaceholder(a.content) && a.content.length > (a.best || '').length) a.best = a.content;
     scheduleStreamRender(a);
   } else if (ev.type === 'thinking') {
     a.thinking = ev.text || '';
@@ -737,10 +818,16 @@ api.on('chat:event', ev => {
     }
     th.querySelector('pre').textContent = a.thinking.slice(-2500);
   } else if (ev.type === 'tool') {
+    const ok = ev.tool && ev.tool.result ? !!ev.tool.result.ok : null;
+    runAdd(ev.tool && ev.tool.name ? ev.tool.name : '工具', ok, ok === false ? (ev.tool.result.error || '') : '');
+    runState('执行工具', 'running');
     const chip = document.createElement('div');
-    chip.className = 'tool-chip';
-    chip.textContent = '🔧 ' + (ev.tool && ev.tool.name ? ev.tool.name : '工具') + (ev.tool && ev.tool.result ? (ev.tool.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
-    a.el.bub.insertBefore(chip, a.el.body);
+    chip.className = 'tool-chip' + (ok === false ? ' fail' : !ev.tool.result ? ' pending' : '');
+    chip.dataset.tool = (ev.tool && ev.tool.name) || '工具';
+    const prev = Array.from(a.el.bub.querySelectorAll('.tool-chip.pending')).reverse().find(x => x.dataset.tool === chip.dataset.tool);
+    chip.textContent = '🔧 ' + chip.dataset.tool + (ev.tool && ev.tool.result ? (ev.tool.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
+    if (prev) { prev.className = chip.className; prev.textContent = chip.textContent; }
+    else a.el.bub.insertBefore(chip, a.el.body);
     a.msg.tools.push(ev.tool);
     const files = ev.tool && ev.tool.result && ev.tool.result.ok ? ev.tool.result.files : null;
     if (Array.isArray(files) && files.length) renderToolMedia(a.el.bub, files, ev.tool.name);
@@ -757,8 +844,8 @@ api.on('chat:event', ev => {
     const finalText = String(ev.text || '').trim();
     // 有些模型在工具轮结束时只回一句“已读取命中页正文”之类的过程占位。
     // 这时保留屏幕上已经流式显示的真实正文，避免回答突然被一行占位替换。
-    const metaOnly = /(已读取|已抓取|已搜索|命中页正文|命中页面|正在读取|正在抓取)/.test(finalText) && finalText.length <= 120;
-    a.content = metaOnly && a.content.trim() ? a.content : (finalText || a.content);
+    const metaOnly = isProcessPlaceholder(finalText);
+    a.content = metaOnly ? (a.best || a.content) : (finalText || a.content);
     a.lastRendered = a.content;
     a.el.body.innerHTML = md(a.content);
     a.msg.text = a.content;
@@ -794,6 +881,7 @@ api.on('chat:event', ev => {
     }
     S.assistants.delete(ev.id);
     S.streaming = false;
+    runState('完成', 'ok');
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
     if (S.followStream || nearBottom()) scrollBottom();
@@ -802,6 +890,7 @@ api.on('chat:event', ev => {
     a.msg.text = ev.error || '出错了';
     S.assistants.delete(ev.id);
     S.streaming = false;
+    runState('失败', '');
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
   }
@@ -838,6 +927,23 @@ $('#btnAttach').addEventListener('click', async () => {
   } else toast((r && r.error) || '读取图片失败', true);
 });
 let mediaBusy = false;
+['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
+document.addEventListener('drop', e => {
+  const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+  if (!files.length) return;
+  const imgs = files.filter(f => /^image\//.test(f.type));
+  if (!imgs.length) { toast('这里只接收图片；音频/视频请用「音视频」按钮', true); return; }
+  for (const f of imgs.slice(0, 8)) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const comma = dataUrl.indexOf(',');
+      S.attachments.push({ type: 'image', name: f.name, data: dataUrl.slice(comma + 1), mime: f.type, path: f.path || '' });
+      renderAttachments();
+    };
+    reader.readAsDataURL(f);
+  }
+});
 $('#btnMedia').addEventListener('click', async () => {
   if (mediaBusy) { toast('正在转写，请稍等…'); return; }
   const p = await api.invoke('dialog:media');
@@ -1168,6 +1274,129 @@ async function refreshTools() {
   if (hint) hint.textContent = list.length ? '已加载 ' + list.length + ' 个可调用工具' : '';
 }
 
+async function refreshModelLibrary() {
+  const lib = $('#modelLibrary');
+  if (!lib) return;
+  const r = await api.invoke('models:catalog');
+  if (!r || !r.ok) {
+    lib.innerHTML = '<div class="run-empty">模型库读取失败：' + esc((r && r.error) || '未知错误') + '</div>';
+    return;
+  }
+  S.catalog = r.packs || [];
+  const dir = $('#modelLibDir');
+  if (dir) dir.textContent = r.dir || '未设置模型目录';
+  lib.innerHTML = '';
+  for (const p of S.catalog) {
+    const files = p.files || [];
+    const have = files.filter(f => f.installed).length;
+    const allHave = files.length > 0 && have === files.length;
+    const prog = S.downloads[p.id];
+    const near = p.nearby || [];
+    const card = document.createElement('div');
+    card.className = 'model-card';
+    const roleNames = { main: '主模型', embed: '嵌入', rerank: '重排', asr: '语音', vision: '视觉', code: '代码', image: '图片', video: '视频' };
+    const bytesOf = x => Math.round((x && (x.sizeGB || x.totalGB) || 0) * 1024 * 1024 * 1024);
+    card.innerHTML = `<div class="mc-head"><div><div class="mc-title">${esc(p.title || p.id)}</div><div class="mc-meta">${esc(roleNames[p.role] || p.role)} · ${esc(p.tier || '')} · ${sizeText(bytesOf(p))}</div></div><span class="mc-badge ${allHave ? 'on' : ''}">${allHave ? '已安装' : have ? have + '/' + files.length + ' 个文件' : near.length ? '本机有同族' : '未安装'}</span></div>
+      <div class="mc-files">${files.map(f => `<div class="mc-file ${f.installed ? 'on' : ''}"><span>${esc(f.name)}</span><span>${sizeText(bytesOf(f))}${f.installed ? ' · 已就位' : ''}</span></div>`).join('')}</div>
+      ${near.length ? `<div class="mc-file on"><span>本机同族：${esc(near[0].name)}</span><span>${near[0].sizeGB}GB</span></div>` : ''}
+      ${p.why ? `<div class="mc-why">${esc(p.why)}</div>` : ''}
+      <div class="model-progress ${prog ? '' : 'hidden'}"><div class="mp-bar"><div class="mp-fill" style="width:${prog ? Math.max(1, Math.round(prog.percent || 0)) : 0}%"></div></div><div class="mp-text">${prog ? esc(prog.file || '准备中') + ' · ' + Math.round(prog.percent || 0) + '% · ' + sizeText(prog.bytes || 0) + ' / ' + sizeText(prog.total || 0) : ''}</div></div>
+      <div class="mc-foot">
+        ${allHave ? '<button class="small-btn" data-use="' + esc(p.id) + '">填入设置</button>' : '<button class="small-btn" data-download="' + esc(p.id) + '" ' + (prog || !files.length ? 'disabled' : '') + '>下载</button>'}
+        ${!allHave && near.length ? '<button class="small-btn" data-use-nearby="' + esc(p.id) + '">用本机同族</button>' : ''}
+        ${files[0] && files[0].url ? '<a class="mc-src" href="' + esc(files[0].url) + '" target="_blank" rel="noreferrer">源文件</a>' : ''}
+        ${prog ? '<button class="small-btn" data-cancel="' + esc(p.id) + '">取消</button>' : ''}
+        ${prog && prog.error ? '<span class="mc-error">' + esc(prog.error) + '</span>' : ''}
+      </div>`;
+    lib.appendChild(card);
+  }
+}
+
+async function downloadPack(id) {
+  if (S.downloads[id]) return;
+  S.downloads[id] = { percent: 0, file: '', bytes: 0, total: 0 };
+  await refreshModelLibrary();
+  const r = await api.invoke('models:download', { id });
+  delete S.downloads[id];
+  await refreshModelLibrary();
+  if (r && r.ok) {
+    S.settings = await api.invoke('settings:get');
+    toast('模型下载完成，已刷新可选列表');
+    refreshModels();
+  } else {
+    toast((r && r.error) || '下载失败', true);
+  }
+}
+
+function bindModelLibrary() {
+  const lib = $('#modelLibrary');
+  if (!lib) return;
+  lib.addEventListener('click', async e => {
+    const use = e.target.closest('[data-use]');
+    if (use) {
+      const pack = (S.catalog || []).find(p => p.id === use.dataset.use);
+      if (!pack) return;
+      const files = (pack.files || []).filter(f => f.installed);
+      if (pack.role === 'embed' || pack.role === 'rerank') {
+        S.settings.embeddingModel = files[0].path;
+      } else if (pack.role === 'main' || pack.role === 'vision') {
+        const main = files.find(f => !f.mmproj);
+        const mm = files.find(f => f.mmproj);
+        if (main) S.settings.chatModel = main.path;
+        if (mm) S.settings.mmproj = mm.path;
+      } else {
+        toast('该模型属于「' + (pack.role || '其他') + '」角色，当前设置页只填主模型/嵌入模型', true);
+        return;
+      }
+      S.settings = await api.invoke('settings:save', S.settings);
+      refreshModels();
+      toast('已填入设置，可在上方模型方案里核对');
+      return;
+    }
+    const dl = e.target.closest('[data-download]');
+    if (dl) { downloadPack(dl.dataset.download); return; }
+    const nb = e.target.closest('[data-use-nearby]');
+    if (nb) {
+      const pack = (S.catalog || []).find(p => p.id === nb.dataset.useNearby);
+      if (!pack || !pack.nearby || !pack.nearby.length) return;
+      const near = pack.nearby[0];
+      if (pack.role === 'main' || pack.role === 'vision') {
+        S.settings.chatModel = near.path;
+      } else if (pack.role === 'embed' || pack.role === 'rerank') {
+        S.settings.embeddingModel = near.path;
+      } else {
+        toast('同族文件属于代码/其他角色，暂不填入主模型', true);
+        return;
+      }
+      S.settings = await api.invoke('settings:save', S.settings);
+      refreshModels();
+      toast('已填入本机同族模型：' + near.name);
+      return;
+    }
+    const cancel = e.target.closest('[data-cancel]');
+    if (cancel) {
+      await api.invoke('models:downloadCancel', cancel.dataset.cancel);
+      toast('已请求取消下载');
+    }
+  });
+  api.on('models:download', d => {
+    S.downloads[d.id] = { percent: d.status === 'done' ? 100 : (d.percent || 0), file: d.file || '', bytes: d.received || 0, total: d.total || 0, error: d.error || '' };
+    const card = lib.querySelector('[data-download="' + d.id + '"], [data-cancel="' + d.id + '"]');
+    const holder = card ? card.closest('.model-card') : null;
+    if (holder) {
+      const box = holder.querySelector('.model-progress');
+      if (box) box.classList.remove('hidden');
+      const fill = holder.querySelector('.mp-fill');
+      if (fill) fill.style.width = Math.max(1, Math.round(S.downloads[d.id].percent)) + '%';
+      const text = holder.querySelector('.mp-text');
+      if (text) text.textContent = (d.file || '准备中') + ' · ' + Math.round(S.downloads[d.id].percent) + '% · ' + sizeText(d.received || 0) + ' / ' + sizeText(d.total || 0);
+      if (d.status === 'done' || d.status === 'error') refreshModelLibrary();
+    } else {
+      refreshModelLibrary();
+    }
+  });
+}
+
 async function refreshModels() {
   const dirs = (S.settings && S.settings.modelDirs) || [];
   const r = await api.invoke('models:scan', dirs);
@@ -1203,19 +1432,47 @@ async function refreshModels() {
   if (S.settings.embeddingModel) em.value = S.settings.embeddingModel;
   if (chat.value) refreshModelProfile();
   refreshAdvice();
+  refreshModelLibrary();
+}
+
+function renderModelPlan(r) {
+  const box = $('#modelPlan');
+  if (!box) return;
+  const state = { installed: ['已安装', 'on'], missing: ['推荐·待下载', 'miss'], nearby: ['同族可用', 'miss'], reuse: ['复用主模型', ''], external: ['外部/需 GPU', 'ext'] };
+  box.innerHTML = '';
+  for (const x of r.roles || []) {
+    const [label, cls] = state[x.status] || ['—', ''];
+    const card = document.createElement('div');
+    card.className = 'plan-card';
+    card.innerHTML = `<div class="pc-head"><span class="pc-role">${esc(x.title)}</span><span class="pc-state ${cls}">${label}</span></div>
+      <div class="pc-model">${esc(x.label)}</div>
+      ${x.status === 'nearby' && x.found ? `<div class="pc-near">本机同族：${esc(x.found.name)}</div>` : ''}
+      ${x.cloud ? `<div class="pc-cloud">全网备选：${esc(x.cloud)}</div>` : ''}
+      ${x.alt ? `<div class="pc-alt">次级：${esc(x.alt)}</div>` : ''}
+      ${x.why ? `<div class="pc-why">${esc(x.why)}</div>` : ''}
+      ${x.downloadUrl ? `<a class="pc-link" href="${esc(x.downloadUrl)}" target="_blank" rel="noreferrer">下载 / 查看源文件</a>` : ''}`;
+    box.appendChild(card);
+  }
 }
 
 async function refreshAdvice() {
   const out = $('#advisorOut');
-  if (!out) return;
-  out.textContent = '正在按硬件评估推荐组合…';
+  const plan = $('#modelPlan');
+  if (!out && !plan) return;
+  if (out) out.textContent = '正在按硬件评估推荐组合…';
+  if (plan) plan.innerHTML = '<div class="run-empty">正在评估项目功能与模型…</div>';
   const profile = $('#setModelProfile').value || (S.settings && S.settings.modelProfile) || 'auto';
   const r = await api.invoke('models:advice', { profile });
-  if (!r || !r.ok) { out.textContent = (r && r.error) || '评估失败'; return; }
+  if (!r || !r.ok) {
+    if (out) out.textContent = (r && r.error) || '评估失败';
+    if (plan) plan.innerHTML = '<div class="run-empty">评估失败：' + esc((r && r.error) || '未知错误') + '</div>';
+    return;
+  }
   S.advice = r;
+  renderModelPlan(r);
   const hw = r.hardware || {};
   const gpu = r.gpu ? `${r.gpu.name} · ${r.gpu.vramGB}GB 显存` : '未检测到 NVIDIA 显存（按 CPU 档）';
-  const mark = { installed: '● 已安装', missing: '○ 未安装', reuse: '↺ 复用主模型', external: '↗ 外部/需 GPU' };
+  const mark = { installed: '● 已安装', missing: '○ 未安装', nearby: '◐ 同族可用', reuse: '↺ 复用主模型', external: '↗ 外部/需 GPU' };
   const lines = [];
   lines.push(`硬件：${hw.cpu || '未知'} · ${hw.memGB || '?'}GB 内存 · ${gpu}`);
   lines.push(`档位：${r.profileLabel} — ${r.summary}`);
@@ -1223,7 +1480,9 @@ async function refreshAdvice() {
   for (const x of r.roles || []) {
     lines.push(`${mark[x.status] || '·'} ${x.title}：${x.label}${x.status === 'installed' ? '（本机：' + x.shown + '）' : ''}`);
     if (x.status === 'missing' && x.download) lines.push(`    下载：${x.download}`);
-    if (x.alt) lines.push(`    备选：${x.alt}`);
+    if (x.downloadUrl) lines.push(`    源文件：${x.downloadUrl}`);
+    if (x.alt) lines.push(`    本地备选：${x.alt}`);
+    if (x.cloud) lines.push(`    全网备选：${x.cloud}`);
     if (x.why) lines.push(`    理由：${x.why}`);
   }
   if (r.warnings && r.warnings.length) lines.push('注意：' + r.warnings.join('；'));
@@ -1232,7 +1491,7 @@ async function refreshAdvice() {
   lines.push(patchKeys.length
     ? '可选：把本机已存在的同名推荐文件填入设置（' + patchKeys.map(k => patchLabel[k] || k).join(' / ') + '），不改变上面的推荐组合。'
     : '上面的推荐文件本机还没有；先按“下载”项获取，再扫描模型。');
-  out.textContent = lines.join('\n');
+  if (out) out.textContent = lines.join('\n');
 }
 
 async function applyAdvice() {
@@ -1417,6 +1676,23 @@ $('#btnModelEval').addEventListener('click', refreshModelProfile);
 $('#btnModelAdvice').addEventListener('click', refreshAdvice);
 $('#btnApplyAdvice').addEventListener('click', applyAdvice);
 $('#setModelProfile').addEventListener('change', refreshAdvice);
+$('#setRemotePreset').addEventListener('change', e => {
+  const v = e.target.value;
+  if (!v) return;
+  const base = $('#setRemoteBase'), model = $('#setRemoteModel'), prov = $('#setProvider');
+  const map = {
+    deepseek: ['https://api.deepseek.com/v1', 'deepseek-chat'],
+    qwen: ['https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
+    glm: ['https://open.bigmodel.cn/api/paas/v4', 'glm-4.6'],
+    openrouter: ['https://openrouter.ai/api/v1', ''],
+  };
+  if (map[v]) {
+    base.value = map[v][0];
+    model.value = map[v][1];
+    if (prov) prov.value = 'remote';
+    toast('已填入预设地址；Key 需要你自己填');
+  }
+});
 $('#btnPickApkDir').addEventListener('click', async () => {
   const dir = await api.invoke('dialog:folder');
   if (dir) $('#setApkDir').value = dir;
@@ -1758,6 +2034,21 @@ async function init() {
   S.settings = S.info.settings;
   fillSettings();
   refreshModels();
+  bindModelLibrary();
+  const imp = $('#btnModelLibImportKnown');
+  if (imp) imp.addEventListener('click', async () => {
+    const r = await api.invoke('models:importKnown');
+    if (r && r.ok) {
+      S.settings = await api.invoke('settings:get');
+      renderModelDirs(); await refreshModels();
+      toast('已导入本机模型目录：' + ((r.dirs && r.dirs[0]) || ''));
+    } else toast((r && r.error) || '没有找到可导入的模型目录', true);
+  });
+  const openDir = $('#btnOpenModelDir');
+  if (openDir) openDir.addEventListener('click', async () => {
+    const r = await api.invoke('models:openDir');
+    if (!r || !r.ok) toast((r && r.error) || '打开目录失败', true);
+  });
   const idx = await api.invoke('sessions:list');
   if (idx && idx.items && idx.items.length) {
     const id = idx.cur || idx.items[0].id;
@@ -1799,5 +2090,11 @@ async function init() {
 }
 
 window.addEventListener('error', e => { toast(e.message, true); });
+document.addEventListener('click', e => {
+  const a = e.target && e.target.closest ? e.target.closest('a[href^="http"]') : null;
+  if (!a) return;
+  e.preventDefault();
+  api.invoke('app:openExternal', a.href).catch(() => {});
+});
 window.addEventListener('DOMContentLoaded', init);
 
