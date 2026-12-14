@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const store = require('../core/store');
+const project = require('./run_project');
 
 function clean(s) {
   return String(s || '')
@@ -61,6 +62,8 @@ module.exports = {
       apply: { type: 'boolean', description: '是否把 coder 给出的文件直接写入工作区，默认 false；写入前会保留 .bak 备份' },
       force: { type: 'boolean', description: 'reviewer 判定 needs_fix 时仍强制写入，默认 false' },
       review: { type: 'boolean', description: '是否运行 reviewer 子智能体，默认 true' },
+      verify: { type: 'boolean', description: 'apply=true 后是否自动沙盒跑测试/构建做真实验收，默认 true' },
+      verify_task: { type: 'string', enum: ['test', 'build', 'typecheck', 'lint'], description: '自动验收的任务类型，默认 test' },
     },
     required: ['task'],
   },
@@ -154,6 +157,23 @@ module.exports = {
       trace.push('写入：' + applied.filter(x => x.ok).length + '/' + applied.length);
     }
 
+    let verification = null;
+    if (args.apply === true && applied.some(x => x.ok) && args.verify !== false) {
+      if (!(ctx.settings && ctx.settings.allowCodeExec)) {
+        trace.push('自动验收跳过：设置里未允许沙盒执行');
+      } else {
+        try {
+          verification = await project.run({
+            task: String(args.verify_task || 'test'),
+            timeout_sec: Number(ctx.settings && ctx.settings.testTimeoutSec) || 900,
+          }, ctx);
+          trace.push('自动验收：' + (verification.ok ? '通过' : '失败/未识别'));
+        } catch (e) {
+          trace.push('自动验收异常：' + e.message);
+        }
+      }
+    }
+
     const out = [
       '目标：' + String(plan.goal || '').slice(0, 500),
       '规划：' + (Array.isArray(plan.steps) ? plan.steps.map((s, i) => (i + 1) + '. ' + s).join('\n') : '无'),
@@ -163,6 +183,7 @@ module.exports = {
     ];
     if (review) out.push('审查：' + JSON.stringify(review));
     if (applied.length) out.push('写入结果：' + JSON.stringify(applied));
+    if (verification) out.push('自动验收：\n' + String(verification.output || '').slice(0, 6000));
     if (!args.apply) out.push('未写盘：如需落地，显式传 apply=true；建议先看 reviewer 的问题。');
     out.push('子智能体链路：\n' + trace.join('\n'));
     return { ok: true, output: out.join('\n\n') };

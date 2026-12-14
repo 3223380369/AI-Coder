@@ -1,5 +1,17 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.37 更新（项目/代码沙盒执行增强）
+
+- 新增 `core/sandbox.js`：工作区级执行沙盒，统一 cwd、脚本路径和命令绝对路径都锁在工作区内；拦截系统级破坏命令、`..` 越界和常见联网/安装命令（可配置）。
+- 默认隔离每次执行的 HOME/USERPROFILE/TEMP/APPDATA、npm/yarn/pip 缓存到临时目录，避免测试、构建污染用户配置；执行结束自动清理临时 HOME。
+- 新增真实改动文件追踪：每次执行前后扫描工作区，输出 created/modified/deleted 文件；`node_modules/.git/dist/build` 等目录跳过。审计日志写到本地 `sandbox/runs.jsonl`。
+- 新增 `run_project`：自动识别 npm/pnpm/yarn/bun、pytest、Cargo、Go、Maven、Gradle、.NET、Ruby、PHP、Make、CMake，执行 test/build/lint/typecheck/run/install；支持 preview 预览命令、超时、退出码、耗时、stdout/stderr 和改动文件。
+- `run_tests` 改为 `run_project` 的兼容入口，补上“设置未允许执行时必须拒绝”的门禁；`run_command` 也统一走沙盒，不再绕过代码执行开关。
+- `run_code` 扩展 node/python/pwsh/bash/ruby/php/perl/go/rust/java/c/cpp/typescript；编译型语言先编译再执行，临时产物放在工作区 `.aicoder-sandbox` 并清理；Windows 同时有 python/py 时只在解释器缺失时回退。
+- `code_task` 在 `apply=true` 写入成功后默认自动跑测试/构建做验收，失败日志直接回传；可传 `verify=false` 关闭。
+- 设置页新增沙盒参数：隔离 HOME/TEMP、改动追踪、联网命令拦截、扫描文件上限、命令长度上限、内联代码上限、参数个数上限；全部可调，不锁线程/上下文/GPU。
+- 说明：这是桌面工作区沙盒，仍以当前用户权限运行，不等同于虚拟机/容器。APK 侧继续使用 Android 应用私有目录与原生库；EXE 侧可以进一步接 Docker/WSL 容器后端，但本机当前没有 Docker 和 WSL 发行版，未把未验证的后端写成可用。
+
 ## 0.1.36 更新（全部本地档位模型源补全 + Git 仓库同步）
 
 - 本地 10 个硬件档位（CPU16/32、GPU8/16/24/32/48/80/160/320）的 8 个功能角色全部带真实模型源：主智能体、代码、视觉、嵌入、重排、ASR、图片、视频。

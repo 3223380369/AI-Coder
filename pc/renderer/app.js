@@ -670,7 +670,8 @@ async function send() {
 function runState(text, kind) {
   const st = $('#runStatus');
   if (st) { st.textContent = text; st.className = kind || ''; }
-  const empty = $('#runList .run-empty');
+  const list = $('#runList');
+  const empty = list && list.querySelector('.run-empty');
   if (empty && text) empty.textContent = text === '思考中' ? '模型正在思考…' : text === '生成中' ? '正在输出正文…' : text === '执行工具' ? '正在执行工具…' : text;
 }
 function runReset() {
@@ -1211,6 +1212,13 @@ function fillSettings() {
   $('#setWriteCap').value = s.writeCapMb || 2;
   $('#setListCap').value = s.listCap == null ? 300 : s.listCap;
   $('#setAllowCodeExec').checked = !!s.allowCodeExec;
+  $('#setSandboxIsolateEnv').checked = s.sandboxIsolateEnv !== false;
+  $('#setSandboxTrackChanges').checked = s.sandboxTrackChanges !== false;
+  $('#setSandboxBlockNetwork').checked = s.sandboxBlockNetwork !== false;
+  $('#setSandboxTrackLimit').value = s.sandboxTrackLimit == null ? 20000 : s.sandboxTrackLimit;
+  $('#setSandboxCommandMaxChars').value = s.sandboxCommandMaxChars == null ? 6000 : s.sandboxCommandMaxChars;
+  $('#setSandboxMaxCodeKb').value = s.sandboxMaxCodeKb == null ? 1024 : s.sandboxMaxCodeKb;
+  $('#setSandboxMaxArgs').value = s.sandboxMaxArgs == null ? 50 : s.sandboxMaxArgs;
   $('#setCodeTimeout').value = s.codeTimeoutSec || 120;
   $('#setTestTimeout').value = s.testTimeoutSec || 900;
   $('#setApkDir').value = s.apkProjectDir || '';
@@ -1594,6 +1602,13 @@ function collectSettings() {
     writeCapMb: Number($('#setWriteCap').value) || 2,
     listCap: Number($('#setListCap').value) >= 0 ? Number($('#setListCap').value) : 300,
     allowCodeExec: $('#setAllowCodeExec').checked,
+    sandboxIsolateEnv: $('#setSandboxIsolateEnv').checked,
+    sandboxTrackChanges: $('#setSandboxTrackChanges').checked,
+    sandboxBlockNetwork: $('#setSandboxBlockNetwork').checked,
+    sandboxTrackLimit: Math.max(0, Number($('#setSandboxTrackLimit').value) || 0),
+    sandboxCommandMaxChars: Math.max(0, Number($('#setSandboxCommandMaxChars').value) || 0),
+    sandboxMaxCodeKb: Math.max(0, Number($('#setSandboxMaxCodeKb').value) || 0),
+    sandboxMaxArgs: Math.max(0, Number($('#setSandboxMaxArgs').value) || 0),
     codeTimeoutSec: Number($('#setCodeTimeout').value) || 120,
     testTimeoutSec: Number($('#setTestTimeout').value) || 900,
     apkProjectDir: $('#setApkDir').value.trim(),

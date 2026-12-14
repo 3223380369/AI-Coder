@@ -4,10 +4,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const store = require('./store');
-const runner = require('./runner');
 const research = require('./research');
 const media = require('./media');
 const toolbox = require('./toolbox');
+const sandbox = require('./sandbox');
 const memory = require('./memory');
 const intent = require('./intent');
 
@@ -15,7 +15,7 @@ const TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；音视频不读，转写用 audio_transcribe。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
   { type: 'function', function: { name: 'write_file', description: '把完整内容写入工作区文件，覆盖原文件。', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
   { type: 'function', function: { name: 'list_dir', description: '列出工作区目录内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对路径，根目录用 .' } }, required: ['path'] } } },
-  { type: 'function', function: { name: 'run_command', description: '只在本地工作区执行构建、测试、查看文件状态。禁止用它代替联网搜索，禁止执行联网研究命令。', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
+  { type: 'function', function: { name: 'run_command', description: '在工作区沙盒里执行本地构建、测试、查看文件状态；锁定 cwd、过滤危险命令、隔离 HOME/TEMP，并回收退出码与改动文件。不能代替联网搜索。', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
   { type: 'function', function: { name: 'search_web', description: '联网搜索首选工具。查资料、查版本、查新闻、查开源项目时必须用它，多个来源并发检索。', parameters: { type: 'object', properties: { query: { type: 'string' }, max_results: { type: 'integer' } }, required: ['query'] } } },
   { type: 'function', function: { name: 'fetch_url', description: '抓取一个公网网页的正文，仅在搜索摘要不足时使用。', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } } },
 ];
@@ -29,6 +29,7 @@ const TOOL_ALIAS = {
   apply_patch: 'multi_edit', multi_patch: 'multi_edit', batch_edit: 'multi_edit',
   code_index: 'project_index', project_map: 'project_index',
   test: 'run_tests', tests: 'run_tests', run_test: 'run_tests',
+  project_run: 'run_project', run_project_task: 'run_project', project_test: 'run_project', sandbox: 'run_project',
   stat: 'file_info', fileinfo: 'file_info',
   doc_extract: 'document_extract', read_document: 'document_extract',
   http: 'http_request', request: 'http_request',
@@ -47,7 +48,7 @@ const TOOL_PROMPT = `
 扫描当前工作区、项目地图、项目结构、入口文件、测试线索时，用 project_index（或 list_dir），不要用 search_web 去搜索本地项目。
 本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
 一次要改多个文件或多个位置用 multi_edit：先全部校验 old 唯一匹配，任一失败整批不写盘；涉及重命名/批量替换优先用它。
-改完代码用 run_tests 真正跑测试/构建，把退出码和失败日志作为验收；不要只口头说“应该能跑”。
+改完代码用 run_tests 真正跑测试/构建，把退出码和失败日志作为验收；不要只口头说“应该能跑”。需要跑项目脚本、lint、typecheck、启动命令时用 run_project，它会在工作区沙盒里执行并回收真实改动文件。
 核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
 音视频转文字、字幕、听写用 audio_transcribe：本地离线 Paraformer，不联网。转写音视频时只调用 audio_transcribe，禁止用 run_command 跑 python/ffmpeg 做语音识别，禁止用 read_file 读音视频。
 {"tool":"read_file","path":"相对路径"}
@@ -217,7 +218,7 @@ function rmToolBlock(text, raw) {
 const REPEATABLE_TOOLS = new Set([
   'read_file', 'list_dir', 'file_info', 'glob_files', 'grep_files', 'search_web',
   'fetch_url', 'kb_search', 'media_probe', 'document_extract', 'code_outline',
-  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit', 'project_index', 'run_tests',
+  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit', 'project_index', 'run_tests', 'run_project',
 ]);
 const PREFETCH_TOOLS = new Set(['search_web', 'deep_research', 'fetch_url']);
 const LOOP_SENSITIVE = new Set(['search_web', 'fetch_url', 'deep_research', 'http_request']);
@@ -230,7 +231,8 @@ const TOOL_ROUTES = [
   { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['multi_edit', 'edit_file', 'file_info'] },
   { re: /跨文件|多处|批量(?:修改|替换|改写)|一起改|批量重构|rename|重命名/i, names: ['multi_edit', 'project_index', 'code_outline'] },
   { re: /项目结构|项目地图|代码地图|代码索引|架构|入口|哪些文件|文件结构|接手项目|项目分析|代码库/i, names: ['project_index', 'code_outline', 'glob_files'] },
-  { re: /运行测试|跑测试|测试|单测|构建|build|typecheck|lint|ci|验收|验证/i, names: ['run_tests', 'code_task'] },
+  { re: /运行测试|跑测试|测试|单测|构建|build|typecheck|lint|ci|验收|验证/i, names: ['run_tests', 'run_project', 'code_task'] },
+  { re: /沙盒|项目运行|运行项目|执行项目|跑项目|启动项目|开发服务器|dev server|serve|npm run|启动命令/i, names: ['run_project', 'run_tests'] },
   { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
   { re: /研究|查证|多来源|论文|事实核对|调研|deep research/i, names: ['deep_research', 'http_request'] },
   { re: /重构|跨文件|实现功能|修\s*bug|写测试|测试覆盖|code task|子智能体/i, names: ['code_task', 'code_outline', 'glob_files', 'grep_files'] },
@@ -239,11 +241,11 @@ const TOOL_ROUTES = [
   { re: /下载|模型|工具包|断点续传|download/i, names: ['download_file', 'file_info'] },
   { re: /查找|搜索|定位|grep|glob|哪个文件|文件在哪/i, names: ['glob_files', 'grep_files', 'file_info'] },
   { re: /api|接口|webhook|http\s*请求|状态码|响应头/i, names: ['http_request'] },
-  { re: /代码执行|运行代码|验证代码|run code|执行脚本/i, names: ['run_code', 'code_outline'] },
+  { re: /代码执行|运行代码|验证代码|run code|执行脚本|沙盒执行/i, names: ['run_code', 'run_project', 'code_outline'] },
 ];
 
 const EXTRA_TOOL_PRIORITY = [
-  'project_index', 'multi_edit', 'run_tests', 'edit_file', 'file_info', 'document_extract',
+  'project_index', 'multi_edit', 'run_tests', 'run_project', 'run_code', 'edit_file', 'file_info', 'document_extract',
   'audio_transcribe', 'code_task', 'deep_research', 'glob_files', 'grep_files',
   'http_request', 'media_probe', 'kb_search',
 ];
@@ -367,12 +369,22 @@ async function execTool(tool, ctx) {
     }
     if (tool.tool === 'run_command') {
       const command = String(tool.command || '');
+      if (!settings.allowCodeExec) return { ok: false, output: '沙盒执行未启用：到「设置 → 工具与动态参数」勾选“允许沙盒执行项目与代码”并保存。' };
       if (ctx.researchDone && /(?:curl|wget|Invoke-WebRequest|git\s+ls-remote|gh\s+api|api\.github\.com|https?:\/\/)/i.test(command)) {
         return { ok: false, output: '本轮联网资料已经由系统检索完成，直接用已提供的 [1] [2] 资料回答；不要用 run_command 发 curl/wget 联网，也不要依赖 Windows 没有的 grep。' };
       }
-      const timeout = Math.max(1000, (Number(settings.codeTimeoutSec) || 120) * 1000);
-      const r = await runner.runCommand(String(tool.command || ''), ws, timeout, { agent: true });
-      return { ok: r.ok, output: r.output || '(没有输出)' };
+      const r = await sandbox.run(String(tool.command || ''), {
+        workspace: ws,
+        timeout: Number(settings.codeTimeoutSec) || 120,
+        settings,
+        tool: 'run_command',
+      });
+      if (r.error) return { ok: false, output: '沙盒拒绝执行：' + r.error };
+      const cap = Number(settings.toolOutputCap);
+      const body = [r.output || '(没有输出)'];
+      if (r.changed && r.changed.length) body.push('\n改动文件：' + r.changed.slice(0, 30).map(x => x.change + ' ' + x.path).join('；'));
+      const out = body.join('\n');
+      return { ok: !!r.ok, output: cap > 0 ? out.slice(0, cap) : out };
     }
     if (tool.tool === 'search_web') {
       const q = String(tool.query || '').trim();

@@ -365,8 +365,17 @@
                 </div>
                 <div class="row"><label>APK 工程目录</label><div style="display:flex;gap:6px"><input id="setApkDir" type="text" class="grow" placeholder="含 gradlew.bat 的 Android 工程根目录" /><button id="btnPickApkDir" class="small-btn">选择</button></div></div>
                 <div class="row"><label>图像模型 / 采样器</label><div style="display:flex;gap:6px"><input id="setImageModel" type="text" class="grow" placeholder="模型 checkpoint（可空）" /><input id="setImageSampler" type="text" placeholder="采样器 Euler a" style="max-width:160px" /></div></div>
-                <div class="row"><label class="check"><input id="setAllowCodeExec" type="checkbox" /> 允许代码执行工具（高风险，仅在你信任的代码上使用）</label></div>
-                <div class="muted">代码执行会以当前用户权限运行；默认关闭。APK 构建只调用本机 Gradle Wrapper。</div>
+                <div class="row"><label class="check"><input id="setAllowCodeExec" type="checkbox" /> 允许沙盒执行项目与代码（高风险，仅在你信任的代码上使用）</label></div>
+                <div class="grid2">
+                  <div class="row"><label class="check"><input id="setSandboxIsolateEnv" type="checkbox" /> 隔离 HOME/TEMP/包缓存，避免污染用户配置</label></div>
+                  <div class="row"><label class="check"><input id="setSandboxTrackChanges" type="checkbox" /> 记录每次执行真实改动/新增/删除的文件</label></div>
+                  <div class="row"><label class="check"><input id="setSandboxBlockNetwork" type="checkbox" /> 拦截常见联网/安装命令（curl、git clone、npm install 等）</label></div>
+                  <div class="row"><label>改动扫描文件上限</label><input id="setSandboxTrackLimit" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>单条命令长度上限</label><input id="setSandboxCommandMaxChars" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>内联代码上限（KB）</label><input id="setSandboxMaxCodeKb" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>脚本参数个数上限</label><input id="setSandboxMaxArgs" type="number" min="0" step="10" /><span class="unit">0=不限</span></div>
+                </div>
+                <div class="muted">沙盒是工作区级隔离：锁定 cwd 与路径、过滤系统级破坏命令、隔离 HOME/TEMP、回收退出码与改动；仍以当前用户权限运行，不等于虚拟机/容器。每次执行会写本地审计日志。</div>
               </div>
 
               <div class="setting-card" id="card-search">
