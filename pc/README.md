@@ -1,5 +1,35 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.35 更新（全界面重排 + 模型真实下载源）
+
+- 全界面重排：统一近黑石墨色、细边框、低阴影和 12px 圆角；顶栏、左侧导航、代码资源管理器、编辑器工具栏、浏览器地址栏、设置导航、命令面板、历史弹窗、状态栏全部对齐同一套间距与层级。
+- 对话输入框重做：去掉原来“按钮和输入框挤一行 / 底部工具条占半屏”的布局，改为一张紧凑浮层卡片：上方单行自适应输入 + 圆形发送键，下方只留低强调的工具与联网/知识库/改文件开关；空输入框高度从 132px 收到 78px。
+- 新增拖拽图片直接进对话（最多 8 张），不再只靠“图片”按钮；占位文案与真实能力一致。
+- 浏览器新标签页重做：项目品牌、搜索框、快捷键和常用站点入口统一视觉；地址栏与标签栏同步收紧。
+- 模型方案卡新增“下载 / 查看源文件”真实链接；模型库新增 7 个高配模型真实 HF 镜像源入口：
+  - Qwen3.6-27B：`https://hf-mirror.com/unsloth/Qwen3.6-27B-GGUF`
+  - Qwen3.5-397B-A17B：`https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF`
+  - Qwen3-Coder-Next 80B：`https://hf-mirror.com/unsloth/Qwen3-Coder-Next-GGUF`
+  - Qwen3-Coder-480B-A35B：`https://hf-mirror.com/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF`
+  - Kimi-K2.5：`https://hf-mirror.com/unsloth/Kimi-K2.5-GGUF`
+  - Qwen3-Embedding-8B：`https://hf-mirror.com/Qwen/Qwen3-Embedding-8B-GGUF`
+  - Qwen3-Reranker-8B：`https://hf-mirror.com/mradermacher/Qwen3-Reranker-8B-GGUF`
+- 已实际核验的真实直链包括：Qwen3.5-9B Q4/Q8、mmproj、Qwen3.6-27B Q8（28.6GB）、Qwen3-Coder-Next Q4（48.5GB）、Qwen3-Embedding-8B Q8（8.0GB）、Qwen3-Reranker-8B Q8（8.7GB）；分片模型给到仓库页，页面内可选 Q2/Q3/Q4/Q6/Q8 分片。
+- 设置页 `grid2` 表单修正：输入框不再 `width:100%` 把标签挤到上一行；左右两列标签、控件、单位恢复同一行对齐。
+- 所有外链点击统一走 Electron `shell.openExternal`，不会在应用内弹出不可控的新窗口。
+- 注意：UI 只做排版和交互修正，不锁线程、上下文、GPU 层数、超时、步数、工具输出、批量编辑等任何性能参数。
+
+## 0.1.34 更新（模型库 + 功能矩阵 UI + 执行轨迹）
+
+- 设置页重组为左侧分区导航：模型方案 / 模型库 / 远程通道 / 推理参数 / 工具 / 执行与媒体 / 联网检索 / 工作区 / 知识库。
+- 「项目模型方案」改成 8 张功能卡：主智能体、代码子任务、视觉、嵌入、重排、ASR、图片、视频；每张卡同时显示本机推荐、全网备选、推荐理由和状态（已安装 / 同族可用 / 待下载 / 外部 GPU）。
+- 修正“装的是 9B Q6，却把 Q4 标成已安装”的误报：只有量化一致才算已安装，量化不同标“同族可用”，并显示真实文件名。
+- 新增真实模型库：Qwen3.5-9B Q4/Q8、Qwen3.6-27B Q4、Qwen3-Embedding-0.6B；卡片显示文件、大小、下载进度、取消；下载落到模型目录，扫描后可直接填入设置。
+- 模型目录支持接入本机 AI Workflow Studio 的 models 目录；已有 9B Q6 会作为“同族可用”直接填入，不强制重复下载。
+- 对话页新增右侧执行轨迹：实时显示工具调用、成功/失败和当前阶段；输入框改为上下分层，常用工具与联网/知识库/改文件开关不再挤压输入区。
+- 「填入同名已安装文件」仍只填本机真实存在的文件，不改变推荐组合，也不锁线程、上下文、GPU 层数等参数。
+- 模型档位从 CPU16 扩展到 48 / 80 / 160 / 320GB 显存与云端旗舰；每档都给出主选 + 次级 + 全网备选。研究口径：[Qwen3.6-Plus 官方模型卡](https://qwen.ai/blog?id=qwen3.6)（SWE-bench Verified 78.8、Terminal-Bench 2.0 61.6）、[Vals AI SWE-bench 2026-09](https://www.vals.ai/benchmarks/swebench)、[BenchLM SWE-bench 2026-08](https://www.benchlm.ai/benchmarks/swe-bench-verified)、[TensorFeed 2026-12](https://www.tensorfeed.ai/benchmarks/swe_bench)、[Stanford AI Index 2026](https://hai.stanford.edu/assets/files/ai_index_report_2026_chapter_2_technical.pdf)、BFCL-V4、Unsloth GGUF 模型卡。
+
 ## 0.1.33 更新（模型搭配研究与推荐矩阵）
 
 - 新增 `core/model-advisor.js`：按 CPU 16/32GB、GPU 8/16/24/32GB 分档，直接给出“应该使用/下载”的模型组合，不再用已安装文件反推推荐。

@@ -151,6 +151,11 @@ function cleanPlaceholder(s) {
   return src;
 }
 
+function isProcessPlaceholder(text) {
+  const s = String(text || '').trim();
+  return /(已读取|已抓取|已搜索|命中页正文|命中页面|正在读取|正在抓取)/.test(s) && s.length <= 120;
+}
+
 function findTool(text) {
   const s = String(text || '');
   // Spark/Qwen 等模型的 Jinja 模板会输出原生 <tool_call>name<arg_key>..</arg_key><arg_value>..</arg_value></tool_call>
@@ -492,10 +497,18 @@ async function streamChat(opts) {
   return { text: full, thinking, finish, usage, toolCalls: toolAcc.filter(Boolean) };
 }
 
+function looksLikeSimpleChat(text) {
+  const s = String(text || '').trim();
+  if (!s || s.length > 80) return false;
+  if (/^(你好|您好|hi|hello|谢谢|收到|在吗|只回复|回复|测试|连接测试|随便聊聊|讲个笑话)/i.test(s)) return true;
+  if (/代码|文件|目录|项目|搜索|联网|查一下|查询|下载|运行|命令|终端|测试|安装|修复|报错|生成|图片|视频|音频|转写|分析|审计|优化|实现|写|改|删除|apk|github|网页|接口|工具/i.test(s)) return false;
+  return false;
+}
+
 async function runTurn(opts) {
   const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal, researchDone } = opts;
   const ws = opts.workspace || store.workspace();
-  const agentMode = opts.agentMode !== false;
+  const agentMode = opts.agentMode !== false && !looksLikeSimpleChat(userText);
   let context = '';
   if (opts.context) context += opts.context;
   const hist = normMessages(history);
@@ -519,6 +532,7 @@ async function runTurn(opts) {
   fitMessages(messages, settings);
 
   let answer = '';
+  let bestAnswer = '';
   let lastThinking = '';
   let lastUsage = null;
   let toolCount = 0;
@@ -557,6 +571,7 @@ async function runTurn(opts) {
       throw e;
     }
     answer = r.text || '';
+    if (answer && !isProcessPlaceholder(answer) && answer.length > bestAnswer.length) bestAnswer = answer;
     lastThinking = r.thinking || '';
     lastUsage = r.usage || lastUsage;
 
@@ -604,6 +619,7 @@ async function runTurn(opts) {
     toolCount++;
     const clean = rmToolBlock(answer, t.raw);
     if (clean && onDelta) onDelta(clean, '');
+    if (clean && !isProcessPlaceholder(clean) && clean.length > bestAnswer.length) bestAnswer = clean;
     const key = toolKey(t.tool);
     if (usedTools.has(key) && (!REPEATABLE_TOOLS.has(t.tool.tool) || LOOP_SENSITIVE.has(t.tool.tool))) {
       const result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
@@ -633,10 +649,13 @@ async function runTurn(opts) {
         settings, signal, tools: null, toolChoice: 'none', onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking,
       });
       answer = r.text || '';
+      if (answer && !isProcessPlaceholder(answer) && answer.length > bestAnswer.length) bestAnswer = answer;
       lastUsage = r.usage || lastUsage;
     } catch (_) {}
   }
   answer = cleanPlaceholder(answer || '');
+  // 工具轮收尾时模型可能只回“已读取命中页正文”这类过程占位；保留本轮已经产出的最长正文。
+  if ((!answer || isProcessPlaceholder(answer)) && bestAnswer) answer = bestAnswer;
   // 推理型模型（Qwen3.5 等）在预算偏小时会把 token 全花在思考上，正文为空。
   // 这里只做“空回答”兜底：关闭思考、用用户设定的重试预算再给一次机会，不改用户平时上限。
   const retryTokens = retryBudget(settings);

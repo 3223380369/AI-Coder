@@ -20,6 +20,7 @@
       <button id="modelPill" class="model-pill" title="点击管理模型">
         <span class="dot" id="modelDot"></span><span id="modelPillText">模型未加载</span>
       </button>
+      <button id="btnModelLibrary" class="title-btn" title="模型库、下载与扫描">模型库</button>
       <button id="btnHistory" class="title-btn" title="历史与回收站">历史</button>
       <button id="btnNew" class="title-btn primary" title="新建对话">＋ 新建对话</button>
     </div>
@@ -66,38 +67,50 @@
               <div class="chat-top">
                 <span class="chat-title" id="chatTitle">新对话</span>
                 <span class="chat-sub" id="chatSub">本地推理 · 文件可读写</span>
+                <button id="btnRunToggle" class="small-btn run-toggle" title="显示/隐藏执行轨迹">轨迹</button>
               </div>
               <div class="messages" id="messages">
                 <div class="welcome" id="welcome">
-                  <div class="welcome-title">本地模型，随时开工</div>
-                  <div class="welcome-sub" id="welcomeSub">先在「设置 → 模型」里选一个 GGUF 文件，然后直接说需求。</div>
+                  <div class="welcome-kicker">LOCAL WORKSPACE</div>
+                  <div class="welcome-title">今天想做什么？</div>
+                  <div class="welcome-sub" id="welcomeSub">选择一个模型，然后直接说需求。文件可读可写，联网前会明确提示。</div>
                   <div class="quick-row">
-                    <button class="quick" data-prompt="联网查一下今天最新的 AI 编程工具动态，并给出来源">联网查资料</button>
-                    <button class="quick" data-prompt="看一下我的工作区代码结构，告诉我主要文件是做什么的">看看我的代码</button>
-                    <button class="quick" data-prompt="帮我在工作区写一个新文件，并说明用途">写个新文件</button>
-                    <button class="quick" data-prompt="解释下面这段报错，并给出修复步骤：">解释报错</button>
+                    <button class="quick" data-prompt="联网查一下今天最新的 AI 编程工具动态，并给出来源"><span class="quick-t">查最新资料</span><span class="quick-d">多路联网检索并核对来源</span></button>
+                    <button class="quick" data-prompt="看一下我的工作区代码结构，告诉我主要文件是做什么的"><span class="quick-t">读懂我的代码</span><span class="quick-d">扫描目录、生成项目地图</span></button>
+                    <button class="quick" data-prompt="帮我在工作区写一个新文件，并说明用途"><span class="quick-t">新建一个文件</span><span class="quick-d">直接写入工作区并说明用途</span></button>
+                    <button class="quick" data-prompt="解释下面这段报错，并给出修复步骤："><span class="quick-t">解释报错</span><span class="quick-d">定位原因并给出修复步骤</span></button>
                   </div>
                 </div>
               </div>
               <div class="composer-wrap">
                 <div class="attach-row" id="attachRow"></div>
                 <div class="composer">
-                  <button class="tool-btn" id="btnAttach" title="添加图片（视觉理解）">图片</button>
-                  <button class="tool-btn" id="btnMedia" title="导入音频/视频，离线转写成文字">音视频</button>
-                  <button class="tool-btn" id="btnGen" title="本地生成：文字转语音 / 图片+文字成片 / 抽帧 / 媒体信息">生成</button>
-                  <button class="tool-btn" id="btnMic" title="录音并转写">录音</button>
-                  <textarea id="input" rows="1" placeholder="问、写代码、读文件、查资料……"></textarea>
-                  <button class="send-btn" id="btnSend">发送</button>
-                  <button class="send-btn stop hidden" id="btnStop">停止</button>
-                </div>
-                <div class="composer-tools">
-                  <button class="chip" id="chipResearch" title="本轮联网检索">联网</button>
-                  <button class="chip on" id="chipKb" title="使用知识库">知识库</button>
-                  <button class="chip on" id="chipAgent" title="允许读写工作区文件">改文件</button>
-                  <span class="hint" id="composerHint">Enter 发送 · Shift+Enter 换行</span>
+                  <div class="composer-input-row">
+                    <textarea id="input" rows="1" placeholder="输入任务，或拖入图片…"></textarea>
+                    <button class="send-btn" id="btnSend" title="发送（Enter）">↑</button>
+                    <button class="send-btn stop hidden" id="btnStop" title="停止生成">■</button>
+                  </div>
+                  <div class="composer-bar">
+                    <div class="composer-tools">
+                      <button class="tool-btn" id="btnAttach" title="添加图片（视觉理解）">图片</button>
+                      <button class="tool-btn" id="btnMedia" title="导入音频/视频，离线转写成文字">音视频</button>
+                      <button class="tool-btn" id="btnGen" title="本地生成：文字转语音 / 图片+文字成片 / 抽帧 / 媒体信息">生成</button>
+                      <button class="tool-btn" id="btnMic" title="录音并转写">录音</button>
+                    </div>
+                    <div class="composer-chips">
+                      <button class="chip" id="chipResearch" title="本轮联网检索">联网</button>
+                      <button class="chip on" id="chipKb" title="使用知识库">知识库</button>
+                      <button class="chip on" id="chipAgent" title="允许读写工作区文件">改文件</button>
+                      <span class="hint" id="composerHint">Enter 发送 · Shift+Enter 换行</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
+            <aside class="run-panel" id="runPanel">
+              <div class="run-head"><span>执行轨迹</span><span id="runStatus">待命</span></div>
+              <div class="run-body" id="runList"><div class="run-empty">发消息后显示工具调用和步骤</div></div>
+            </aside>
           </div>
         </section>
 
@@ -159,12 +172,24 @@
         <!-- 设置 -->
         <section class="view" id="view-settings">
           <div class="settings-wrap">
+            <aside class="settings-nav" id="settingsNav">
+              <div class="settings-nav-title">设置</div>
+              <button class="settings-nav-btn active" data-target="card-model">模型方案</button>
+              <button class="settings-nav-btn" data-target="card-library">模型库</button>
+              <button class="settings-nav-btn" data-target="card-remote">远程通道</button>
+              <button class="settings-nav-btn" data-target="card-inference">推理参数</button>
+              <button class="settings-nav-btn" data-target="card-tools">工具</button>
+              <button class="settings-nav-btn" data-target="card-exec">执行与媒体</button>
+              <button class="settings-nav-btn" data-target="card-search">联网检索</button>
+              <button class="settings-nav-btn" data-target="card-workspace">工作区</button>
+              <button class="settings-nav-btn" data-target="card-kb">知识库</button>
+            </aside>
             <div class="settings-main">
-              <div class="setting-card">
+              <div class="setting-card" id="card-model">
                 <div class="card-head"><h3>模型</h3><button id="btnScanModels" class="small-btn">重新扫描</button></div>
                 <div class="model-dirs" id="modelDirs"></div>
                 <div class="advisor-box">
-                  <div class="card-head"><h3 style="font-size:13px">模型搭配建议</h3><span class="muted">只给建议，不锁性能</span></div>
+                  <div class="card-head"><h3 style="font-size:13px">项目模型方案</h3><span class="muted">按功能角色选全网最优，不按已安装文件凑</span></div>
                   <div class="row">
                     <label>硬件档位</label>
                     <select id="setModelProfile" class="grow">
@@ -175,11 +200,20 @@
                       <option value="gpu16">16GB 显存 / 32GB 内存</option>
                       <option value="gpu24">24GB 显存 / 32GB+ 内存</option>
                       <option value="gpu32">32GB+ 显存 / 64GB 内存</option>
+                      <option value="gpu48">48GB 显存 / 64GB+ 内存（高性能）</option>
+                      <option value="gpu80">80GB 显存 / 128GB 内存（工作站）</option>
+                      <option value="gpu160">160GB 显存 / 256GB 内存（大工作站）</option>
+                      <option value="gpu320">320GB+ 显存 / 512GB 内存（不限性能）</option>
+                      <option value="cloud">云端旗舰 / 不限本地硬件</option>
                     </select>
                     <button id="btnModelAdvice" class="small-btn">重新评估</button>
                     <button id="btnApplyAdvice" class="small-btn">填入同名已安装文件（可选）</button>
                   </div>
-                  <pre class="model-eval advisor-out" id="advisorOut">正在读取硬件与已安装模型…</pre>
+                  <div id="modelPlan" class="model-plan"><div class="run-empty">正在评估项目功能与模型…</div></div>
+                  <details class="advisor-details">
+                    <summary>查看完整理由、下载项与本机状态</summary>
+                    <pre class="model-eval advisor-out" id="advisorOut">正在读取硬件与已安装模型…</pre>
+                  </details>
                 </div>
                 <div class="row">
                   <label>对话模型</label>
@@ -214,9 +248,37 @@
                 <pre class="model-eval" id="modelEvalOut"></pre>
               </div>
 
-              <div class="setting-card">
+              <div class="setting-card" id="card-library">
+                <div class="card-head">
+                  <h3>模型库 <span class="muted" style="font-size:11px;font-weight:400">内置清单 · 真实下载/扫描后可选</span></h3>
+                  <div class="pane-actions">
+                    <button id="btnModelLibImportKnown" class="small-btn" title="把本机 AI Workflow Studio 的模型目录加入扫描">导入本机模型</button>
+                    <button id="btnOpenModelDir" class="small-btn">打开目录</button>
+                  </div>
+                </div>
+                <div class="model-lib-meta">
+                  <span>下载到</span><code id="modelLibDir">—</code>
+                  <span id="modelLibHint" class="muted">先下载或用「添加模型目录」接入已有 GGUF；下载不设大小上限。</span>
+                </div>
+                <div id="modelLibrary" class="model-grid"><div class="run-empty">读取模型清单…</div></div>
+                <div class="source-block">
+                  <div class="source-head"><span>全网高配模型真实源</span><span class="muted">HF 镜像页面内可选量化与分片，解压/合并后加入模型目录</span></div>
+                  <div class="source-links">
+                    <a href="https://hf-mirror.com/unsloth/Qwen3.6-27B-GGUF" target="_blank" rel="noreferrer">Qwen3.6-27B</a>
+                    <a href="https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF" target="_blank" rel="noreferrer">Qwen3.5-397B-A17B</a>
+                    <a href="https://hf-mirror.com/unsloth/Qwen3-Coder-Next-GGUF" target="_blank" rel="noreferrer">Qwen3-Coder-Next 80B</a>
+                    <a href="https://hf-mirror.com/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF" target="_blank" rel="noreferrer">Qwen3-Coder-480B</a>
+                    <a href="https://hf-mirror.com/unsloth/Kimi-K2.5-GGUF" target="_blank" rel="noreferrer">Kimi-K2.5</a>
+                    <a href="https://hf-mirror.com/Qwen/Qwen3-Embedding-8B-GGUF" target="_blank" rel="noreferrer">Qwen3-Embedding-8B</a>
+                    <a href="https://hf-mirror.com/mradermacher/Qwen3-Reranker-8B-GGUF" target="_blank" rel="noreferrer">Qwen3-Reranker-8B</a>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setting-card" id="card-remote">
                 <div class="card-head"><h3>远程模型（OpenAI 兼容）</h3><span class="muted">本地模型之外的可选通道</span></div>
                 <div class="grid2">
+                  <div class="row"><label>快速预设</label><select id="setRemotePreset"><option value="">手动填写</option><option value="deepseek">DeepSeek（deepseek-chat）</option><option value="qwen">阿里百炼（qwen-plus）</option><option value="glm">智谱 GLM-4.6</option><option value="openrouter">OpenRouter（Claude/GPT/Gemini）</option></select></div>
                   <div class="row"><label>模型通道</label><select id="setProvider"><option value="local">本地 llama.cpp</option><option value="remote">远程 API</option></select></div>
                   <div class="row"><label>远程地址</label><input id="setRemoteBase" type="text" placeholder="https://api.example.com/v1" /></div>
                   <div class="row"><label>远程 Key</label><input id="setRemoteKey" type="password" placeholder="Bearer token，可空" /></div>
@@ -225,7 +287,7 @@
                 <div class="muted">选择远程后不会启动本地 llama-server；工具调用仍走本地智能体循环，远程模型只负责生成。</div>
               </div>
 
-              <div class="setting-card">
+              <div class="setting-card" id="card-inference">
                 <div class="card-head"><h3>推理参数</h3><span class="muted">全部可覆盖，不设人为上限</span></div>
                 <div class="grid2">
                   <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=模型默认</span></div>
@@ -254,7 +316,7 @@
                 <div class="row actions"><button id="btnSaveSettings" class="small-btn primary">保存设置</button><span class="muted" id="saveHint"></span></div>
               </div>
 
-              <div class="setting-card">
+              <div class="setting-card" id="card-tools">
                 <div class="card-head"><h3>工具与动态参数</h3><span class="muted">bundle + 首次启动下载</span></div>
                 <div class="grid2">
                   <div class="row"><label>工具包清单 URL</label><input id="setToolPackUrl" type="text" placeholder="https://…/tools.json（留空不联网）" /></div>
@@ -276,7 +338,7 @@
                 <div class="muted">只填可信的 https 清单；远程工具会在本机执行，等同安装插件。</div>
               </div>
 
-              <div class="setting-card">
+              <div class="setting-card" id="card-exec">
                 <div class="card-head"><h3>执行、媒体与构建</h3><span>高风险能力默认关闭</span></div>
                 <div class="grid2">
                   <div class="row"><label>下载上限（MB）</label><input id="setDownloadCap" type="number" min="0" step="100" placeholder="0 = 按磁盘余量" /></div>
@@ -307,7 +369,7 @@
                 <div class="muted">代码执行会以当前用户权限运行；默认关闭。APK 构建只调用本机 Gradle Wrapper。</div>
               </div>
 
-              <div class="setting-card">
+              <div class="setting-card" id="card-search">
                 <div class="card-head"><h3>联网与检索</h3><span class="muted">多路并发 · 一手源优先</span></div>
                 <div class="grid2">
                   <div class="row"><label>默认引擎</label><select id="setEngine"><option value="bing">Bing</option><option value="so">360 搜索</option><option value="ddg">DuckDuckGo</option></select></div>
@@ -332,7 +394,7 @@
                 <pre class="check-out" id="checkOut"></pre>
               </div>
 
-              <div class="setting-card">
+              <div class="setting-card" id="card-workspace">
                 <div class="card-head"><h3>工作区与数据</h3></div>
                 <div class="row"><label>工作区</label><span class="grow path" id="setWorkspace"></span><button id="btnChangeWorkspace" class="small-btn">更改</button></div>
                 <div class="row"><label class="check"><input id="setTts" type="checkbox" /> 语音朗读</label></div>
@@ -354,7 +416,7 @@
                 </div>
               </div>
 
-              <div class="setting-card">
+              <div class="setting-card" id="card-kb">
                 <div class="card-head"><h3>知识库</h3><span class="muted" id="kbStats"></span></div>
                 <div class="row actions kb-actions">
                   <button id="btnAddKbFile" class="small-btn">添加文件（可多选）</button>
@@ -368,17 +430,17 @@
                 <div class="kb-list" id="kbList"></div>
                 <pre class="check-out" id="kbResult"></pre>
               </div>
+
+              <div class="about-card about-inline">
+                <div class="about-logo">AI</div>
+                <div>
+                  <div class="about-name">AI 码匠 PC <span class="about-ver" id="aboutVer">v0.1.1</span></div>
+                  <div class="about-line">本地推理 · 内置 llama.cpp · 对话 / 代码 / 浏览器 / 知识库</div>
+                  <div class="about-line" id="aboutHw">检测硬件…</div>
+                </div>
+                <div class="about-line muted about-note">模型由用户选择，不设上限</div>
+              </div>
             </div>
-            <aside class="about-card">
-              <div class="about-logo">AI</div>
-              <div class="about-name">AI 码匠 PC</div>
-              <div class="about-ver" id="aboutVer">v0.1.1</div>
-              <div class="about-line">本地推理 · 内置 llama.cpp</div>
-              <div class="about-line">对话 / 代码 / 浏览器 / 知识库</div>
-              <div class="about-sep"></div>
-              <div class="about-line" id="aboutHw">检测硬件…</div>
-              <div class="about-line muted">模型由用户选择，不设上限</div>
-            </aside>
           </div>
         </section>
       </main>
