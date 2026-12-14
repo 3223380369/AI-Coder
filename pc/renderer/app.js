@@ -1096,6 +1096,7 @@ function fillSettings() {
   $('#setToolSchemaLimit').value = s.toolSchemaLimit == null ? 6 : s.toolSchemaLimit;
   $('#setToolPromptChars').value = s.toolPromptChars == null ? 120 : s.toolPromptChars;
   $('#setScanDepth').value = s.modelScanDepth || 12;
+  $('#setModelProfile').value = s.modelProfile || 'auto';
   $('#setScanLimit').value = s.modelScanLimit || 2000;
   $('#setModelLoadTimeout').value = s.modelLoadTimeoutSec == null ? 600 : s.modelLoadTimeoutSec;
   $('#setModelStopTimeout').value = s.modelStopTimeoutSec == null ? 5 : s.modelStopTimeoutSec;
@@ -1201,6 +1202,48 @@ async function refreshModels() {
   if (S.settings.mmproj) mm.value = S.settings.mmproj;
   if (S.settings.embeddingModel) em.value = S.settings.embeddingModel;
   if (chat.value) refreshModelProfile();
+  refreshAdvice();
+}
+
+async function refreshAdvice() {
+  const out = $('#advisorOut');
+  if (!out) return;
+  out.textContent = '正在按硬件评估推荐组合…';
+  const profile = $('#setModelProfile').value || (S.settings && S.settings.modelProfile) || 'auto';
+  const r = await api.invoke('models:advice', { profile });
+  if (!r || !r.ok) { out.textContent = (r && r.error) || '评估失败'; return; }
+  S.advice = r;
+  const hw = r.hardware || {};
+  const gpu = r.gpu ? `${r.gpu.name} · ${r.gpu.vramGB}GB 显存` : '未检测到 NVIDIA 显存（按 CPU 档）';
+  const mark = { installed: '● 已安装', missing: '○ 未安装', reuse: '↺ 复用主模型', external: '↗ 外部/需 GPU' };
+  const lines = [];
+  lines.push(`硬件：${hw.cpu || '未知'} · ${hw.memGB || '?'}GB 内存 · ${gpu}`);
+  lines.push(`档位：${r.profileLabel} — ${r.summary}`);
+  if (r.note) lines.push(`口径：${r.note}`);
+  for (const x of r.roles || []) {
+    lines.push(`${mark[x.status] || '·'} ${x.title}：${x.label}${x.status === 'installed' ? '（本机：' + x.shown + '）' : ''}`);
+    if (x.status === 'missing' && x.download) lines.push(`    下载：${x.download}`);
+    if (x.alt) lines.push(`    备选：${x.alt}`);
+    if (x.why) lines.push(`    理由：${x.why}`);
+  }
+  if (r.warnings && r.warnings.length) lines.push('注意：' + r.warnings.join('；'));
+  const patchKeys = Object.keys(r.patch || {});
+  const patchLabel = { chatModel: '主模型', mmproj: '视觉投影', embeddingModel: '嵌入模型' };
+  lines.push(patchKeys.length
+    ? '可选：把本机已存在的同名推荐文件填入设置（' + patchKeys.map(k => patchLabel[k] || k).join(' / ') + '），不改变上面的推荐组合。'
+    : '上面的推荐文件本机还没有；先按“下载”项获取，再扫描模型。');
+  out.textContent = lines.join('\n');
+}
+
+async function applyAdvice() {
+  const a = S.advice;
+  if (!a || !a.ok) { toast('先点「重新评估」'); return; }
+  const patch = Object.assign(collectSettings(), a.patch || {});
+  if (!patch.chatModel) { toast('没有可填入的主模型，先下载/扫描模型'); return; }
+  S.settings = await api.invoke('settings:save', patch);
+  fillSettings();
+  await refreshModels();
+  toast('已填入本机同名的推荐文件；推荐组合本身不变');
 }
 function sizeText(n) {
   if (!n) return '';
@@ -1336,6 +1379,7 @@ function collectSettings() {
     backupWorkspaceCapMb: Number($('#setBackupCap').value) || 0,
     autoStart: $('#setAutoStart').checked,
     backupWorkspace: $('#setBackupWorkspace').checked,
+    modelProfile: $('#setModelProfile').value || 'auto',
   };
 }
 
@@ -1343,6 +1387,7 @@ $('#btnSaveSettings').addEventListener('click', async () => {
   S.settings = await api.invoke('settings:save', collectSettings());
   $('#saveHint').textContent = '已保存 · ' + new Date().toLocaleTimeString('zh-CN');
   fillSettings();
+  refreshAdvice();
   await api.invoke('localapi:stop');
   if (S.settings.localApi) {
     const lr = await api.invoke('localapi:start');
@@ -1369,6 +1414,9 @@ $('#btnPackTools').addEventListener('click', async () => {
   toast(r && r.ok ? '工具包已更新 · ' + (r.count || 0) + ' 个' : '工具包下载失败：' + ((r && r.error) || '未知错误'));
 });
 $('#btnModelEval').addEventListener('click', refreshModelProfile);
+$('#btnModelAdvice').addEventListener('click', refreshAdvice);
+$('#btnApplyAdvice').addEventListener('click', applyAdvice);
+$('#setModelProfile').addEventListener('change', refreshAdvice);
 $('#btnPickApkDir').addEventListener('click', async () => {
   const dir = await api.invoke('dialog:folder');
   if (dir) $('#setApkDir').value = dir;
