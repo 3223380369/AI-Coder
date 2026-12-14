@@ -55,5 +55,28 @@ assert.strictEqual(intent.classify('项目结构，不要联网搜索').localOnl
 assert.strictEqual(intent.classify('项目结构，并联网查官方文档').web, true);
 assert.strictEqual(intent.classify('项目里的图片需要压缩').visual, true);
 assert.strictEqual(intent.classify('给项目做演示视频').video, true);
+assert.strictEqual(
+  intent.extractWebQuery('扫描 pc/core 项目结构，并联网查 Electron 最新稳定版本，不改文件'),
+  'Electron 最新稳定版本'
+);
+assert.strictEqual(
+  intent.extractWebQuery('在项目里实现登录，需要查最新官方 API 文档和开源实现'),
+  '最新官方 API 文档和开源实现'
+);
+
+// 回归护栏：system prompt 自己写着“图片/视频/联网”，不能让它影响本轮意图判断。
+const systemHistory = [{ role: 'system', content: agent.TOOL_PROMPT }];
+const pureWithSystem = agent.selectToolSchemas(settings, '扫描当前工作区项目结构，不联网，不要生图', systemHistory).map(s => s.function.name);
+assert.ok(pureWithSystem.includes('project_index'));
+assert.ok(!pureWithSystem.includes('image_generate'));
+assert.ok(!pureWithSystem.includes('search_web'));
+assert.ok(!pureWithSystem.includes('video_generate'));
+
+// 上一轮生成过图片，不应该让下一轮纯项目扫描继承图片工具。
+const imageHistory = [{ role: 'assistant', content: '已经生成一张封面图并保存到 assets/cover.png' }];
+const pureAfterImage = agent.selectToolSchemas(settings, '扫描当前工作区项目结构，不要生图，不联网', imageHistory).map(s => s.function.name);
+assert.ok(pureAfterImage.includes('project_index'));
+assert.ok(!pureAfterImage.includes('image_generate'));
+assert.ok(!pureAfterImage.includes('image_edit'));
 
 console.log('scenario tests passed: ' + cases.length + ' cases');
