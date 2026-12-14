@@ -333,6 +333,14 @@ function nearBottom() {
   return m.scrollHeight - m.scrollTop - m.clientHeight < 90;
 }
 
+// 流式回答跟随开关：新回答开始时强制跟随；用户向上滚动后停止跟随，
+// 滚回底部或发送新消息时恢复。避免长回答只显示开头几行、看起来像被截断。
+S.followStream = true;
+$('#messages').addEventListener('scroll', () => {
+  S.followStream = nearBottom();
+}, { passive: true });
+function followStreamOn() { S.followStream = true; }
+
 function renderStreamNow(a) {
   if (!a || !a.el || !a.el.body) return;
   if (!a.streamingDone && a.lastRendered === a.content) return;
@@ -345,7 +353,7 @@ function scheduleStreamRender(a) {
   a.renderRaf = requestAnimationFrame(() => {
     a.renderRaf = 0;
     renderStreamNow(a);
-    if (nearBottom()) scrollBottom();
+    if (S.followStream || nearBottom()) scrollBottom();
   });
 }
 
@@ -554,6 +562,7 @@ async function send() {
 
   const assistant = addMessage('assistant', '', { sources: [], noStore: true });
   assistant.body.innerHTML = '<span class="cursor"></span>';
+  followStreamOn();
   const assistantMsg = { role: 'assistant', text: '', sources: [], tools: [] };
   S.messages.push(assistantMsg);
   const aid = id;
@@ -584,7 +593,7 @@ async function send() {
     S.streaming = false;
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
-    if (nearBottom()) scrollBottom();
+    if (S.followStream || nearBottom()) scrollBottom();
     if (S.sessionId) {
       await api.invoke('sessions:save', { id: S.sessionId, messages: S.messages.filter(m => m.role !== 'system'), title: S.messages.find(m => m.role === 'user') ? S.messages.find(m => m.role === 'user').text.slice(0, 20) : '新对话' });
       refreshSessionSidebar();
@@ -723,7 +732,7 @@ api.on('chat:event', ev => {
     S.streaming = false;
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
-    if (nearBottom()) scrollBottom();
+    if (S.followStream || nearBottom()) scrollBottom();
   } else if (ev.type === 'error') {
     a.el.body.innerHTML = '<span style="color:#ff9b9b">' + esc(ev.error || '出错了') + '</span>';
     a.msg.text = ev.error || '出错了';
