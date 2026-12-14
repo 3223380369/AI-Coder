@@ -11,6 +11,14 @@ const store = require('./core/store');
 const models = require('./core/models');
 const research = require('./core/research');
 const kb = require('./core/kb');
+function plainMath(s) {
+  return String(s || '')
+    .replace(/\\frac/g, ' / ').replace(/\\text/g, '')
+    .replace(/\\times/g, ' × ').replace(/\\div/g, ' ÷ ')
+    .replace(/\\approx/g, ' ≈ ').replace(/\\cdot/g, ' · ')
+    .replace(/\\left|\\right/g, '').replace(/\\[a-zA-Z]+/g, '')
+    .replace(/[{}]/g, '').replace(/\$\$?/g, '').replace(/\\\[|\\\]/g, '');
+}
 function kbRefs(hits) {
   return (hits || []).map((h, i) => ({
     n: 'K' + (i + 1),
@@ -494,25 +502,51 @@ function registerIpc() {
         base = await ensureChat();
       }
       if (!base) throw new Error('模型没有启动，去设置里加载模型');
-      let extra = '';
+      let extra = '\n\n[系统时间]\n当前本机时间：' + new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false,
+      }).format(new Date()) + '（Asia/Shanghai）。日期类问题以这个时间为准。'
+        + '\n\n[格式] 数学与价格换算不要使用 LaTeX、$、\\frac、\\text；直接用普通文字和 × ÷ ≈ 写出来。';
       let sources = [];
       let researchResult = null;
-      if (payload.useResearch) {
+      let researchDone = false;
+      let quickFact = false;
+      const wantResearch = payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜/.test(payload.text);
+      if (wantResearch) {
         const ctxTokens = Number(s.ctx || 16384);
-        const r = await research.collect(payload.text, {
-          fetchText, settings: s, sources: s.searchSources,
-          maxPages: Math.max(1, Number(s.searchMaxPages) || 5),
-          pages: Math.max(1, Number(s.searchPages) || 3),
-          budget: Math.max(12000, ctxTokens * 2), siteBlacklist: s.siteBlacklist,
-        });
+        // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
+        // 这样既不会把无关网页塞进上下文，也不会让用户等几分钟才看到第一句回答。
+        const quickFinance = /金价|黄金|银价|白银|xau|xag/i.test(payload.text);
+        const quickDate = !quickFinance && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
+        quickFact = quickFinance || quickDate;
+        const r = quickFact
+          ? await research.collect(payload.text, {
+            fetchText, settings: s, sources: [],
+            maxPages: 1, pages: 1, budget: 4000, siteBlacklist: s.siteBlacklist,
+            financeOnly: quickFinance,
+          })
+          : await research.collect(payload.text, {
+            fetchText, settings: s, sources: s.searchSources,
+            maxPages: Math.max(1, Number(s.searchMaxPages) || 5),
+            pages: Math.max(1, Number(s.searchPages) || 3),
+            budget: Math.max(12000, ctxTokens * 2), siteBlacklist: s.siteBlacklist,
+          });
         sources = r.items;
         researchResult = r;
+        if (quickFact) researchDone = true;
         if (r.items.length) {
+          researchDone = true;
           const sourceText = research.sourceBlock(r.items, {
             maxCharsPerItem: 900,
             maxBytes: Math.max(5000, Math.round(Number(s.ctx || 16384) * 0.85)),
           });
-          extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
+          extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n这些资料已经由系统检索完成，直接基于上面的资料作答，不要再调用 search_web 或 deep_research；回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
+        } else if (quickDate) {
+          researchDone = true;
+          extra += '\n\n[日期规则]\n日期问题直接使用上面的[系统时间]，不要再去搜索网页，也不要编制农历/节日信息（除非资料里明确写了）。';
+        } else if (quickFinance) {
+          researchDone = true;
+          extra += '\n\n[行情规则]\n实时行情接口本轮没有返回可用数据。请直接说明“实时行情接口暂时没有返回数据”，日期仍以[系统时间]为准；不要用旧网页价格充数，也不要编造价格。';
         } else {
           extra += '\n\n[联网检索]\n本轮没有抓到可用资料。请直接说明“没有检索到可用结果”，不要编造来源。';
         }
@@ -542,7 +576,7 @@ function registerIpc() {
       const opts = {
         base,
         settings: s,
-        history: payload.history || [],
+        history: researchDone ? [] : (payload.history || []),
         userText: payload.text,
         userContent,
         workspace: store.workspace(),
@@ -550,12 +584,38 @@ function registerIpc() {
         fetchText,
         signal: ctrl.signal,
         context: extra,
+        researchDone,
         onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
         onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
         onTool: (t) => win && win.webContents.send('chat:event', { id, type: 'tool', tool: t }),
       };
-      // 本地和远程都走同一套智能体循环：远程只替换生成端点，工具、子智能体、知识库仍然可用。
-      const r = await agent.runTurn(opts);
+      // 简单事实查询已经由主流程拿到资料，直接做一次无工具回答，避免模型在工具/长历史里绕圈。
+      // 复杂任务（写文件、跨文件改代码等）仍交给完整智能体。
+      const simpleResearch = quickFact || (researchDone && (payload.text.length < 40 || /日期|时间|几点|金价|黄金|银价|价格|天气|汇率|股价|新闻|热搜|行情/i.test(payload.text)));
+      let r;
+      if (simpleResearch) {
+        const directSystem = (s.systemPrompt || '')
+          + '\n\n' + extra
+          + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号。';
+        const directSettings = Object.assign({}, s, {
+          temperature: 0.2, topP: 0.9, deepThinking: false,
+          maxTokens: Math.max(1024, Number(s.minAnswerTokens) || 768),
+        });
+        const rr = await agent.streamChat({
+          base, messages: [{ role: 'system', content: directSystem }, { role: 'user', content: payload.text }],
+          settings: directSettings, signal: ctrl.signal, tools: null,
+          onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
+          onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+        });
+        r = { answer: rr.text || '', tools: [], usage: rr.usage };
+      } else {
+        r = await agent.runTurn(opts);
+      }
+      r.answer = plainMath(r.answer);
+      // 如果模型没有按提示写来源编号，直接把真实来源清单附在答案末尾，避免 UI 显示“引用需复核”。
+      if (r.answer && sources.length && !/[\[【]\d+[\]】]/.test(r.answer)) {
+        r.answer += '\n\n来源：\n' + sources.slice(0, 5).map((it, i) => `[${i + 1}] ${it.title || it.url}${it.url ? ' - ' + it.url : ''}`).join('\n');
+      }
       const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger);
       if (researchResult) {
         research.appendLedger(path.join(dataDir(), 'ledger'), {

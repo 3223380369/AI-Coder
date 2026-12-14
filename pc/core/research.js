@@ -8,6 +8,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const SOURCE_NAMES = {
   bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo',
   hn: 'Hacker News', stackoverflow: 'Stack Overflow', github: 'GitHub',
+  api: '实时数据接口',
 };
 const ALL_SOURCES = Object.keys(SOURCE_NAMES);
 const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'];
@@ -122,6 +123,7 @@ function normalizeQuery(q) {
   if (noDate.length >= 2) s = noDate;
   s = s.replace(/^(?:请|麻烦|帮我|帮忙|我想|我要|能否|可以)?\s*/i, '');
   s = s.replace(/^(?:查一下|查一查|查询一下|查询|搜索一下|搜一下|搜索|搜|找一下|找找|看看|了解一下|介绍一下|介绍|讲讲|说说|介绍下)\s*/i, '');
+  s = s.replace(/^(?:联网搜索|联网查|网上搜索|网络搜索|在线搜索|上网搜索)\s*/i, '');
   s = s.replace(/^[，,。:：\s]+/g, '');
   s = s.replace(/[，,]?\s*(?:并|然后|再)?\s*(?:给出|附上|带上|注明|标注)?\s*(?:来源|出处|引用)\s*$/i, '');
   s = s.replace(/^(?:一下|下)\s*/i, '');
@@ -345,6 +347,7 @@ async function searchGithub(q, page, opts) {
 const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, hn: searchHn, stackoverflow: searchStack, github: searchGithub };
 
 function authority(url, source) {
+  if (source === 'api') return 140;
   if (source === 'github-release') return 100;
   const h = hostOf(url);
   if (h === 'github.com') return 94;
@@ -370,14 +373,48 @@ function blacklisted(url, list) {
   });
 }
 
-function scoreItem(it, rank, settings) {
+const JUNK_TITLE = /短视频|视频大全|在线观看|高清观看|免费观看|电影|电视剧|小说|漫画|资源下载|网盘|种子|磁力|成人|福利|彩票|棋牌|今日热榜|热榜|排行榜/i;
+function junkTitle(title, q) {
+  // 用户明确要找影视/小说时不过滤；查日期、金价、资料时把搜索站的泛娱乐聚合页丢掉。
+  if (/视频|电影|电视剧|小说|漫画|影视/.test(String(q || ''))) return false;
+  return JUNK_TITLE.test(String(title || ''));
+}
+
+function clipText(s, n) {
+  return String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+}
+
+function cleanItem(it) {
+  return Object.assign({}, it, {
+    title: clipText(it.title, 180),
+    snippet: clipText(it.snippet, 600),
+  });
+}
+
+const REL_STOP = new Set(Array.from('的了和与及为是在有请帮我你他她它吗呢啊吧呀就都也还又很太这个些么什怎来源出处查询搜索一下'));
+function relevanceOf(it, q) {
+  const text = (String(it.title || '') + ' ' + String(it.snippet || '') + ' ' + String(it.description || '')).toLowerCase();
+  const words = (String(q || '').toLowerCase().match(/[a-z0-9][a-z0-9.+#_-]*/g) || []).filter(x => x.length >= 2);
+  const chars = Array.from(String(q || '').toLowerCase()).filter(c => /[\u4e00-\u9fff]/.test(c) && !REL_STOP.has(c));
+  let hits = 0;
+  let total = 0;
+  for (const w of words) { total++; if (text.includes(w)) hits++; }
+  for (const c of chars) { total++; if (text.includes(c)) hits++; }
+  return total ? hits / total : 0;
+}
+
+function scoreItem(it, rank, settings, q) {
   const base = authority(it.url, it.source || '');
   const points = Number(it.points) || 0;
   const pointsBonus = it.source === 'hn' ? Math.min(8, points / 200)
     : it.source === 'stackoverflow' ? Math.min(8, points / 100)
     : 0;
   const recency = it.createdAt ? Math.min(6, Math.max(0, (Date.now() - new Date(it.createdAt).getTime()) / (1000 * 60 * 60 * 24 * 30))) : 0;
-  return base + pointsBonus + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency;
+  const rel = relevanceOf(it, q);
+  // 权威域名不能压过问题本身：查金价时 GitHub 上的书籍仓库即使“官方”，也不该排在黄金报价前面。
+  const relevanceBonus = rel * 55;
+  const irrelevantPenalty = rel < 0.12 ? 45 : 0;
+  return base + pointsBonus + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency + relevanceBonus - irrelevantPenalty;
 }
 
 async function searchSource(source, q, page, opts) {
@@ -430,12 +467,60 @@ function pickDiverse(items, max) {
   return out;
 }
 
+function sourceAllowedForQuery(source, q) {
+  const s = String(q || '');
+  if (source === 'github') {
+    // GitHub 适合代码/项目/版本查询；查日期、金价、天气时它只会返回无关仓库和巨型 README，直接跳过。
+    return /github|git\b|repo|代码|源码|开源|项目|版本|release|模型|llama|gguf|sdk|api\b|bug|修复|重构|编程/i.test(s)
+      || /[a-z][a-z0-9.+#_-]{2,}\/[a-z0-9._-]+/i.test(s);
+  }
+  if (source === 'hn' || source === 'stackoverflow') {
+    return /代码|编程|技术|开发|bug|错误|异常|算法|接口|api\b|python|java|javascript|node|react|sql|docker|linux|安卓|android/i.test(s);
+  }
+  return true;
+}
+
+async function financeItems(q, fetchText) {
+  if (!/金价|黄金|gold|xau|银价|白银|silver|xag/i.test(String(q || ''))) return [];
+  const get = async (url) => {
+    if (fetchText) return fetchText(url, 12000);
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    return r.text();
+  };
+  try {
+    const metal = /银价|白银|silver|xag/i.test(q) ? 'XAG' : 'XAU';
+    const metalName = metal === 'XAG' ? '白银' : '黄金';
+    const [goldRaw, fxRaw] = await Promise.all([
+      get('https://api.gold-api.com/price/' + metal),
+      get('https://api.frankfurter.app/latest?from=USD&to=CNY'),
+    ]);
+    const gold = JSON.parse(goldRaw);
+    const fx = JSON.parse(fxRaw);
+    const usd = Number(gold.price);
+    const rate = Number(fx && fx.rates && fx.rates.CNY);
+    if (!(usd > 0) || !(rate > 0)) return [];
+    const perGram = usd * rate / 31.1035;
+    const updated = gold.updatedAtReadable || gold.updatedAt || '';
+    return [{
+      source: 'api', page: 0, rank: 0,
+      title: `${metalName}实时报价（国际金价折算）`,
+      url: 'https://api.gold-api.com/price/' + metal,
+      snippet: `国际现货${metalName} ${usd.toFixed(2)} 美元/盎司（${updated} 更新）；USD/CNY ${rate.toFixed(4)}（汇率日期 ${fx.date || '未知'}）；折合 ${perGram.toFixed(1)} 元/克。`,
+      text: `数据接口实时返回：国际现货${metalName} ${usd.toFixed(2)} 美元/盎司；美元兑人民币 ${rate.toFixed(4)}；按 1 盎司=31.1035 克折算 ${perGram.toFixed(1)} 元/克。更新时间 ${gold.updatedAt || ''}。`,
+    }];
+  } catch (_) {
+    return [];
+  }
+}
+
 async function collect(question, opts) {
   const rawQuestion = String(question || '').trim();
   const q = normalizeQuery(rawQuestion);
   const settings = opts.settings || {};
-  const sources = (opts.sources && opts.sources.length ? opts.sources : DEFAULT_SOURCES)
+  const configured = (opts.sources && opts.sources.length ? opts.sources : DEFAULT_SOURCES)
     .filter(s => ALL_SOURCES.includes(s));
+  let sources = configured.filter(s => sourceAllowedForQuery(s, q));
+  if (!sources.length) sources = configured;
   const pages = Math.max(1, Number(opts.pages || settings.searchPages) || 2);
   const maxPages = Math.max(1, Number(opts.maxPages) || 6);
   const budget = Number(opts.budget) || 180000;
@@ -444,13 +529,13 @@ async function collect(question, opts) {
   if (!q) return { engine: settings.searchEngine || 'bing', query: '', sources: [], items: [], ledger, issues: [] };
 
   const tasks = [];
-  for (const source of sources) {
+  if (!opts.financeOnly) for (const source of sources) {
     for (let page = 1; page <= pages; page++) {
       const t0 = Date.now();
       tasks.push(searchSource(source, q, page, { fetchText: opts.fetchText, settings }).then(list => {
         const st = ledger.sources[source] || (ledger.sources[source] = { ok: false, count: 0, ms: 0, error: '' });
         st.ok = true; st.count += list.length; st.ms = Math.max(st.ms, Date.now() - t0);
-        return list.map((it, i) => Object.assign(it, { source, page, rank: i }));
+        return list.map((it, i) => Object.assign(cleanItem(it), { source, page, rank: i }));
       }).catch(err => {
         const st = ledger.sources[source] || (ledger.sources[source] = { ok: false, count: 0, ms: 0, error: '' });
         st.error = err.message;
@@ -460,9 +545,10 @@ async function collect(question, opts) {
       }));
     }
   }
-  const gathered = dedupe((await Promise.all(tasks)).flat()
-    .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist)));
-  const scored = gathered.map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings) }))
+  const [lists, apiItems] = await Promise.all([Promise.all(tasks), financeItems(q, opts.fetchText)]);
+  const gathered = dedupe((apiItems || []).concat(lists.flat())
+    .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q)));
+  const scored = gathered.map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
     .sort((a, b) => b.score - a.score);
   const candidates = pickDiverse(scored, Math.max(maxPages, Number(opts.maxResults) || 8));
 
@@ -528,10 +614,12 @@ function sourceBlock(items, opts) {
   let bytes = 0;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    const snippet = String(it.snippet || '').slice(0, Math.min(400, maxChars));
+    const snippet = clipText(it.snippet || '', Math.min(400, maxChars));
     const body = String(it.text || '').slice(0, maxChars);
-    const part = `[${i + 1}] ${it.title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source} · 可信度 ${it.score || 0}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
-    const n = Buffer.byteLength(part, 'utf8');
+    const title = clipText(it.title, 180);
+    let part = `[${i + 1}] ${title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source} · 可信度 ${it.score || 0}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
+    let n = Buffer.byteLength(part, 'utf8');
+    if (!parts.length && n > maxBytes) { part = part.slice(0, maxBytes); n = Buffer.byteLength(part, 'utf8'); }
     if (!parts.length || bytes + n <= maxBytes) { parts.push(part); bytes += n; }
   }
   return parts.join('\n\n');
