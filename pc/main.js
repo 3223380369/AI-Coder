@@ -19,6 +19,24 @@ function plainMath(s) {
     .replace(/\\left|\\right/g, '').replace(/\\[a-zA-Z]+/g, '')
     .replace(/[{}]/g, '').replace(/\$\$?/g, '').replace(/\\\[|\\\]/g, '');
 }
+function tzFor(text) {
+  const t = String(text || '');
+  const pairs = [
+    [/纽约|new york/i, 'America/New_York', '纽约'],
+    [/洛杉矶|los angeles/i, 'America/Los_Angeles', '洛杉矶'],
+    [/伦敦|london/i, 'Europe/London', '伦敦'],
+    [/巴黎|paris/i, 'Europe/Paris', '巴黎'],
+    [/柏林|berlin/i, 'Europe/Berlin', '柏林'],
+    [/东京|tokyo|日本/i, 'Asia/Tokyo', '东京'],
+    [/首尔|seoul|韩国/i, 'Asia/Seoul', '首尔'],
+    [/新加坡|singapore/i, 'Asia/Singapore', '新加坡'],
+    [/悉尼|sydney|澳大利亚/i, 'Australia/Sydney', '悉尼'],
+    [/香港|hong kong/i, 'Asia/Hong_Kong', '香港'],
+    [/北京|上海|深圳|广州|中国时间|北京时间/i, 'Asia/Shanghai', '北京时间'],
+  ];
+  for (const [re, zone, label] of pairs) if (re.test(t)) return { zone, label };
+  return { zone: 'Asia/Shanghai', label: 'Asia/Shanghai' };
+}
 function kbRefs(hits) {
   return (hits || []).map((h, i) => ({
     n: 'K' + (i + 1),
@@ -502,29 +520,34 @@ function registerIpc() {
         base = await ensureChat();
       }
       if (!base) throw new Error('模型没有启动，去设置里加载模型');
+      const tz = tzFor(payload.text);
       let extra = '\n\n[系统时间]\n当前本机时间：' + new Intl.DateTimeFormat('zh-CN', {
-        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+        timeZone: tz.zone, year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false,
-      }).format(new Date()) + '（Asia/Shanghai）。日期类问题以这个时间为准。'
+      }).format(new Date()) + `（${tz.label}，时区 ${tz.zone}）。日期/时间类问题以这个时间为准。`
         + '\n\n[格式] 数学与价格换算不要使用 LaTeX、$、\\frac、\\text；直接用普通文字和 × ÷ ≈ 写出来。';
       let sources = [];
       let researchResult = null;
       let researchDone = false;
       let quickFact = false;
-      const wantResearch = payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜/.test(payload.text);
+      // 纯时间问题不需要联网：早上问“纽约现在几点”时不能拿北京时间硬答。
+      const timeOnly = /现在几点|几点|现在时间|当前时间|今天几号|今天星期几|今天日期|日期是|星期几/i.test(payload.text);
+      if (timeOnly) quickFact = true;
+      const wantResearch = payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text);
       if (wantResearch) {
         const ctxTokens = Number(s.ctx || 16384);
         // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
         // 这样既不会把无关网页塞进上下文，也不会让用户等几分钟才看到第一句回答。
         const quickFinance = /金价|黄金|银价|白银|xau|xag/i.test(payload.text);
         const quickExchange = !quickFinance && /美元兑人民币|美元.*人民币|usd.*cny|人民币兑美元/i.test(payload.text);
-        const quickDate = !quickFinance && !quickExchange && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
-        quickFact = quickFinance || quickExchange || quickDate;
+        const quickWeather = !quickFinance && !quickExchange && /天气|气温|下雨|降雨|温度|晴天|阴天/i.test(payload.text);
+        const quickDate = !quickFinance && !quickExchange && !quickWeather && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
+        quickFact = quickFinance || quickExchange || quickWeather || quickDate;
         const r = quickFact
           ? await research.collect(payload.text, {
             fetchText, settings: s, sources: [],
             maxPages: 1, pages: 1, budget: 4000, siteBlacklist: s.siteBlacklist,
-            financeOnly: quickFinance || quickExchange,
+            financeOnly: quickFinance || quickExchange || quickWeather,
           })
           : await research.collect(payload.text, {
             fetchText, settings: s, sources: s.searchSources,
@@ -535,6 +558,7 @@ function registerIpc() {
         sources = r.items;
         researchResult = r;
         if (quickExchange) extra += '\n\n[汇率来源规则] 本轮汇率资料来自 Frankfurter（欧洲央行参考汇率），不是中国人民银行中间价或外汇交易中心报价；回答里不要写错机构名。';
+        if (quickWeather) extra += '\n\n[天气来源规则] 本轮天气资料来自 Open-Meteo 实时接口；回答里不要写成中国气象局官方预报。';
         if (quickFact) researchDone = true;
         if (r.items.length) {
           researchDone = true;
@@ -546,6 +570,9 @@ function registerIpc() {
         } else if (quickDate) {
           researchDone = true;
           extra += '\n\n[日期规则]\n日期问题直接使用上面的[系统时间]，不要再去搜索网页，也不要编制农历/节日信息（除非资料里明确写了）。';
+        } else if (quickWeather) {
+          researchDone = true;
+          extra += '\n\n[天气规则]\n本轮天气接口没有返回可用城市数据。请直接说明“没有解析到具体城市或天气接口暂时不可用”，不要编造气温和降水。';
         } else if (quickFinance || quickExchange) {
           researchDone = true;
           extra += '\n\n[行情规则]\n实时行情接口本轮没有返回可用数据。请直接说明“实时行情接口暂时没有返回数据”，日期仍以[系统时间]为准；不要用旧网页价格充数，也不要编造价格。';
