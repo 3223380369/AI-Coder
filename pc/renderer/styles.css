@@ -226,6 +226,9 @@ button { cursor: pointer; border: 0; background: transparent; color: var(--text)
 .unit { color: #5f6b80; font-size: 10.5px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 .model-dirs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+.advisor-box { border: 1px solid #1e2a3e; border-radius: 9px; padding: 9px 10px; margin: 8px 0 10px; background: #0e1520; }
+.advisor-box .card-head { margin: 0 0 7px; }
+.advisor-out { max-height: 260px; margin-top: 4px; }
 .dir-chip { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #9eabc2; background: #10141b; border: 1px solid #293141; padding: 4px 8px; border-radius: 6px; max-width: 100%; }
 .dir-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dir-chip button { color: #667188; }
