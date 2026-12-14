@@ -1,5 +1,38 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.25 更新（清除转写回合里的视频剪辑）
+
+- 0.1.24 全链路实测已经成功转写，但模型先误调了一次 `video_edit`，再调 `audio_transcribe`。现在媒体任务的可选工具里同时排除 `video_edit`、`video_compose`、`video_generate`，不会再对一段 wav 做视频剪辑。
+- 执行层白名单继续兜底：媒体任务手动拼任何非转写工具都会被拒绝并提示改走 `audio_transcribe`。
+
+## 0.1.24 更新（转写执行层白名单）
+
+- 0.1.23 实测模型又绕到 `video_edit`。这次不只收紧工具列表，还在 `execTool` 执行层加了本轮白名单：媒体任务只允许本轮已暴露的转写/探测工具，手动拼 `video_edit`、`read_file`、`run_command` 都会被直接拒绝并提示改走 `audio_transcribe`。
+- 工具路由仍保留 `audio_transcribe` 优先，且不再暴露 `read_file`、`run_command`、`write_file`、`list_dir`。
+
+## 0.1.23 更新（媒体任务强制单一入口）
+
+- 0.1.22 实测里模型仍会绕路：先 `read_file` 被拦，再连续两次 `run_command` 跑 Python `AudioSegment` 查音频。说明只去掉 `read_file` 不够。
+- 现在媒体任务（音视频路径 + 转写/字幕/听写，或“音频/语音”+“转写/字幕/识别”）从工具列表里同时移除 `read_file`、`run_command`、`write_file`、`list_dir`，只留下 `audio_transcribe`、`media_probe`、`tts_file`、`audio_edit` 等音频工具，外加搜索/抓取。
+- system prompt 明确：转写只调用 `audio_transcribe`，禁止用 `run_command` 跑 Python/ffmpeg 做语音识别，禁止 `read_file` 读音视频。
+
+## 0.1.22 更新（媒体任务直接路由转写）
+
+- 只要问题里出现音视频文件名并带“转写/字幕/听写”，或者同时出现“音频/语音”和“转写/字幕/识别”，工具列表就不再向模型暴露 `read_file`。模型不会再出现先读 `.wav` 二进制、再改工具的多余回合，直接走 `audio_transcribe`。
+- 保留 0.1.20 的 `read_file` 二进制拦截作为兜底；即使模型手工拼 JSON 调 `read_file`，也会得到明确指引。
+
+## 0.1.21 更新（ASR 随包与打包路径修复）
+
+- 0.1.20 实测暴露：源码目录里 `audio_transcribe` 能跑，但便携包把 `runtime/asr/**/model.*` 排除了，安装后转写会报“模型文件缺失”。现在用 `extraResources` 把 82MB 的 Paraformer 模型随包复制到 `resources/runtime/asr`。
+- `media.js` 同时查找 `resources/app/runtime/asr` 和 `resources/runtime/asr`，源码运行与打包运行都能命中。
+- 实测 `read_file` 现在已经拒绝 `.wav`，并提示改用 `audio_transcribe` / `media_probe`；模型在第二步确实改调了 `audio_transcribe`，失败原因正是随包模型缺失，本次修复后应通过。
+
+## 0.1.20 更新（音视频误读拦截）
+
+- 实测发现模型会把 `.wav` 当文本交给 `read_file`，导致先读二进制再转写。现在 `read_file` 对音视频直接返回“音视频不读文本，请用 audio_transcribe / media_probe”，避免无效调用。
+- `read_file` 工具描述改成“读取文本文件；音视频不读，转写用 audio_transcribe”，让模型在选工具阶段就少走错路。
+- 保留 0.1.19 的 `audio_transcribe` 和 system prompt 瘦身。
+
 ## 0.1.19 更新（ASR 工具与上下文瘦身）
 
 - 新增 `audio_transcribe`：用内置 sherpa-onnx / Paraformer 中文离线模型转写音频或视频，返回全文、分段时间轴，可另存 txt；不联网。实测本地 TTS 生成的 4.6 秒语音转写成功，耗时约 1.7 秒。

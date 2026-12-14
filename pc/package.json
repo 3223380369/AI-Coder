@@ -1,7 +1,7 @@
 {
   "name": "ai-coder-desktop",
   "productName": "AI码匠",
-  "version": "0.1.19",
+  "version": "0.1.25",
   "description": "AI 码匠 电脑版：内置 llama.cpp 的本地编程助手",
   "main": "main.js",
   "author": "AI Coder",
@@ -37,6 +37,12 @@
       "!runtime/asr/**/model.*",
       "!models/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime/asr",
+        "to": "runtime/asr"
+      }
     ],
     "asar": false,
     "win": {

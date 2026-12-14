@@ -17,7 +17,11 @@ if (!ffmpegPath || !fs.existsSync(ffmpegPath)) {
   }
 }
 
-const ASR_DIR = path.join(__dirname, '..', 'runtime', 'asr', 'sherpa-onnx-paraformer-zh-small-2024-03-09');
+const ASR_BASES = [
+  path.join(__dirname, '..', 'runtime', 'asr', 'sherpa-onnx-paraformer-zh-small-2024-03-09'),
+  path.join(process.resourcesPath || '', 'runtime', 'asr', 'sherpa-onnx-paraformer-zh-small-2024-03-09'),
+];
+const ASR_DIR = ASR_BASES.find(p => fs.existsSync(path.join(p, 'model.int8.onnx'))) || ASR_BASES[0];
 const ASR_MODEL = path.join(ASR_DIR, 'model.int8.onnx');
 const ASR_TOKENS = path.join(ASR_DIR, 'tokens.txt');
 

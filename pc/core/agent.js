@@ -6,10 +6,11 @@ const crypto = require('crypto');
 const store = require('./store');
 const runner = require('./runner');
 const research = require('./research');
+const media = require('./media');
 const toolbox = require('./toolbox');
 
 const TOOL_SCHEMAS = [
-  { type: 'function', function: { name: 'read_file', description: '读取工作区内一个文件的完整内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
+  { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；音视频不读，转写用 audio_transcribe。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
   { type: 'function', function: { name: 'write_file', description: '把完整内容写入工作区文件，覆盖原文件。', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
   { type: 'function', function: { name: 'list_dir', description: '列出工作区目录内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对路径，根目录用 .' } }, required: ['path'] } } },
   { type: 'function', function: { name: 'run_command', description: '只在本地工作区执行构建、测试、查看文件状态。禁止用它代替联网搜索，禁止执行联网研究命令。', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
@@ -38,7 +39,7 @@ const TOOL_PROMPT = `
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
 核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
-音视频转文字、字幕、听写用 audio_transcribe：本地离线 Paraformer，不联网。
+音视频转文字、字幕、听写用 audio_transcribe：本地离线 Paraformer，不联网。转写音视频时只调用 audio_transcribe，禁止用 run_command 跑 python/ffmpeg 做语音识别，禁止用 read_file 读音视频。
 {"tool":"read_file","path":"相对路径"}
 {"tool":"write_file","path":"相对路径","content":"完整文件内容"}
 {"tool":"list_dir","path":"."}
@@ -226,6 +227,10 @@ function selectToolSchemas(settings, query, history) {
   const text = [query || '', ...(history || []).slice(-3).map(m => String(m.content || ''))]
     .join(' ')
     .slice(0, 2400);
+  // 明确要转写音视频时，不把 read_file 交给模型：它看到路径会先去读二进制，白白浪费一轮。
+  const mediaTask = ((/\.(wav|mp3|m4a|aac|flac|ogg|opus|wma|amr|mp4|mkv|mov|avi|webm|flv|m4v|ts)\b/i.test(text)
+    && /转写|字幕|听写|语音识别|transcrib|asr/i.test(text))
+    || (/音频|语音/.test(text) && /转写|字幕|听写|识别|转成文字|转文字/.test(text)));
   const wanted = new Set();
   for (const route of TOOL_ROUTES) {
     if (!route.re.test(text)) continue;
@@ -246,7 +251,10 @@ function selectToolSchemas(settings, query, history) {
     if (picked.length >= limit) break;
     if (!picked.includes(s)) picked.push(s);
   }
-  return core.concat(picked.slice(0, limit));
+  const blockedForMedia = new Set(['read_file', 'run_command', 'write_file', 'list_dir', 'video_edit', 'video_compose', 'video_generate']);
+  const coreOut = mediaTask ? core.filter(s => !blockedForMedia.has(s.function.name)) : core;
+  const pickedOut = mediaTask ? picked.filter(s => !blockedForMedia.has(s.function.name)) : picked;
+  return coreOut.concat(pickedOut.slice(0, limit));
 }
 
 async function execTool(tool, ctx) {
@@ -258,7 +266,13 @@ async function execTool(tool, ctx) {
   const writeCap = Math.max(1, Number(settings.writeCapMb) || 2) * 1024 * 1024;
   const listCap = Math.max(50, Number(settings.listCap) || 300);
   try {
+    if (ctx.allowedTools && !ctx.allowedTools.has(String(tool.tool || ''))) {
+      return { ok: false, output: '本轮是音视频转写任务，只允许调用本轮已暴露的转写工具（audio_transcribe / media_probe / tts_file / audio_edit 等）；不要绕到 ' + tool.tool + '。' };
+    }
     if (tool.tool === 'read_file') {
+      if (media.isMedia(rel)) {
+        return { ok: false, output: '这是音视频文件，read_file 只读文本，不读二进制；转写用 audio_transcribe，查时长/编码用 media_probe。' };
+      }
       const text = store.readFile(rel, ws);
       return { ok: true, output: text.length > outCap ? text.slice(0, Math.max(1, outCap - 4000)) + '\n…（已截断 ' + (text.length - outCap + 4000) + ' 字）' : text };
     }
@@ -440,10 +454,16 @@ async function runTurn(opts) {
   const failLimit = Math.max(1, Number(settings.toolFailLimit) || 2);
   for (let step = 0; step < maxSteps; step++) {
     let r;
+    let allowedTools = null;
     try {
       fitMessages(messages, settings);
       const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit) ? 'none' : 'auto') : 'none';
       const schemas = selectToolSchemas(settings, userText, messages.slice(-4));
+      // 媒体转写是单一路径：只允许本轮 schema 里的工具，防止模型绕到 video_edit/read_file/run_command。
+      const names = schemas.map(s => s.function.name);
+      if (agentMode && names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) {
+        allowedTools = new Set(names);
+      }
       r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
     } catch (e) {
       // 上下文超限时只丢最早的非 system 消息重试，不写死上限
@@ -478,7 +498,7 @@ async function runTurn(opts) {
         else {
           usedTools.add(key);
           if (onTool) onTool({ name: t.tool, args: t });
-          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal });
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools });
         }
         if (onTool) onTool({ name: t.tool, args: t, result });
         if (result && result.ok) toolFails = 0; else toolFails++;
@@ -505,7 +525,7 @@ async function runTurn(opts) {
     }
     usedTools.add(key);
     if (onTool) onTool({ name: t.tool.tool, args: t.tool });
-    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools });
     if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
