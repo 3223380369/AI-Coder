@@ -338,8 +338,11 @@
                   <div class="row"><label>研究单页正文字符</label><input id="setResearchPageChars" type="number" min="1" step="500" /></div>
                   <div class="row"><label>研究抓取字符预算</label><input id="setResearchFetchChars" type="number" min="1" step="1000" /></div>
                   <div class="row"><label>来源摘录字符</label><input id="setResearchSnippetChars" type="number" min="1" step="100" /></div>
+                  <div class="row"><label>长任务台账注入（字）</label><input id="setTaskLedgerInjectChars" type="number" min="500" step="500" /><span class="unit">0=默认 6000</span></div>
+                  <div class="row"><label>长任务台账目录</label><input id="setTaskLedgerDir" type="text" placeholder="留空=数据目录/tasks" /><span class="unit">支持绝对路径与变量</span></div>
                 </div>
-                <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><span class="muted" id="toolListHint"></span></div>
+                <div class="row"><label class="check"><input id="setTaskLedgerEnabled" type="checkbox" /> 长任务台账（跨轮/跨对话保存目标、计划、验收和检查点）</label></div>
+                <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><button id="btnTaskLedger" class="small-btn">查看长任务台账</button><span class="muted" id="toolListHint"></span></div>
                 <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>
                 <div class="muted">只填可信的 https 清单；远程工具会在本机执行，等同安装插件。</div>
               </div>

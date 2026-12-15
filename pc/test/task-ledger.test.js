@@ -1,0 +1,93 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+const ledger = require('../core/task-ledger');
+const tool = require('../tools/task_ledger');
+
+function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'aicoder-ledger-')); }
+
+(async () => {
+  const root = tmpdir();
+  const workspace = path.join(root, 'ws');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({ name: 'ledger-fixture', version: '1.0.0', scripts: { test: 'node -e "console.log(\'ledger-ok\')"' } }, null, 2));
+  fs.writeFileSync(path.join(workspace, 'artifact.txt'), 'real artifact');
+  const settings = {
+    taskLedgerDir: path.join(root, 'tasks'),
+    allowCodeExec: true,
+    testTimeoutSec: 30,
+    toolOutputCap: 8000,
+dummy: 0,
+  };
+  const ctx = { settings, workspace };
+
+  const start = await tool.run({
+    action: 'start',
+    title: '台账回归任务',
+    goal: '证明台账能持久化、真实验收、拒绝假关闭',
+    plan: ['建立台账', '跑通真实测试', '校验事件链'],
+    acceptance: ['npm test 退出码 0', '重复执行 npm test 仍退出码 0'],
+    risks: ['3B 模型可能想跳过验收'],
+  }, ctx);
+  assert.strictEqual(start.ok, true, start.output);
+  const id = start.task_id;
+  assert.ok(/^t[0-9a-z]+/i.test(id));
+
+  const cp = await tool.run({ action: 'checkpoint', task_id: id, plan_id: 'P1', step: '建立台账', status: 'done', note: '台账文件已落盘', files: ['package.json', 'artifact.txt'], evidence: ['package.json 存在'], next: '跑测试' }, ctx);
+  assert.strictEqual(cp.ok, true, cp.output);
+  assert.ok(cp.checkpoint.files.every(f => f.exists && f.sha256), '文件证据必须带真实 sha256');
+
+  const earlyClose = await tool.run({ action: 'close', task_id: id }, ctx);
+  assert.strictEqual(earlyClose.ok, false, '验收未通过前不得关闭');
+  assert.ok(/验收项没有真实验收/.test(earlyClose.error), earlyClose.error);
+
+  const v1 = await tool.run({ action: 'verify', task_id: id, acceptance_id: 'A1', task: 'test' }, ctx);
+  assert.strictEqual(v1.ok, true, v1.output);
+  assert.strictEqual(v1.acceptance[0].status, 'verified');
+
+  const v2 = await tool.run({ action: 'verify', task_id: id, acceptance_id: 'A2', task: 'test' }, ctx);
+  assert.strictEqual(v2.ok, true, v2.output);
+
+  const block = ledger.promptBlock(settings, workspace);
+  assert.ok(block.includes('台账回归任务') && block.includes('A1:✓'), '活动任务必须注入目标与验收进度');
+
+  const done = await tool.run({ action: 'close', task_id: id }, ctx);
+  assert.strictEqual(done.ok, true, done.output);
+  assert.strictEqual(ledger.status(id, settings, workspace).state.status, 'done');
+
+  const doneBlock = ledger.promptBlock(settings, workspace);
+  assert.strictEqual(doneBlock, '', '已完成任务不应继续注入上下文');
+
+  const list = await tool.run({ action: 'list' }, ctx);
+  assert.strictEqual(list.ok, true);
+  assert.ok(list.tasks.some(t => t.id === id && t.status === 'done'));
+
+  // 篡改事件链：状态完整性必须失败，且新的 checkpoint 必须被拒绝。
+  const events = path.join(settings.taskLedgerDir, id, 'events.jsonl');
+  const lines = fs.readFileSync(events, 'utf8').trim().split(/\r?\n/);
+  const bad = JSON.parse(lines[1]);
+  bad.data.checkpoint.note = '被篡改的结论';
+  lines[1] = JSON.stringify(bad);
+  fs.writeFileSync(events, lines.join('\n') + '\n');
+  const st = ledger.status(id, settings, workspace);
+  assert.strictEqual(st.ok, false, '篡改后 status 必须报告事件链损坏');
+  assert.ok(/哈希校验失败|哈希断裂/.test(st.error), st.error);
+  const cp2 = await tool.run({ action: 'checkpoint', task_id: id, step: '篡改后写入' }, ctx);
+  assert.strictEqual(cp2.ok, false);
+  assert.ok(/哈希|事件链|完整性/.test(cp2.error), cp2.error);
+
+  // 状态快照丢失、事件链仍完整：必须能从事件重放恢复，而不是报“任务丢失”。
+  const t2 = ledger.create({ title: '恢复测试', goal: '从事件重放', plan: ['写一步'], acceptance: ['npm test 退出码 0'] }, settings, workspace);
+  await tool.run({ action: 'checkpoint', task_id: t2.id, plan_id: 'P1', step: '写一步', status: 'done' }, ctx);
+  fs.unlinkSync(path.join(settings.taskLedgerDir, t2.id, 'state.json'));
+  const rec = ledger.status(t2.id, settings, workspace);
+  assert.strictEqual(rec.ok, true, rec.error);
+  assert.strictEqual(rec.state.recovered, true);
+  assert.strictEqual(rec.state.plan[0].status, 'done');
+  assert.ok(rec.integrity.events >= 2);
+
+  console.log('task-ledger PASS');
+})().catch(e => { console.error(e); process.exit(1); });

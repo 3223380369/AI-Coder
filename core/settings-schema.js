@@ -134,6 +134,9 @@ const DEFAULTS = {
   deepResearchDepth: 5,
   deepResearchSources: 10,
   researchCitationRepairAttempts: 1,
+  taskLedgerEnabled: true,
+  taskLedgerInjectChars: 6000,
+  taskLedgerDir: '',
 };
 
 module.exports = { DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST };

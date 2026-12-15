@@ -10,6 +10,7 @@ const toolbox = require('./toolbox');
 const sandbox = require('./sandbox');
 const memory = require('./memory');
 const intent = require('./intent');
+const ledger = require('./task-ledger');
 
 const TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；音视频不读，转写用 audio_transcribe。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
@@ -45,6 +46,7 @@ const TOOL_PROMPT = `
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
 接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成项目地图（文件/语言/符号/测试线索），不要凭目录名猜。
+预计 3 步以上、跨文件、构建/测试/打包、联网研究、或可能跨对话继续的任务，先用 task_ledger start 建持久台账：写清目标、计划、至少一条可执行验收标准；每完成一步用 checkpoint 记录（附文件路径/关键日志），不要只在对话里说进度。验收必须用 task_ledger verify 真实跑 test/build/lint 或显式命令，模型自述不算通过；全部验收 verified 后才能 close。上下文被压缩或用户说“继续”时，先 task_ledger status 读回任务再动手，不要凭记忆重来。
 扫描当前工作区、项目地图、项目结构、入口文件、测试线索时，用 project_index（或 list_dir），不要用 search_web 去搜索本地项目。
 本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
 一次要改多个文件或多个位置用 multi_edit：先全部校验 old 唯一匹配，任一失败整批不写盘；涉及重命名/批量替换优先用它。
@@ -218,7 +220,7 @@ function rmToolBlock(text, raw) {
 const REPEATABLE_TOOLS = new Set([
   'read_file', 'list_dir', 'file_info', 'glob_files', 'grep_files', 'search_web',
   'fetch_url', 'kb_search', 'media_probe', 'document_extract', 'code_outline',
-  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit', 'project_index', 'run_tests', 'run_project', 'sandbox_doctor',
+  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit', 'project_index', 'run_tests', 'run_project', 'sandbox_doctor', 'task_ledger',
 ]);
 const PREFETCH_TOOLS = new Set(['search_web', 'deep_research', 'fetch_url']);
 const LOOP_SENSITIVE = new Set(['search_web', 'fetch_url', 'deep_research', 'http_request']);
@@ -231,7 +233,8 @@ const TOOL_ROUTES = [
   { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['multi_edit', 'edit_file', 'file_info'] },
   { re: /跨文件|多处|批量(?:修改|替换|改写)|一起改|批量重构|rename|重命名/i, names: ['multi_edit', 'project_index', 'code_outline'] },
   { re: /项目结构|项目地图|代码地图|代码索引|架构|入口|哪些文件|文件结构|接手项目|项目分析|代码库/i, names: ['project_index', 'code_outline', 'glob_files'] },
-  { re: /运行测试|跑测试|测试|单测|构建|build|typecheck|lint|ci|验收|验证/i, names: ['run_tests', 'run_project', 'code_task'] },
+  { re: /运行测试|跑测试|测试|单测|构建|build|typecheck|lint|ci|验收|验证/i, names: ['task_ledger', 'run_tests', 'run_project', 'code_task'] },
+  { re: /长任务|多步骤|分阶段|断点|续跑|继续上次|跨对话|台账|里程碑|checkpoint|完整验证|全链路|继续完善|继续优化|继续升级/i, names: ['task_ledger', 'run_tests', 'run_project', 'code_task'] },
   { re: /沙盒|项目运行|运行项目|执行项目|跑项目|启动项目|开发服务器|dev server|serve|npm run|启动命令/i, names: ['run_project', 'run_tests'] },
   { re: /环境检测|运行时检测|工具链检测|沙盒检测|能跑什么|支持哪些语言|docker|wsl|本机运行时/i, names: ['sandbox_doctor', 'run_project', 'run_code'] },
   { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
@@ -531,8 +534,10 @@ async function runTurn(opts) {
   const coreNames = new Set(TOOL_SCHEMAS.map(s => s.function.name));
   const extraNames = new Set(initialSchemas.map(s => s.function.name).filter(n => !coreNames.has(n)));
   const extraPrompt = agentMode ? toolbox.prompt(settings, extraNames) : '';
+  const ledgerBlock = agentMode ? ledger.promptBlock(settings, ws) : '';
   const system = (settings.systemPrompt || '')
     + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
+    + (ledgerBlock ? '\n\n' + ledgerBlock : '')
     + (context ? '\n\n' + context : '');
   const messages = [{ role: 'system', content: system }];
   // 前端历史里已经包含刚发出的这条用户消息，避免重复投喂

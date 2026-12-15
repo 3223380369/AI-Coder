@@ -1238,6 +1238,9 @@ function fillSettings() {
   $('#setResearchPageChars').value = s.researchPageChars == null ? 5000 : s.researchPageChars;
   $('#setResearchFetchChars').value = s.researchFetchChars == null ? 18000 : s.researchFetchChars;
   $('#setResearchSnippetChars').value = s.researchSnippetChars == null ? 1200 : s.researchSnippetChars;
+  $('#setTaskLedgerEnabled').checked = s.taskLedgerEnabled !== false;
+  $('#setTaskLedgerInjectChars').value = s.taskLedgerInjectChars == null ? 6000 : s.taskLedgerInjectChars;
+  $('#setTaskLedgerDir').value = s.taskLedgerDir || '';
   $('#setTtsMaxChars').value = s.ttsMaxChars || 0;
   $('#setTtsTimeout').value = s.ttsTimeoutSec == null ? 600 : s.ttsTimeoutSec;
   $('#setWriteCap').value = s.writeCapMb || 2;
@@ -1649,6 +1652,9 @@ function collectSettings() {
     researchPageChars: Math.max(1, Number($('#setResearchPageChars').value) || 5000),
     researchFetchChars: Math.max(1, Number($('#setResearchFetchChars').value) || 18000),
     researchSnippetChars: Math.max(1, Number($('#setResearchSnippetChars').value) || 1200),
+    taskLedgerEnabled: $('#setTaskLedgerEnabled').checked,
+    taskLedgerInjectChars: Math.max(500, Number($('#setTaskLedgerInjectChars').value) || 6000),
+    taskLedgerDir: $('#setTaskLedgerDir').value.trim(),
     ttsMaxChars: Math.max(0, Number($('#setTtsMaxChars').value) || 0),
     ttsTimeoutSec: Math.max(10, Number($('#setTtsTimeout').value) || 600),
     writeCapMb: Number($('#setWriteCap').value) || 2,
@@ -1765,6 +1771,19 @@ $('#btnPackTools').addEventListener('click', async () => {
   const r = await api.invoke('tools:ensurePack', true);
   await refreshTools();
   toast(r && r.ok ? '工具包已更新 · ' + (r.count || 0) + ' 个' : '工具包下载失败：' + ((r && r.error) || '未知错误'));
+});
+$('#btnTaskLedger').addEventListener('click', async () => {
+  const r = await api.invoke('ledger:list', 30);
+  const box = $('#toolList');
+  if (!r || !r.ok) { box.textContent = '读取长任务台账失败：' + ((r && r.error) || '未知错误'); return; }
+  if (!r.tasks.length) { box.textContent = '当前工作区还没有长任务台账。让助手开始一个多步骤任务时，会先写入目标、计划与验收项。'; return; }
+  box.textContent = r.tasks.map(t => {
+    const okCount = (t.acceptance || []).filter(a => a.status === 'verified').length;
+    return (t.active ? '● ' : '  ') + t.id + ' [' + t.status + '] ' + t.title +
+      '\n    验收 ' + okCount + '/' + (t.acceptance || []).length +
+      '｜检查点 ' + t.checkpoints + '｜更新 ' + (t.updatedAt || '') +
+      '\n    目录：' + (t.workspace || '');
+  }).join('\n\n');
 });
 $('#btnModelEval').addEventListener('click', refreshModelProfile);
 $('#btnModelAdvice').addEventListener('click', refreshAdvice);

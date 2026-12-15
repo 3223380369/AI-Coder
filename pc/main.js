@@ -75,6 +75,7 @@ const agent = require('./core/agent');
 const runner = require('./core/runner');
 const media = require('./core/media');
 const toolbox = require('./core/toolbox');
+const taskLedger = require('./core/task-ledger');
 
 app.setName('AI码匠');
 const gotLock = app.requestSingleInstanceLock();
@@ -348,6 +349,12 @@ function registerIpc() {
   });
 
   ipcMain.handle('tools:list', () => toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })));
+  ipcMain.handle('ledger:list', (e, limit) => taskLedger.list(store.getSettings(), store.workspace(), limit));
+  ipcMain.handle('ledger:status', (e, id) => {
+    const r = taskLedger.status(id || null, store.getSettings(), store.workspace());
+    if (!r.ok) return r;
+    return { ok: true, task_id: r.task_id, state: r.state, integrity: r.integrity };
+  });
   ipcMain.handle('sandbox:doctor', async () => {
     try {
       return await toolbox.run('sandbox_doctor', {}, { workspace: store.workspace(), settings: store.getSettings() });
