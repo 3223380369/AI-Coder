@@ -295,7 +295,7 @@ function checkpoint(id, input, settings, workspace) {
     if (planId) {
       const p = state.plan.find(x => x.id === planId);
       if (!p) return { ok: false, error: '计划项不存在：' + planId };
-      p.status = st === 'failed' ? 'failed' : st === 'pending' ? 'pending' : st === 'skipped' ? 'skipped' : 'done';
+      p.status = st === 'failed' ? 'failed' : st === 'pending' ? 'pending' : st === 'skipped' ? 'skipped' : st === 'blocked' ? 'pending' : 'done';
     }
     const files = [];
     for (const rel of normStrings(input && input.files, 50, 500)) {

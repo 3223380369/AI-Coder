@@ -89,5 +89,10 @@ dummy: 0,
   assert.strictEqual(rec.state.plan[0].status, 'done');
   assert.ok(rec.integrity.events >= 2);
 
+  const blocked = await tool.run({ action: 'checkpoint', task_id: t2.id, plan_id: 'P1', step: '等待外部环境', status: 'blocked', note: '缺少依赖' }, ctx);
+  assert.strictEqual(blocked.ok, true, blocked.output);
+  assert.strictEqual(ledger.status(t2.id, settings, workspace).state.plan[0].status, 'pending', 'blocked 不能把计划项误标为完成');
+  assert.strictEqual(ledger.status(t2.id, settings, workspace).state.status, 'blocked');
+
   console.log('task-ledger PASS');
 })().catch(e => { console.error(e); process.exit(1); });
