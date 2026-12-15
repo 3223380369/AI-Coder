@@ -400,11 +400,25 @@ $('#messages').addEventListener('scroll', () => {
 }, { passive: true });
 function followStreamOn() { S.followStream = true; }
 
+function appendStreamCursor(body) {
+  const c = document.createElement('span');
+  c.className = 'cursor';
+  let target = body.lastElementChild;
+  // 光标放进最后一个文本块内部，避免它在块元素后面单独占一行；结束时移除不会让正文高度突然缩短。
+  while (target && /^(UL|OL|DIV|SECTION|ARTICLE)$/.test(target.tagName) && target.lastElementChild) {
+    target = target.lastElementChild;
+  }
+  if (target && /^(P|LI|H[1-6]|PRE|BLOCKQUOTE|TD|TH)$/.test(target.tagName)) target.appendChild(c);
+  else body.appendChild(c);
+  return c;
+}
+
 function renderStreamNow(a) {
   if (!a || !a.el || !a.el.body) return;
   if (!a.streamingDone && a.lastRendered === a.content) return;
   a.lastRendered = a.content;
-  a.el.body.innerHTML = md(a.content) + (a.streamingDone ? '' : '<span class="cursor"></span>');
+  a.el.body.innerHTML = md(a.content);
+  if (!a.streamingDone) appendStreamCursor(a.el.body);
 }
 
 function scheduleStreamRender(a) {
@@ -623,7 +637,7 @@ async function send() {
   $('#input').disabled = false;
 
   const assistant = addMessage('assistant', '', { sources: [], noStore: true });
-  assistant.body.innerHTML = '<span class="cursor"></span>';
+  assistant.body.innerHTML = '<p><span class="cursor"></span></p>';
   followStreamOn();
   const assistantMsg = { role: 'assistant', text: '', sources: [], tools: [] };
   S.messages.push(assistantMsg);
@@ -847,8 +861,14 @@ api.on('chat:event', ev => {
     // 这时保留屏幕上已经流式显示的真实正文，避免回答突然被一行占位替换。
     const metaOnly = isProcessPlaceholder(finalText);
     a.content = metaOnly ? (a.best || a.content) : (finalText || a.content);
+    // 若最后一帧已经是同一份正文，只移除光标，避免结束时整块 innerHTML 重排造成一次视觉跳动。
+    if (a.lastRendered === a.content) {
+      const cursor = a.el.body.querySelector('.cursor');
+      if (cursor) cursor.remove();
+    } else {
+      a.el.body.innerHTML = md(a.content);
+    }
     a.lastRendered = a.content;
-    a.el.body.innerHTML = md(a.content);
     a.msg.text = a.content;
     a.msg.sources = ev.sources || a.msg.sources;
     a.msg.tools = Array.isArray(ev.tools) ? ev.tools : a.msg.tools;
