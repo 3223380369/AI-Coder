@@ -9,6 +9,7 @@ const { spawn, execFileSync } = require('child_process');
 
 const store = require('./core/store');
 const models = require('./core/models');
+const auxModel = require('./core/auxmodel');
 const research = require('./core/research');
 const kb = require('./core/kb');
 const intent = require('./core/intent');
@@ -598,6 +599,8 @@ function registerIpc() {
   });
   ipcMain.handle('models:stop', async () => { if (chatSvc) await chatSvc.stop(); return true; });
   ipcMain.handle('models:status', () => ({ chat: chatSvc ? chatSvc.info() : null, embed: embedSvc ? embedSvc.info() : null, hardware: models.hardware() }));
+  ipcMain.handle('aux:status', () => auxModel.status());
+  ipcMain.handle('aux:stop', async () => { await auxModel.stop(); return true; });
   ipcMain.handle('models:embedStart', async (e, patch) => {
     try { return { ok: true, ...(await startEmbed(patch)) }; }
     catch (err) { return { ok: false, error: err.message }; }
@@ -731,8 +734,33 @@ function registerIpc() {
         const parts = [];
         if (payload.text) parts.push({ type: 'text', text: payload.text });
         for (const a of payload.attachments) {
-          if (a.type === 'image') parts.push({ type: 'image_url', image_url: { url: a.data } });
-          else if (a.type === 'audio') parts.push({ type: 'input_audio', input_audio: { data: String(a.data).replace(/^data:[^,]*,/, ''), format: (a.mime || 'audio/wav').split('/')[1] || 'wav' } });
+          if (a.type === 'image') {
+            const url = auxModel.normalizeImage(a.data);
+            // 主模型没有配同家族 mmproj 时，图片交给辅助多模态模型先“看懂”，再以文字进入主模型。
+            // mediaEngine=main 时强制主模型自己看图；=aux 时强制辅助模型；auto 按是否配了 mmproj 决定。
+            const useAux = !!s.auxModel && (s.mediaEngine === 'aux' || (s.mediaEngine !== 'main' && !s.mmproj));
+            if (useAux) {
+              try {
+                const desc = await auxModel.describeImage(url, s);
+                parts.push({ type: 'text', text: '[图片内容（由本地辅助多模态模型识别）]\n' + desc });
+              } catch (e) {
+                parts.push({ type: 'text', text: '[图片识别失败]\n' + (e.message || e) + '\n不要编造图片内容。' });
+              }
+            } else {
+              parts.push({ type: 'image_url', image_url: { url } });
+            }
+          } else if (a.type === 'audio') {
+            if (s.auxModel) {
+              try {
+                const text = await auxModel.transcribeAudio(a.data, s, a.mime);
+                parts.push({ type: 'text', text: '[语音转写（由本地辅助多模态模型识别）]\n' + text });
+              } catch (e) {
+                parts.push({ type: 'text', text: '[语音转写失败]\n' + (e.message || e) + '\n不要编造语音内容。' });
+              }
+            } else {
+              parts.push({ type: 'input_audio', input_audio: { data: String(a.data).replace(/^data:[^,]*,/, ''), format: (a.mime || 'audio/wav').split('/')[1] || 'wav' } });
+            }
+          }
         }
         userContent = parts;
       }
@@ -1255,5 +1283,6 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 app.on('before-quit', () => {
   if (chatSvc) chatSvc.stop();
   if (embedSvc) embedSvc.stop();
+  auxModel.stop();
   if (localApiServer) localApiServer.close();
 });

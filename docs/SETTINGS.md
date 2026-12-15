@@ -7,6 +7,10 @@
 | 字段 | 默认 | 作用 |
 |---|---:|---|
 | `modelDirs` / `chatModel` / `mmproj` / `embeddingModel` | — | 模型目录与选择 |
+| `auxModel` / `auxMmproj` / `auxCtx` / `auxPort` / `auxLoadTimeoutSec` / `auxTimeoutSec` | 空 / 8192 / 18081 / 300 / 180 | 辅助多模态模型（图片、音频）；留空不启动 |
+| `mediaEngine` | auto | 图片理解路由：auto=主模型有 mmproj 用主模型，aux=强制辅助模型，main=强制主模型 |
+| `searchModel` / `searchMmproj` / `searchCtx` / `searchPort` / `searchLoadTimeoutSec` / `searchTimeoutSec` | 空 / 8192 / 18082 / 300 / 180 | 联网研究 planner 模型（Fathom-Search）；留空回退主模型 |
+| `searchPlanner` | auto | auto=配了 searchModel 就用它拆题，main=始终主模型 |
 | `ctx` / `gpuLayers` / `threads` / `batch` | 16384 / -1 / 0 / 0 | `ctx=0` 使用模型原生上下文（本模型 262144，内存占用大、速度慢）；`threads=0` 由物理核+2 智能选择（本机 8）；`gpuLayers=-1` 有 GPU 时全量 offload |
 | `port` | 18080 | 本机 chat 服务起始端口；占用时自动找下一个 |
 | `embedCtx` / `embedBatch` | 1024 / 512 | 嵌入模型上下文与批大小 |

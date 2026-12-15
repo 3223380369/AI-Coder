@@ -481,3 +481,13 @@ npx electron-builder --win portable --config.electronDist=node_modules/electron/
 ```
 
 产物在 `dist/`，不要提交 `node_modules/`、`dist/`、`runtime/` 与本机调试截图。
+
+## 0.1.67 辅助模型与多模态
+
+- 新增「辅助多模态模型」与「联网研究辅助模型」两个独立槽位，设置页可选模型、mmproj、端口、上下文和超时；留空即不启动，不占主模型内存。
+- 图片：主模型配了同家族 `mmproj` 时由主模型直接看图；没配时自动交给 LFM3-Omni-2B 先识别成文字，再进主模型。`mediaEngine` 可强制 `auto / aux / main`。
+- 音频附件：配置辅助多模态模型后由 LFM3-Omni-2B 转写；未配置时保留原有 `input_audio` 直传路径。
+- 联网研究：配置 Fathom-Search-4B 后，`deep_research` 的 planner 改由它拆子问题和中文检索词；失败会自动回退主模型，并在研究 trace 里标注 planner 引擎。
+- 实测：LFM3-Omni-2B Q5_K_M + mmproj-bf16 在 CPU 上通过图片 OCR、中文语音转写；Fathom-Search-4B Q5_K_M 在 `/no_think` 下稳定输出中文研究计划 JSON。
+- 注意：LFM3-Omni 的 OCR 精度低于 Qwen3.5-9B+mmproj，定位是“没配主视觉投影时的兜底”和音频/视频理解，不替代主模型做工具调用。
+

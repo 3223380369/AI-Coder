@@ -1,6 +1,7 @@
 'use strict';
 
 const research = require('../core/research');
+const auxModel = require('../core/auxmodel');
 
 function cleanAnswer(s) {
   return String(s || '').replace(/^\s*(最终答案|结论|答案)\s*[:：]\s*/i, '').trim();
@@ -85,23 +86,37 @@ module.exports = {
 
     // 1) planner：不只拆关键词，还要写清研究目的、范围和每个子问题需要的证据
     let plannerRaw = '';
+    let plannerEngine = '主模型';
+    let plannerFallback = '';
+    if (settings.searchModel && String(settings.searchPlanner || 'auto') !== 'main') {
+      try {
+        plannerRaw = await auxModel.planSearch(question, depth, settings);
+        if (plannerRaw) plannerEngine = 'Fathom-Search 辅助模型';
+      } catch (e) {
+        plannerFallback = '搜索辅助模型不可用，回退主模型：' + (e.message || e);
+      }
+    }
     try {
-      plannerRaw = await ctx.complete(ctx.base, [
-        {
-          role: 'system',
-          content: '你是研究规划子智能体。只输出 JSON 对象，字段：goal（这次研究要回答的核心问题）、scope（必须覆盖的范围）、non_goals（明确不展开的内容数组）、subquestions（2-' + Math.max(2, depth) + ' 个对象，每项必须有 question、search_query、purpose、expected_evidence）。question 是自然语言子问题；search_query 是给搜索引擎的 2-8 个短关键词，不要问句，专有名词保留原文，查版本/发布时带上 release/version 等词并优先官方来源；purpose 要写清这个子问题要支撑哪个具体判断；expected_evidence 要写清需要什么类型的一手证据。不要只写关键词，不要解释，不要 Markdown。',
-        },
-        { role: 'user', content: '总问题：' + question + '\n请拆成 ' + depth + ' 个左右、能分别查证事实的子问题，为每个子问题另给一个搜索引擎友好的短检索词，并明确每个子问题的提炼目的。' },
-      ], fast, ctx.signal);
+      if (!plannerRaw) {
+        plannerRaw = await ctx.complete(ctx.base, [
+          {
+            role: 'system',
+            content: '你是研究规划子智能体。只输出 JSON 对象，字段：goal（这次研究要回答的核心问题）、scope（必须覆盖的范围）、non_goals（明确不展开的内容数组）、subquestions（2-' + Math.max(2, depth) + ' 个对象，每项必须有 question、search_query、purpose、expected_evidence）。question 是自然语言子问题；search_query 是给搜索引擎的 2-8 个短关键词，不要问句，专有名词保留原文，查版本/发布时带上 release/version 等词并优先官方来源；purpose 要写清这个子问题要支撑哪个具体判断；expected_evidence 要写清需要什么类型的一手证据。不要只写关键词，不要解释，不要 Markdown。',
+          },
+          { role: 'user', content: '总问题：' + question + '\n请拆成 ' + depth + ' 个左右、能分别查证事实的子问题，为每个子问题另给一个搜索引擎友好的短检索词，并明确每个子问题的提炼目的。' },
+        ], fast, ctx.signal);
+      }
     } catch (e) {
       return { ok: false, output: 'planner 失败：' + e.message };
     }
     const plan = normalizePlan(plannerRaw, question, depth);
     const trace = [
+      'planner 引擎：' + plannerEngine,
       'planner 目标：' + plan.goal,
       'planner 范围：' + (plan.scope || '未单独声明'),
       'planner 非目标：' + (plan.non_goals.length ? plan.non_goals.join('；') : '无'),
     ];
+    if (plannerFallback) trace.push(plannerFallback);
     if (!plan.subquestions.length) return { ok: false, output: 'planner 没有给出可检索子问题\n' + trace.join('\n') };
     for (let i = 0; i < plan.subquestions.length; i++) {
       const s = plan.subquestions[i];

@@ -1271,6 +1271,16 @@ function fillSettings() {
   $('#setReasoningBudget').value = s.reasoningBudget == null ? -1 : s.reasoningBudget;
   $('#setMinAnswerTokens').value = s.minAnswerTokens == null ? 768 : s.minAnswerTokens;
   $('#setPort').value = s.port || 18080;
+  $('#setAuxPort').value = s.auxPort || 18081;
+  $('#setAuxCtx').value = s.auxCtx == null ? 8192 : s.auxCtx;
+  $('#setAuxLoadTimeout').value = s.auxLoadTimeoutSec == null ? 300 : s.auxLoadTimeoutSec;
+  $('#setAuxTimeout').value = s.auxTimeoutSec == null ? 180 : s.auxTimeoutSec;
+  $('#setMediaEngine').value = s.mediaEngine || 'auto';
+  $('#setSearchPort').value = s.searchPort || 18082;
+  $('#setSearchCtx').value = s.searchCtx == null ? 8192 : s.searchCtx;
+  $('#setSearchLoadTimeout').value = s.searchLoadTimeoutSec == null ? 300 : s.searchLoadTimeoutSec;
+  $('#setSearchTimeout').value = s.searchTimeoutSec == null ? 180 : s.searchTimeoutSec;
+  $('#setSearchPlanner').value = s.searchPlanner || 'auto';
   $('#setEmbedCtx').value = s.embedCtx == null ? 1024 : s.embedCtx;
   $('#setEmbedBatch').value = s.embedBatch == null ? 512 : s.embedBatch;
   $('#setProvider').value = s.provider === 'remote' ? 'remote' : 'local';
@@ -1535,9 +1545,15 @@ async function refreshModels() {
   const r = await api.invoke('models:scan', dirs);
   S.models = Array.isArray(r) ? r : [];
   const chat = $('#setChatModel'), mm = $('#setMmproj'), em = $('#setEmbedModel'), list = $('#modelList');
+  const aux = $('#setAuxModel'), auxMm = $('#setAuxMmproj');
+  const search = $('#setSearchModel'), searchMm = $('#setSearchMmproj');
   chat.innerHTML = '<option value="">选择对话模型…</option>';
   mm.innerHTML = '<option value="">不使用视觉投影</option>';
   em.innerHTML = '<option value="">不使用嵌入模型</option>';
+  aux.innerHTML = '<option value="">不使用辅助多模态模型</option>';
+  auxMm.innerHTML = '<option value="">不使用辅助视觉投影</option>';
+  search.innerHTML = '<option value="">不使用联网研究辅助模型</option>';
+  searchMm.innerHTML = '<option value="">不使用搜索模型投影</option>';
   list.innerHTML = '';
   if (!S.models.length) {
     list.innerHTML = '<div class="muted" style="padding:10px">没有扫描到 .gguf。点「添加模型目录」，选你存放模型的文件夹。</div>';
@@ -1545,8 +1561,15 @@ async function refreshModels() {
   for (const m of S.models) {
     const opt = document.createElement('option');
     opt.value = m.path; opt.textContent = m.name + ' · ' + sizeText(m.size);
-    chat.appendChild(opt);
-    if (m.mmproj) { const o = document.createElement('option'); o.value = m.path; o.textContent = m.name; mm.appendChild(o); }
+    if (!m.mmproj) chat.appendChild(opt);
+    if (m.mmproj) {
+      const o = document.createElement('option'); o.value = m.path; o.textContent = m.name; mm.appendChild(o);
+      const ao = document.createElement('option'); ao.value = m.path; ao.textContent = m.name; auxMm.appendChild(ao);
+      const so = document.createElement('option'); so.value = m.path; so.textContent = m.name; searchMm.appendChild(so);
+    } else {
+      const ao = document.createElement('option'); ao.value = m.path; ao.textContent = m.name + ' · ' + sizeText(m.size); aux.appendChild(ao);
+      const so = document.createElement('option'); so.value = m.path; so.textContent = m.name + ' · ' + sizeText(m.size); search.appendChild(so);
+    }
     const eo = document.createElement('option'); eo.value = m.path; eo.textContent = m.name; em.appendChild(eo);
     const item = document.createElement('div');
     item.className = 'model-item' + (m.path === S.settings.chatModel ? ' sel' : '');
@@ -1562,6 +1585,10 @@ async function refreshModels() {
   }
   if (S.settings.chatModel) chat.value = S.settings.chatModel;
   if (S.settings.mmproj) mm.value = S.settings.mmproj;
+  if (S.settings.auxModel) aux.value = S.settings.auxModel;
+  if (S.settings.auxMmproj) auxMm.value = S.settings.auxMmproj;
+  if (S.settings.searchModel) search.value = S.settings.searchModel;
+  if (S.settings.searchMmproj) searchMm.value = S.settings.searchMmproj;
   if (S.settings.embeddingModel) em.value = S.settings.embeddingModel;
   if (chat.value) refreshModelProfile();
   refreshAdvice();
@@ -1620,7 +1647,7 @@ async function refreshAdvice() {
   }
   if (r.warnings && r.warnings.length) lines.push('注意：' + r.warnings.join('；'));
   const patchKeys = Object.keys(r.patch || {});
-  const patchLabel = { chatModel: '主模型', mmproj: '视觉投影', embeddingModel: '嵌入模型' };
+  const patchLabel = { chatModel: '主模型', mmproj: '视觉投影', auxModel: '辅助多模态模型', auxMmproj: '辅助视觉投影', searchModel: '联网研究模型', searchMmproj: '搜索模型投影', embeddingModel: '嵌入模型' };
   lines.push(patchKeys.length
     ? '可选：把本机已存在的同名推荐文件填入设置（' + patchKeys.map(k => patchLabel[k] || k).join(' / ') + '），不改变上面的推荐组合。'
     : '上面的推荐文件本机还没有；先按“下载”项获取，再扫描模型。');
@@ -1683,6 +1710,20 @@ function collectSettings() {
   return {
     chatModel: $('#setChatModel').value || S.settings.chatModel,
     mmproj: $('#setMmproj').value,
+    auxModel: $('#setAuxModel').value,
+    auxMmproj: $('#setAuxMmproj').value,
+    auxCtx: Number($('#setAuxCtx').value) || 0,
+    auxPort: Number($('#setAuxPort').value) || 18081,
+    auxLoadTimeoutSec: Number($('#setAuxLoadTimeout').value) || 300,
+    auxTimeoutSec: Number($('#setAuxTimeout').value) || 180,
+    mediaEngine: $('#setMediaEngine').value || 'auto',
+    searchModel: $('#setSearchModel').value,
+    searchMmproj: $('#setSearchMmproj').value,
+    searchCtx: Number($('#setSearchCtx').value) || 0,
+    searchPort: Number($('#setSearchPort').value) || 18082,
+    searchLoadTimeoutSec: Number($('#setSearchLoadTimeout').value) || 300,
+    searchTimeoutSec: Number($('#setSearchTimeout').value) || 180,
+    searchPlanner: $('#setSearchPlanner').value || 'auto',
     embeddingModel: $('#setEmbedModel').value,
     ctx: Number($('#setCtx').value) || 0,
     gpuLayers: Number($('#setGpu').value),

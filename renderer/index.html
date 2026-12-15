@@ -224,17 +224,56 @@
                   <select id="setMmproj" class="grow"></select>
                 </div>
                 <div class="row">
+                  <label>辅助多模态模型</label>
+                  <select id="setAuxModel" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>辅助模型 mmproj</label>
+                  <select id="setAuxMmproj" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>图片理解引擎</label>
+                  <select id="setMediaEngine" class="grow">
+                    <option value="auto">自动：主模型有 mmproj 就用主模型，否则用辅助模型</option>
+                    <option value="aux">始终用辅助多模态模型</option>
+                    <option value="main">始终用主模型（必须配 mmproj）</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label>联网研究辅助模型</label>
+                  <select id="setSearchModel" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>搜索模型 mmproj</label>
+                  <select id="setSearchMmproj" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>研究规划引擎</label>
+                  <select id="setSearchPlanner" class="grow">
+                    <option value="auto">自动：配了搜索模型就用它拆题，否则用主模型</option>
+                    <option value="main">始终用主模型</option>
+                  </select>
+                </div>
+                <div class="row">
                   <label>嵌入模型</label>
                   <select id="setEmbedModel" class="grow"></select>
                 </div>
                 <div class="grid2">
                   <div class="row"><label>本机服务端口</label><input id="setPort" type="number" min="1024" max="65535" step="1" /></div>
+                  <div class="row"><label>辅助模型端口</label><input id="setAuxPort" type="number" min="1024" max="65535" step="1" /></div>
                   <div class="row"><label>嵌入上下文</label><input id="setEmbedCtx" type="number" min="0" step="512" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>辅助模型上下文</label><input id="setAuxCtx" type="number" min="2048" step="1024" /></div>
                   <div class="row"><label>嵌入批大小</label><input id="setEmbedBatch" type="number" min="0" step="64" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>辅助加载超时（秒）</label><input id="setAuxLoadTimeout" type="number" min="1" step="30" /></div>
                   <div class="row"><label>模型扫描深度</label><input id="setScanDepth" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>辅助请求超时（秒）</label><input id="setAuxTimeout" type="number" min="5" step="30" /></div>
                   <div class="row"><label>模型扫描上限</label><input id="setScanLimit" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>搜索模型端口</label><input id="setSearchPort" type="number" min="1024" max="65535" step="1" /></div>
                   <div class="row"><label>模型加载超时（秒）</label><input id="setModelLoadTimeout" type="number" min="1" step="30" /></div>
+                  <div class="row"><label>搜索模型上下文</label><input id="setSearchCtx" type="number" min="2048" step="1024" /></div>
                   <div class="row"><label>停止等待（秒）</label><input id="setModelStopTimeout" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>搜索模型加载超时（秒）</label><input id="setSearchLoadTimeout" type="number" min="1" step="30" /></div>
+                  <div class="row"><label>搜索模型请求超时（秒）</label><input id="setSearchTimeout" type="number" min="5" step="30" /></div>
                 </div>
                 <div class="model-list" id="modelList"></div>
                 <div class="row actions">

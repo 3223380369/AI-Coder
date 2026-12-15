@@ -22,6 +22,8 @@ const WEB_OPTIONS = {
   asr: 'Whisper large-v3 / Qwen3-ASR-Flash / Gemini 3 audio',
   image: 'FLUX.2 pro / Qwen-Image / GPT Image 2 / Midjourney v7',
   video: 'Veo 3.1 / Sora 2 / Kling 2.5 / Wan2.2',
+  aux: 'Gemini 3.1 Pro / GPT-5.6 audio',
+  search: 'Gemini 3.1 Pro / GPT-5.6 / Claude Opus 5',
 };
 
 const PROFILES = {
@@ -342,6 +344,8 @@ function downloadUrlFor(label) {
     [/Qwen3-ASR-1\.7B/, 'https://huggingface.co/Qwen/Qwen3-ASR-1.7B'],
     [/Qwen3-ASR/, 'https://hf-mirror.com/Qwen/Qwen3-ASR-1.7B'],
     [/Whisper large-v3/, 'https://huggingface.co/openai/whisper-large-v3'],
+    [/LFM3-Omni-2B/, 'https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF'],
+    [/Fathom-Search-4B/, 'https://huggingface.co/FractalAIResearch/Fathom-Search-4B'],
   ];
   const hit = rules.find(([re]) => re.test(l));
   return hit ? hit[1] : '';
@@ -418,6 +422,43 @@ function advise(opts) {
     });
     if (mm) patch.mmproj = mm.path;
   }
+  // 辅助多模态单独一档：不抢主模型上下文，只在图片没有主 mmproj 或音频输入时启动。
+  // 2B Omni 同时吃图片/视频帧/音频，CPU 约 2.2GB 权重；它不是主工具模型，不参与工具调用。
+  const auxFound = hasModel(models, ['lfm3-omni-2b'], 'LFM3-Omni-2B Q5_K_M');
+  const auxMm = (models || []).find(m => m.mmproj && /lfm3-omni-2b/i.test(norm(m.name)));
+  roles.push({
+    key: 'aux',
+    title: '辅助多模态 / 图片语音',
+    label: 'LFM3-Omni-2B Q5_K_M + mmproj-bf16',
+    why: '2.2B 全模态，同一套权重看图、看视频帧、听音频；CPU 实测可加载，图片 OCR 和中文语音转写都通过。主模型 Qwen3.5 专职工具调用，辅助模型专职媒体理解。',
+    alt: '只要中文离线 ASR 可继续用现有 sherpa-onnx Paraformer；要多语言/音频问答再上 Omni。',
+    cloud: 'Gemini 3.1 Pro / GPT-5.6 audio',
+    download: 'LiquidAI/LFM3-Omni-2B-GGUF · Q5_K_M + mmproj-bf16',
+    downloadUrl: 'https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF',
+    status: auxFound ? 'installed' : 'missing',
+    found: auxFound ? { path: auxFound.path, name: auxFound.name, size: auxFound.size, mmproj: false } : null,
+    shown: modelText(auxFound, 'LFM3-Omni-2B Q5_K_M'),
+  });
+  if (auxFound) patch.auxModel = auxFound.path;
+  if (auxMm) patch.auxMmproj = auxMm.path;
+
+  // 联网研究规划单独一档：Fathom-Search-4B 是 Qwen3-4B 的 DeepSearch 微调，
+  // 只负责把总问题拆成子问题和检索词；汇总仍由主模型做，避免搜索模型不熟中文长文总结。
+  const searchFound = hasModel(models, ['fathom-search-4b'], 'Fathom-Search-4B Q5_K_M');
+  roles.push({
+    key: 'search',
+    title: '联网研究 / 拆题',
+    label: 'Fathom-Search-4B Q5_K_M',
+    why: '基于 Qwen3-4B 的 DeepSearch 微调，专门练长链路检索和证据拆题；实测 /no_think 下能稳定输出中文子问题+检索词 JSON。它只做 planner，reader 和最终汇总仍走主模型。',
+    alt: '不想多加载 3GB 时，保持 searchModel 留空，deep_research 自动用主模型拆题。',
+    cloud: WEB_OPTIONS.search,
+    download: 'FractalAIResearch/Fathom-Search-4B · GGUF Q5_K_M 社区量化',
+    downloadUrl: 'https://huggingface.co/FractalAIResearch/Fathom-Search-4B',
+    status: searchFound ? 'installed' : 'missing',
+    found: searchFound ? { path: searchFound.path, name: searchFound.name, size: searchFound.size, mmproj: false } : null,
+    shown: modelText(searchFound, 'Fathom-Search-4B Q5_K_M'),
+  });
+  if (searchFound) patch.searchModel = searchFound.path;
   const warnings = [];
   if (profileKey === 'cpu16' && Number(hardware.memGB) < 15) warnings.push('内存低于 15GB：Qwen3.5-9B Q4 权重约 5.7GB，先关掉占内存的应用再加载。');
   if (gpu && Number(gpu.vramGB) > 0 && Number(gpu.vramGB) < 5) warnings.push('检测到 ' + gpu.name + '（' + gpu.vramGB + 'GB 显存）：Qwen3.5-9B 建议 gpuLayers=0，不要把小显存硬顶满。');
