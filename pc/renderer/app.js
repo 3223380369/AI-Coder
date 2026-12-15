@@ -1222,6 +1222,7 @@ function fillSettings() {
   $('#setSandboxMaxArgs').value = s.sandboxMaxArgs == null ? 50 : s.sandboxMaxArgs;
   $('#setCodeTimeout').value = s.codeTimeoutSec || 120;
   $('#setTestTimeout').value = s.testTimeoutSec || 900;
+  $('#setCodeTaskRepairAttempts').value = s.codeTaskRepairAttempts == null ? 2 : s.codeTaskRepairAttempts;
   $('#setApkDir').value = s.apkProjectDir || '';
   $('#setApkTask').value = s.apkTask || 'assembleDebug';
   $('#setApkTimeout').value = s.apkBuildTimeoutSec || 1800;
@@ -1613,6 +1614,7 @@ function collectSettings() {
     sandboxMaxArgs: Math.max(0, Number($('#setSandboxMaxArgs').value) || 0),
     codeTimeoutSec: Number($('#setCodeTimeout').value) || 120,
     testTimeoutSec: Number($('#setTestTimeout').value) || 900,
+    codeTaskRepairAttempts: Math.max(0, Number($('#setCodeTaskRepairAttempts').value) || 0),
     apkProjectDir: $('#setApkDir').value.trim(),
     apkTask: $('#setApkTask').value.trim() || 'assembleDebug',
     apkBuildTimeoutSec: Number($('#setApkTimeout').value) || 1800,

@@ -51,9 +51,43 @@ function fileBlock(items) {
   return items.map(x => '\n### ' + x.rel + (x.note ? '（' + x.note + '）' : '') + '\n' + (x.text || '')).join('\n');
 }
 
+function applyFileList(files, ws) {
+  const results = [];
+  const root = path.resolve(ws);
+  for (const f of files) {
+    if (!f || !f.path) continue;
+    if (path.isAbsolute(f.path)) { results.push({ path: f.path, ok: false, error: '拒绝绝对路径' }); continue; }
+    const full = path.resolve(root, f.path);
+    if (full !== root && !full.startsWith(root + path.sep)) { results.push({ path: f.path, ok: false, error: '路径越界' }); continue; }
+    try {
+      if (fs.existsSync(full)) fs.copyFileSync(full, full + '.bak-' + Date.now());
+      store.writeFile(f.path, f.content, root);
+      results.push({ path: f.path, ok: true });
+    } catch (e) {
+      results.push({ path: f.path, ok: false, error: e.message });
+    }
+  }
+  return results;
+}
+
+function mergeFiles(current, incoming) {
+  const out = current.slice();
+  for (const f of incoming) {
+    const i = out.findIndex(x => x.path === f.path);
+    if (i >= 0) out[i] = f;
+    else out.push(f);
+  }
+  return out;
+}
+
+function clip(text, cap) {
+  const s = String(text || '');
+  return cap > 0 ? s.slice(0, cap) : s;
+}
+
 module.exports = {
   name: 'code_task',
-  description: '运行代码子智能体链：planner 先给出严谨目标/验收标准，coder 产出可直接落地的完整文件，reviewer 独立挑错；默认只给方案不改文件，apply=true 才写入。适合跨文件改动、重构、修 bug、写测试；简单问答不要用。',
+  description: '运行代码子智能体链：planner 先给出严谨目标/验收标准，coder 产出可直接落地的完整文件，reviewer 独立挑错；默认只给方案不改文件，apply=true 才写入。验收失败时会把真实错误交给修复子智能体并复验，最终仍失败会明确返回失败。适合跨文件改动、重构、修 bug、写测试；简单问答不要用。',
   parameters: {
     type: 'object',
     properties: {
@@ -64,6 +98,7 @@ module.exports = {
       review: { type: 'boolean', description: '是否运行 reviewer 子智能体，默认 true' },
       verify: { type: 'boolean', description: 'apply=true 后是否自动沙盒跑测试/构建做真实验收，默认 true' },
       verify_task: { type: 'string', enum: ['test', 'build', 'typecheck', 'lint'], description: '自动验收的任务类型，默认 test' },
+      repair_attempts: { type: 'integer', minimum: 0, description: '验收失败后自动让修复子智能体按真实错误修几轮，默认取设置里的代码任务自动修复轮数' },
     },
     required: ['task'],
   },
@@ -142,34 +177,86 @@ module.exports = {
     if (args.apply === true && reviewNeedsFix && args.force !== true) {
       trace.push('写入暂缓：reviewer 判定 needs_fix；确认风险后传 force=true 再写');
     } else if (args.apply === true) {
-      for (const f of files) {
-        if (path.isAbsolute(f.path)) { applied.push({ path: f.path, ok: false, error: '拒绝绝对路径' }); continue; }
-        const p = path.join(ws, f.path);
-        if (!p.startsWith(path.resolve(ws) + path.sep) && p !== path.resolve(ws)) { applied.push({ path: f.path, ok: false, error: '路径越界' }); continue; }
-        try {
-          if (fs.existsSync(p)) fs.copyFileSync(p, p + '.bak-' + Date.now());
-          store.writeFile(f.path, f.content, ws);
-          applied.push({ path: f.path, ok: true });
-        } catch (e) {
-          applied.push({ path: f.path, ok: false, error: e.message });
-        }
-      }
+      applied = applyFileList(files, ws);
       trace.push('写入：' + applied.filter(x => x.ok).length + '/' + applied.length);
     }
 
     let verification = null;
+    let currentFiles = files.slice();
+    const repairs = [];
     if (args.apply === true && applied.some(x => x.ok) && args.verify !== false) {
       if (!(ctx.settings && ctx.settings.allowCodeExec)) {
         trace.push('自动验收跳过：设置里未允许沙盒执行');
       } else {
-        try {
-          verification = await project.run({
+        const verifyOnce = async (label) => {
+          const r = await project.run({
             task: String(args.verify_task || 'test'),
             timeout_sec: Number(ctx.settings && ctx.settings.testTimeoutSec) || 900,
           }, ctx);
-          trace.push('自动验收：' + (verification.ok ? '通过' : '失败/未识别'));
+          trace.push(label + '：' + (r.ok ? '通过' : '失败') + (r.code != null ? '（exit ' + r.code + '）' : ''));
+          return r;
+        };
+        try {
+          verification = await verifyOnce('初次验收');
         } catch (e) {
           trace.push('自动验收异常：' + e.message);
+        }
+
+        // 4) 修复闭环：只依据真实失败输出修复，避免“生成完就算完成”。
+        const rawLimit = args.repair_attempts != null ? Number(args.repair_attempts) : Number(ctx.settings && ctx.settings.codeTaskRepairAttempts);
+        const repairLimit = Number.isFinite(rawLimit) ? Math.max(0, rawLimit) : 0;
+        if (verification && !verification.ok && verification.command && repairLimit > 0) {
+          for (let attempt = 1; attempt <= repairLimit; attempt++) {
+            const feedback = clip(verification.output || '', cap);
+            const currentSources = readSources(currentFiles.map(f => f.path), ws, cap);
+            let fixed = null;
+            try {
+              const raw = await ctx.complete(base, [
+                {
+                  role: 'system',
+                  content: '你是代码修复子智能体。你的唯一目的是根据真实失败输出定位根因并做最小必要修复，让验收命令通过；不要重新设计项目，不要猜测未出现的错误，不要只给建议。只输出 JSON 对象，字段：summary（根因与修复）、files（数组，每项 {path,content}，content 必须是修改后的完整文件）、notes（仍需用户处理的事）。只改必要文件，保留已通过的行为。',
+                },
+                {
+                  role: 'user',
+                  content: '任务：' + task +
+                    '\n\n目标与验收：' + JSON.stringify(plan) +
+                    '\n\nreviewer 问题：' + JSON.stringify(review || {}) +
+                    '\n\n验收命令：' + verification.command +
+                    '\n退出码：' + verification.code +
+                    '\n真实失败输出：\n' + feedback +
+                    '\n\n当前相关文件：' + fileBlock(currentSources),
+                },
+              ], subSettings, ctx.signal);
+              fixed = pickJson(raw, 'object');
+            } catch (e) {
+              trace.push('第 ' + attempt + ' 轮修复子智能体失败：' + e.message);
+              break;
+            }
+            if (!fixed || !Array.isArray(fixed.files) || !fixed.files.length) {
+              trace.push('第 ' + attempt + ' 轮修复未返回可落地文件；停止自动修复');
+              break;
+            }
+            const fixFiles = fixed.files.map(f => ({
+              path: String((f && f.path) || '').trim(),
+              content: String((f && f.content) != null ? f.content : ''),
+            })).filter(f => f.path);
+            if (!fixFiles.length) {
+              trace.push('第 ' + attempt + ' 轮修复文件路径为空；停止自动修复');
+              break;
+            }
+            const fixApplied = applyFileList(fixFiles, ws);
+            currentFiles = mergeFiles(currentFiles, fixFiles);
+            repairs.push({ attempt, summary: String(fixed.summary || '').slice(0, 300), applied: fixApplied });
+            trace.push('第 ' + attempt + ' 轮修复：' + fixApplied.filter(x => x.ok).length + '/' + fixApplied.length + ' 个文件写入；' + String(fixed.summary || '').slice(0, 200));
+            if (!fixApplied.some(x => x.ok)) break;
+            try {
+              verification = await verifyOnce('第 ' + attempt + ' 轮修复后验收');
+            } catch (e) {
+              trace.push('第 ' + attempt + ' 轮复验异常：' + e.message);
+              break;
+            }
+            if (verification && verification.ok) break;
+          }
         }
       }
     }
@@ -183,9 +270,10 @@ module.exports = {
     ];
     if (review) out.push('审查：' + JSON.stringify(review));
     if (applied.length) out.push('写入结果：' + JSON.stringify(applied));
-    if (verification) out.push('自动验收：\n' + String(verification.output || '').slice(0, 6000));
+    if (repairs.length) out.push('自动修复：' + repairs.map(x => '第 ' + x.attempt + ' 轮 ' + x.summary).join('；'));
+    if (verification) out.push('自动验收（' + (verification.ok ? '通过' : '未通过') + '）：\n' + String(verification.output || '').slice(0, 6000));
     if (!args.apply) out.push('未写盘：如需落地，显式传 apply=true；建议先看 reviewer 的问题。');
     out.push('子智能体链路：\n' + trace.join('\n'));
-    return { ok: true, output: out.join('\n\n') };
+    return { ok: !(args.apply === true && verification && !verification.ok), output: out.join('\n\n') };
   },
 };

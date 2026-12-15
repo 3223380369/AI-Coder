@@ -84,6 +84,7 @@ const DEFAULTS = {
   memorySummaryRatio: 0.2,
   memoryCompactAfter: 40,
   testTimeoutSec: 900,
+  codeTaskRepairAttempts: 2,
   systemPrompt: DEFAULT_SYSTEM,
   searchEngine: 'bing',
   searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'],
