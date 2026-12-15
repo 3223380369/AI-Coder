@@ -7,6 +7,7 @@ const store = require('./store');
 
 const BUILTIN_DIR = path.join(__dirname, '..', 'tools');
 let cache = null;
+let external = [];
 
 function userDir() {
   return path.join(store.dirs().data, 'tools');
@@ -49,8 +50,30 @@ function reload() {
   const seen = new Set();
   loadDir(BUILTIN_DIR, tools, seen);
   loadDir(userDir(), tools, seen);
+  external = [];
   cache = tools;
   return tools;
+}
+
+// 外部工具（如 MCP）由 main 在启动/设置保存时发现后注入；不写文件、不重启即可出现在工具 schema。
+function registerExternal(list) {
+  if (!Array.isArray(list) || !list.length) return all();
+  const base = cache || reload();
+  external = list.filter(t => t && typeof t.name === 'string' && typeof t.run === 'function')
+    .map(t => ({ name: t.name, description: String(t.description || ''), parameters: t.parameters || { type: 'object', properties: {} }, run: t.run, source: t.source || 'mcp' }));
+  for (const t of external) {
+    if (base.some(x => x.name === t.name)) continue;
+    base.push(t);
+  }
+  return base;
+}
+
+function clearExternal() {
+  if (!cache) return;
+  if (!external.length) return;
+  const names = new Set(external.map(t => t.name));
+  cache = cache.filter(t => !names.has(t.name));
+  external = [];
 }
 
 function all() {
@@ -124,4 +147,4 @@ async function ensureOptional(settings, force) {
   }
 }
 
-module.exports = { reload, all, schemas, prompt, run, ensureOptional, userDir, BUILTIN_DIR };
+module.exports = { reload, all, schemas, prompt, run, ensureOptional, registerExternal, clearExternal, userDir, BUILTIN_DIR };

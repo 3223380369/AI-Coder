@@ -21,6 +21,9 @@ const r1 = a.advise({ hardware: hw, gpu: null, models: [nineB, mm9b, embed], pro
 if (r1.patch.chatModel !== 'D:/m/9b.gguf') throw new Error('9b patch mismatch');
 if (r1.patch.mmproj !== 'D:/m/mmproj9.gguf') throw new Error('9b mmproj patch mismatch');
 if (r1.roles.find(x => x.key === 'main').status !== 'installed') throw new Error('9b not detected');
+if (!Array.isArray(r1.special) || r1.special.length < 6) throw new Error('special model routes missing');
+if (r1.patch.visionEngine !== 'main') throw new Error('vision should reuse main mmproj');
+if (!r1.special.find(x => x.key === 'music')) throw new Error('music route missing');
 
 // 3) 24GB 档的代码推荐是 27B，不应把 30B-A3B 当成推荐。
 const r2 = a.advise({

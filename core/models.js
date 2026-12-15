@@ -34,6 +34,13 @@ function autoThreads() {
   return Math.max(1, Math.min(logical, physical + 2));
 }
 
+function resolveThreads(value) {
+  const n = Number(value);
+  if (Number.isFinite(n) && n < 0) return Math.max(1, os.cpus().length);
+  if (Number.isFinite(n) && n > 0) return Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(n)));
+  return autoThreads();
+}
+
 // ---------------------------------------------------------------- GGUF 元数据
 
 function readHead(file, bytes) {
@@ -314,7 +321,8 @@ class LlamaService extends EventEmitter {
     const gl = Number(gpuLayers);
     if (gl >= 0) args.push('-ngl', String(gl === 0 ? 0 : gl));
     else args.push('-ngl', '999');
-    const nThreads = Number(threads) > 0 ? Number(threads) : autoThreads();
+    const nThreads = resolveThreads(threads);
+    if (nThreads > os.cpus().length) throw new Error('CPU 线程数超过逻辑核：' + nThreads + ' > ' + os.cpus().length);
     args.push('-t', String(nThreads));
     if (Number(batch) > 0) args.push('-b', String(Number(batch)), '-ub', String(Number(batch)));
     // Qwen3.5 的官方模板会给 assistant 预填 <think>，即使服务级 budget=0 也会先生成一大段思考。
@@ -423,4 +431,4 @@ function hardware() {
   };
 }
 
-module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson };
+module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson, autoThreads, resolveThreads };

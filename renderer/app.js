@@ -1008,13 +1008,15 @@ api.on('chat:event', ev => {
 });
 
 api.on('model:status', st => {
+  // 嵌入模型和主模型共用 status 事件；嵌入模型的端口/上下文不能覆盖主模型状态栏。
+  if (st.kind === 'embed') return;
   const pill = $('#modelPillText');
   const dot = $('#modelDot');
   dot.className = 'dot';
   if (st.state === 'ready') {
     dot.classList.add('ready');
     const name = st.model ? String(st.model).split(/[\\/]/).pop().replace(/\.gguf$/i, '') : '模型';
-    pill.textContent = st.kind === 'embed' ? '嵌入模型已加载' : name + ' · 已加载';
+    pill.textContent = name + ' · 已加载';
     $('#statusPort').textContent = st.port ? '端口 ' + st.port : '端口 —';
     $('#statusCtx').textContent = st.nCtx ? 'ctx ' + st.nCtx : 'ctx —';
   }
@@ -1292,6 +1294,39 @@ function fillSettings() {
   $('#setSearchLoadTimeout').value = s.searchLoadTimeoutSec == null ? 300 : s.searchLoadTimeoutSec;
   $('#setSearchTimeout').value = s.searchTimeoutSec == null ? 180 : s.searchTimeoutSec;
   $('#setSearchPlanner').value = s.searchPlanner || 'auto';
+  $('#setVisionEngine').value = s.visionEngine || 'auto';
+  $('#setVisionCtx').value = s.visionCtx == null ? 0 : s.visionCtx;
+  $('#setVisionPort').value = s.visionPort || 18083;
+  $('#setVisionLoadTimeout').value = s.visionLoadTimeoutSec == null ? 300 : s.visionLoadTimeoutSec;
+  $('#setVisionTimeout').value = s.visionTimeoutSec == null ? 180 : s.visionTimeoutSec;
+  $('#setAsrEngine').value = s.asrEngine || 'auto';
+  $('#setAsrCtx').value = s.asrCtx == null ? 0 : s.asrCtx;
+  $('#setAsrPort').value = s.asrPort || 18084;
+  $('#setAsrLoadTimeout').value = s.asrLoadTimeoutSec == null ? 300 : s.asrLoadTimeoutSec;
+  $('#setAsrTimeout').value = s.asrTimeoutSec == null ? 180 : s.asrTimeoutSec;
+  $('#setTranslateEngine').value = s.translateEngine || 'auto';
+  $('#setTranslateCtx').value = s.translateCtx == null ? 0 : s.translateCtx;
+  $('#setTranslatePort').value = s.translatePort || 18085;
+  $('#setTranslateLoadTimeout').value = s.translateLoadTimeoutSec == null ? 300 : s.translateLoadTimeoutSec;
+  $('#setTranslateTimeout').value = s.translateTimeoutSec == null ? 180 : s.translateTimeoutSec;
+  $('#setMusicEngine').value = s.musicEngine || 'auto';
+  $('#setMusicCtx').value = s.musicCtx == null ? 0 : s.musicCtx;
+  $('#setMusicPort').value = s.musicPort || 18086;
+  $('#setMusicLoadTimeout').value = s.musicLoadTimeoutSec == null ? 300 : s.musicLoadTimeoutSec;
+  $('#setMusicTimeout').value = s.musicTimeoutSec == null ? 180 : s.musicTimeoutSec;
+  $('#setMusicGenUrl').value = s.musicGenUrl || '';
+  $('#setMusicGenKey').value = s.musicGenKey || '';
+  $('#setMusicGenModel').value = s.musicGenModel || '';
+  $('#setMusicGenFormat').value = s.musicGenFormat || 'mp3';
+  $('#setMusicGenTimeout').value = s.musicGenTimeoutSec == null ? 180 : s.musicGenTimeoutSec;
+  $('#setTtsEngine').value = s.ttsEngine || 'auto';
+  $('#setTtsApiUrl').value = s.ttsApiUrl || '';
+  $('#setTtsApiKey').value = s.ttsApiKey || '';
+  $('#setTtsApiModel').value = s.ttsApiModel || '';
+  $('#setTtsVoice').value = s.ttsVoice || '';
+  $('#setTtsFormat').value = s.ttsFormat || 'mp3';
+  $('#setTtsApiTimeout').value = s.ttsApiTimeoutSec == null ? 180 : s.ttsApiTimeoutSec;
+  $('#setImageEngine').value = s.imageEngine || 'auto';
   $('#setEmbedCtx').value = s.embedCtx == null ? 1024 : s.embedCtx;
   $('#setEmbedBatch').value = s.embedBatch == null ? 512 : s.embedBatch;
   $('#setProvider').value = s.provider === 'remote' ? 'remote' : 'local';
@@ -1332,6 +1367,8 @@ function fillSettings() {
   $('#setToolOutCap').value = s.toolOutputCap == null ? 24000 : s.toolOutputCap;
   $('#setToolFallbackChars').value = s.toolFallbackChars == null ? 4000 : s.toolFallbackChars;
   $('#setToolPackTimeout').value = s.toolPackTimeoutSec == null ? 30 : s.toolPackTimeoutSec;
+  $('#setMcpServers').value = s.mcpServers || '';
+  $('#setMcpTimeout').value = s.mcpTimeoutSec == null ? 300 : s.mcpTimeoutSec;
   $('#setDownloadCap').value = s.downloadCapMb || 0;
   $('#setDownloadTimeout').value = s.downloadTimeoutSec || 0;
   $('#setDownloadReserve').value = s.downloadReserveMb == null ? 512 : s.downloadReserveMb;
@@ -1558,6 +1595,12 @@ async function refreshModels() {
   const chat = $('#setChatModel'), mm = $('#setMmproj'), em = $('#setEmbedModel'), list = $('#modelList');
   const aux = $('#setAuxModel'), auxMm = $('#setAuxMmproj');
   const search = $('#setSearchModel'), searchMm = $('#setSearchMmproj');
+  const vision = $('#setVisionModel'), visionMm = $('#setVisionMmproj');
+  const asr = $('#setAsrModel'), asrMm = $('#setAsrMmproj');
+  const translate = $('#setTranslateModel'), translateMm = $('#setTranslateMmproj');
+  const music = $('#setMusicModel'), musicMm = $('#setMusicMmproj');
+  const textSelects = [aux, search, vision, asr, translate, music];
+  const mmSelects = [auxMm, searchMm, visionMm, asrMm, translateMm, musicMm];
   chat.innerHTML = '<option value="">选择对话模型…</option>';
   mm.innerHTML = '<option value="">不使用视觉投影</option>';
   em.innerHTML = '<option value="">不使用嵌入模型</option>';
@@ -1565,6 +1608,14 @@ async function refreshModels() {
   auxMm.innerHTML = '<option value="">不使用辅助视觉投影</option>';
   search.innerHTML = '<option value="">不使用联网研究辅助模型</option>';
   searchMm.innerHTML = '<option value="">不使用搜索模型投影</option>';
+  vision.innerHTML = '<option value="">不使用专用视觉模型</option>';
+  visionMm.innerHTML = '<option value="">不使用视觉 mmproj</option>';
+  asr.innerHTML = '<option value="">不使用专用语音模型</option>';
+  asrMm.innerHTML = '<option value="">不使用音频 mmproj</option>';
+  translate.innerHTML = '<option value="">不使用专用翻译模型</option>';
+  translateMm.innerHTML = '<option value="">不使用翻译 mmproj</option>';
+  music.innerHTML = '<option value="">不使用专用音乐理解模型</option>';
+  musicMm.innerHTML = '<option value="">不使用音乐 mmproj</option>';
   list.innerHTML = '';
   if (!S.models.length) {
     list.innerHTML = '<div class="muted" style="padding:10px">没有扫描到 .gguf。点「添加模型目录」，选你存放模型的文件夹。</div>';
@@ -1575,11 +1626,9 @@ async function refreshModels() {
     if (!m.mmproj) chat.appendChild(opt);
     if (m.mmproj) {
       const o = document.createElement('option'); o.value = m.path; o.textContent = m.name; mm.appendChild(o);
-      const ao = document.createElement('option'); ao.value = m.path; ao.textContent = m.name; auxMm.appendChild(ao);
-      const so = document.createElement('option'); so.value = m.path; so.textContent = m.name; searchMm.appendChild(so);
+      for (const sel of mmSelects) { const mo = document.createElement('option'); mo.value = m.path; mo.textContent = m.name; sel.appendChild(mo); }
     } else {
-      const ao = document.createElement('option'); ao.value = m.path; ao.textContent = m.name + ' · ' + sizeText(m.size); aux.appendChild(ao);
-      const so = document.createElement('option'); so.value = m.path; so.textContent = m.name + ' · ' + sizeText(m.size); search.appendChild(so);
+      for (const sel of textSelects) { const so = document.createElement('option'); so.value = m.path; so.textContent = m.name + ' · ' + sizeText(m.size); sel.appendChild(so); }
     }
     const eo = document.createElement('option'); eo.value = m.path; eo.textContent = m.name; em.appendChild(eo);
     const item = document.createElement('div');
@@ -1600,6 +1649,14 @@ async function refreshModels() {
   if (S.settings.auxMmproj) auxMm.value = S.settings.auxMmproj;
   if (S.settings.searchModel) search.value = S.settings.searchModel;
   if (S.settings.searchMmproj) searchMm.value = S.settings.searchMmproj;
+  if (S.settings.visionModel) vision.value = S.settings.visionModel;
+  if (S.settings.visionMmproj) visionMm.value = S.settings.visionMmproj;
+  if (S.settings.asrModel) asr.value = S.settings.asrModel;
+  if (S.settings.asrMmproj) asrMm.value = S.settings.asrMmproj;
+  if (S.settings.translateModel) translate.value = S.settings.translateModel;
+  if (S.settings.translateMmproj) translateMm.value = S.settings.translateMmproj;
+  if (S.settings.musicModel) music.value = S.settings.musicModel;
+  if (S.settings.musicMmproj) musicMm.value = S.settings.musicMmproj;
   if (S.settings.embeddingModel) em.value = S.settings.embeddingModel;
   if (chat.value) refreshModelProfile();
   refreshAdvice();
@@ -1622,6 +1679,26 @@ function renderModelPlan(r) {
       ${x.alt ? `<div class="pc-alt">次级：${esc(x.alt)}</div>` : ''}
       ${x.why ? `<div class="pc-why">${esc(x.why)}</div>` : ''}
       ${x.downloadUrl ? `<a class="pc-link" href="${esc(x.downloadUrl)}" target="_blank" rel="noreferrer">下载 / 查看源文件</a>` : ''}`;
+    box.appendChild(card);
+  }
+  renderSpecialPlan(r.special);
+}
+
+function renderSpecialPlan(list) {
+  const box = $('#specialPlan');
+  if (!box) return;
+  box.innerHTML = '';
+  const state = { installed: ['已安装/可用', 'on'], missing: ['待配置', 'miss'], reuse: ['复用', ''], external: ['外部服务', 'ext'], builtin: ['系统内置', 'on'] };
+  const engineText = { auto: '自动', main: '主模型', aux: '辅助多模态', vision: '专用视觉', asr: '专用语音', translate: '专用翻译', music: '专用音乐', api: '外部 API', sapi: '系统语音' };
+  for (const x of list || []) {
+    const [label, cls] = state[x.status] || ['—', ''];
+    const card = document.createElement('div');
+    card.className = 'plan-card';
+    card.innerHTML = `<div class="pc-head"><span class="pc-role">${esc(x.title)}</span><span class="pc-state ${cls}">${label}</span></div>
+      <div class="pc-model">路由：${esc(engineText[x.engine] || x.engine || '自动')}${x.model ? ' · ' + esc(x.model) : ''}</div>
+      ${x.mmproj ? `<div class="pc-near">投影：${esc(x.mmproj)}</div>` : ''}
+      <div class="pc-why">${esc(x.reason || '')}</div>
+      ${x.downloadUrl ? `<a class="pc-link" href="${esc(x.downloadUrl)}" target="_blank" rel="noreferrer">查看模型</a>` : ''}`;
     box.appendChild(card);
   }
 }
@@ -1674,6 +1751,31 @@ async function applyAdvice() {
   fillSettings();
   await refreshModels();
   toast('已填入本机同名的推荐文件；推荐组合本身不变');
+}
+
+function applySpecialAdvice() {
+  const a = S.advice;
+  if (!a || !a.ok || !a.special) { toast('先点「重新评估」'); return; }
+  const map = {
+    vision: ['#setVisionEngine', 'visionEngine'],
+    asr: ['#setAsrEngine', 'asrEngine'],
+    translate: ['#setTranslateEngine', 'translateEngine'],
+    music: ['#setMusicEngine', 'musicEngine'],
+    musicgen: ['#setMusicGenModel', null],
+    tts: ['#setTtsEngine', 'ttsEngine'],
+    imagegen: ['#setImageEngine', 'imageEngine'],
+  };
+  for (const x of a.special) {
+    const m = map[x.key];
+    if (!m) continue;
+    if (x.key === 'musicgen') {
+      if (!$('#setMusicGenModel').value && x.model && !/服务/.test(x.model)) $('#setMusicGenModel').value = x.model;
+      continue;
+    }
+    const el = $(m[0]);
+    if (el && x.engine && x.engine !== 'unset' && Array.from(el.options).some(o => o.value === x.engine)) el.value = x.engine;
+  }
+  toast('已填入推荐路由；专用模型留空即自动复用，保存后生效');
 }
 function sizeText(n) {
   if (!n) return '';
@@ -1734,6 +1836,47 @@ function collectSettings() {
     searchPort: Number($('#setSearchPort').value) || 18082,
     searchLoadTimeoutSec: Number($('#setSearchLoadTimeout').value) || 300,
     searchTimeoutSec: Number($('#setSearchTimeout').value) || 180,
+    visionEngine: $('#setVisionEngine').value || 'auto',
+    visionModel: $('#setVisionModel').value,
+    visionMmproj: $('#setVisionMmproj').value,
+    visionCtx: Number($('#setVisionCtx').value) || 0,
+    visionPort: Number($('#setVisionPort').value) || 18083,
+    visionLoadTimeoutSec: Number($('#setVisionLoadTimeout').value) || 300,
+    visionTimeoutSec: Number($('#setVisionTimeout').value) || 180,
+    asrEngine: $('#setAsrEngine').value || 'auto',
+    asrModel: $('#setAsrModel').value,
+    asrMmproj: $('#setAsrMmproj').value,
+    asrCtx: Number($('#setAsrCtx').value) || 0,
+    asrPort: Number($('#setAsrPort').value) || 18084,
+    asrLoadTimeoutSec: Number($('#setAsrLoadTimeout').value) || 300,
+    asrTimeoutSec: Number($('#setAsrTimeout').value) || 180,
+    translateEngine: $('#setTranslateEngine').value || 'auto',
+    translateModel: $('#setTranslateModel').value,
+    translateMmproj: $('#setTranslateMmproj').value,
+    translateCtx: Number($('#setTranslateCtx').value) || 0,
+    translatePort: Number($('#setTranslatePort').value) || 18085,
+    translateLoadTimeoutSec: Number($('#setTranslateLoadTimeout').value) || 300,
+    translateTimeoutSec: Number($('#setTranslateTimeout').value) || 180,
+    musicEngine: $('#setMusicEngine').value || 'auto',
+    musicModel: $('#setMusicModel').value,
+    musicMmproj: $('#setMusicMmproj').value,
+    musicCtx: Number($('#setMusicCtx').value) || 0,
+    musicPort: Number($('#setMusicPort').value) || 18086,
+    musicLoadTimeoutSec: Number($('#setMusicLoadTimeout').value) || 300,
+    musicTimeoutSec: Number($('#setMusicTimeout').value) || 180,
+    musicGenUrl: $('#setMusicGenUrl').value.trim(),
+    musicGenKey: $('#setMusicGenKey').value.trim(),
+    musicGenModel: $('#setMusicGenModel').value.trim(),
+    musicGenFormat: $('#setMusicGenFormat').value.trim() || 'mp3',
+    musicGenTimeoutSec: Number($('#setMusicGenTimeout').value) || 180,
+    ttsEngine: $('#setTtsEngine').value || 'auto',
+    ttsApiUrl: $('#setTtsApiUrl').value.trim(),
+    ttsApiKey: $('#setTtsApiKey').value.trim(),
+    ttsApiModel: $('#setTtsApiModel').value.trim(),
+    ttsVoice: $('#setTtsVoice').value.trim(),
+    ttsFormat: $('#setTtsFormat').value.trim() || 'mp3',
+    ttsApiTimeoutSec: Number($('#setTtsApiTimeout').value) || 180,
+    imageEngine: $('#setImageEngine').value || 'auto',
     searchPlanner: $('#setSearchPlanner').value || 'auto',
     embeddingModel: $('#setEmbedModel').value,
     ctx: Number($('#setCtx').value) || 0,
@@ -1772,6 +1915,8 @@ function collectSettings() {
     toolOutputCap: Number($('#setToolOutCap').value) || 0,
     toolFallbackChars: Math.max(0, Number($('#setToolFallbackChars').value) || 0),
     toolPackTimeoutSec: Math.max(1, Number($('#setToolPackTimeout').value) || 30),
+    mcpServers: $('#setMcpServers').value.trim(),
+    mcpTimeoutSec: Math.max(1, Number($('#setMcpTimeout').value) || 300),
     toolFailLimit: Number($('#setToolFailLimit').value),
     codeMaxFiles: Number($('#setCodeMaxFiles').value) || 0,
     repoMapBudget: Number($('#setRepoMapBudget').value) || 0,
@@ -1923,6 +2068,29 @@ $('#btnTaskLedger').addEventListener('click', async () => {
 $('#btnModelEval').addEventListener('click', refreshModelProfile);
 $('#btnModelAdvice').addEventListener('click', refreshAdvice);
 $('#btnApplyAdvice').addEventListener('click', applyAdvice);
+$('#btnSpecialAdvice').addEventListener('click', applySpecialAdvice);
+$('#btnSpecialTest').addEventListener('click', async () => {
+  const out = $('#specialTestOut');
+  if (!out) return;
+  out.classList.remove('hidden');
+  out.textContent = '正在按已保存设置逐个加载并推理…（每个模型测完会自动卸载）';
+  const btn = $('#btnSpecialTest');
+  btn.disabled = true;
+  try {
+    S.settings = await api.invoke('settings:save', collectSettings());
+    const r = await api.invoke('aux:test', ['vision', 'asr', 'translate', 'music']);
+    const rows = (r && r.results) || [];
+    out.textContent = rows.map(x => {
+      if (x.skipped) return '○ ' + (x.label || x.role) + '：' + x.reason;
+      if (x.ok) return '✓ ' + (x.label || x.role) + '：通过 · 端口 ' + x.port + ' · ' + x.ms + 'ms · ' + (x.reply || 'OK');
+      return '✗ ' + (x.label || x.role) + '：' + (x.error || '失败');
+    }).join('\n');
+  } catch (e) {
+    out.textContent = '自检失败：' + ((e && e.message) || e);
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('#setModelProfile').addEventListener('change', refreshAdvice);
 $('#setRemotePreset').addEventListener('change', e => {
   const v = e.target.value;

@@ -43,6 +43,29 @@
 | `deepResearchDepth` / `deepResearchSources` | 5 / 10 | 研究子问题数、每个子问题来源数；0=不限。直接“深度研究”入口也遵守这两个值，不再写死 3 个子问题/6 条来源 |
 | `searchPages` / `searchMaxPages` | 2 / 5 | 每路翻页数与最多抓取页；最终入选来源数由 `deepResearchSources` 决定，两者不再互相截断 |
 
+## 专用子模型
+
+每个角色都可以独立选模型、mmproj、上下文、端口和超时；上下文 0 表示按模型原生上下文与可用内存推导，不写死上限。专用模型只在对应能力被调用时启动。
+
+| 角色 | 字段 | 说明 |
+|---|---|---|
+| 视觉读取 | `visionEngine` / `visionModel` / `visionMmproj` / `visionCtx` / `visionPort` / `visionLoadTimeoutSec` / `visionTimeoutSec` | auto/main/aux/vision；主模型有同家族 mmproj 时优先复用，否则可复用辅助多模态或独立视觉模型 |
+| 语音转写 | `asrEngine` / `asrModel` / `asrMmproj` / `asrCtx` / `asrPort` / `asrLoadTimeoutSec` / `asrTimeoutSec` | auto/sherpa/asr/aux；auto 配了专用语音模型就用它，否则内置 Paraformer |
+| 翻译 | `translateEngine` / `translateModel` / `translateMmproj` / `translateCtx` / `translatePort` / `translateLoadTimeoutSec` / `translateTimeoutSec` | auto/main/translate；auto 有专用模型用专用，否则主模型 |
+| 音乐理解 | `musicEngine` / `musicModel` / `musicMmproj` / `musicCtx` / `musicPort` / `musicLoadTimeoutSec` / `musicTimeoutSec` | auto/aux/music；可独立选音频多模态模型，留空复用辅助模型 |
+| 音乐生成 | `musicGenUrl` / `musicGenKey` / `musicGenModel` / `musicGenFormat` / `musicGenTimeoutSec` | 接 MusicGen / ACE-Step / 自建 HTTP；未配置时明确报错 |
+| 语音合成 | `ttsEngine` / `ttsApiUrl` / `ttsApiKey` / `ttsApiModel` / `ttsVoice` / `ttsFormat` / `ttsApiTimeoutSec` | auto/sapi/api；API 为 OpenAI 兼容 `/audio/speech`，失败时 auto 回退系统语音 |
+| 图片生成 | `imageEngine` + 原有 `imageApi*` / `imageFallback*` | auto/sdwebui/pollinations；与视觉读取完全分离 |
+
+## MCP 工具
+
+| 字段 | 默认 | 作用 |
+|---|---:|---|
+| `mcpServers` | 空 | MCP stdio 服务器 JSON 数组；每项含 `name` / `command` / `args` / `env` / `cwd`。留空不起进程 |
+| `mcpTimeoutSec` | 300 | 初始化、工具列表和工具调用超时；按实际任务调整 |
+
+启动和保存设置后会真实连接服务器、发现工具并注入 `mcp_<server>_<tool>` schema；也可用 `mcp_list` / `mcp_call` 手动检查。
+
 ## 执行与媒体
 
 | 字段 | 默认 | 作用 |
@@ -75,6 +98,23 @@
 | `backupWorkspace` / `backupWorkspaceCapMb` | false / 0 | 备份包含工作区与上限；0=不限 |
 | `localApi` / `apiPort` / `apiHost` / `apiToken` | false / 11434 / 0.0.0.0 / 空 | OpenAI 兼容本地 API |
 | `tts` | false | 回复语音朗读 |
+
+## 专用模型与自检
+
+| 字段 | 默认 | 作用 |
+|---|---:|---|
+| `visionEngine` / `visionModel` / `visionMmproj` | auto / 空 | 视觉读取独立路由与模型 |
+| `asrEngine` / `asrModel` / `asrMmproj` | auto / 空 | 语音转写独立路由与模型 |
+| `translateEngine` / `translateModel` | auto / 空 | 翻译独立模型；留空回退主模型 |
+| `musicEngine` / `musicModel` | auto / 空 | 音乐理解独立模型 |
+| `ttsEngine` / `ttsApiUrl` / `ttsApiModel` / `ttsVoice` | auto / 空 | TTS API 或 Windows 离线语音 |
+| `imageEngine` | auto | 图片生成独立引擎 |
+| `musicGenUrl` / `musicGenModel` / `musicGenFormat` | 空 / mp3 | 音乐生成外部服务 |
+| `mcpServers` / `mcpTimeoutSec` | 空 / 300 | MCP stdio 服务器与超时 |
+
+- 每个角色都有自己的 `*Ctx`、`*Port`、`*LoadTimeoutSec`、`*TimeoutSec`；上下文填 0 表示按模型原生上下文和内存自动推导。
+- 「自检专用模型」会按已保存设置真实加载并做一次最小推理，显示实际端口和耗时，测完自动卸载。
+- CPU 线程：`0` 智能（物理核+2），`-1` 全部逻辑核，正数按用户值；超过逻辑核会明确报错。
 
 ## 内部字段
 

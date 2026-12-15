@@ -76,10 +76,11 @@ module.exports = {
     const prompt = String(args.prompt || '').trim();
     if (!prompt) return { ok: false, output: '提示词不能为空' };
     const base = String(settings.imageApiUrl || '').trim().replace(/\/+$/, '');
-    const useLocal = /^https?:\/\//i.test(base);
-    const useFallback = !useLocal && settings.imageFallback !== false;
+    const engine = String(settings.imageEngine || 'auto');
+    const useLocal = (engine === 'auto' || engine === 'sdwebui') && /^https?:\/\//i.test(base);
+    const useFallback = (engine === 'auto' || engine === 'pollinations') && !useLocal && settings.imageFallback !== false;
     if (!useLocal && !useFallback) {
-      return { ok: false, output: '未配置图像生成服务。请在「设置 → 工具与动态参数」填 Stable Diffusion WebUI 地址，或勾选「未配置时使用免密在线生成」。' };
+      return { ok: false, output: '未配置可用的图片生成引擎。请在「设置 → 专用模型」选择 SD WebUI、Pollinations 或配置自己的图像 API。' };
     }
     const ws = path.resolve(ctx.workspace || '.');
     const out = inside(ws, args.out || 'out/image.png');

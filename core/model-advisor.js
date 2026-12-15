@@ -442,6 +442,55 @@ function advise(opts) {
   if (auxFound) patch.auxModel = auxFound.path;
   if (auxMm) patch.auxMmproj = auxMm.path;
 
+  // 专用子模型建议：能复用主模型/辅助模型时优先复用，避免 16GB 机器同时常驻多份权重；
+  // 用户仍可在「设置 → 专用模型」里给每个角色单独指定模型和端口。
+  const omni = auxFound;
+  const mainVision = !!(mainFound && patch.mmproj);
+  const special = [
+    {
+      key: 'vision', title: '视觉读取', engine: mainVision ? 'main' : (omni ? 'aux' : 'unset'),
+      model: mainVision ? (mainFound.name || '') : (omni ? omni.name : ''), mmproj: mainVision ? '主模型 mmproj' : (omni ? 'LFM3-Omni mmproj' : ''),
+      status: mainVision || omni ? 'installed' : 'missing', reason: mainVision ? '主模型已有同家族 mmproj，直接看图，少加载一份权重。' : (omni ? '主模型没有 mmproj，复用 LFM3-Omni 读图；也可在专用模型里单独指定。' : '需要视觉模型 + 同家族 mmproj。'),
+      downloadUrl: mainVision ? '' : 'https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF',
+    },
+    {
+      key: 'asr', title: '语音转写', engine: 'auto', model: omni ? omni.name : 'sherpa-onnx Paraformer',
+      status: 'installed', reason: 'auto 默认用内置 Paraformer 中文离线模型；要听音乐/多语种可在专用模型里选 LFM3-Omni 或 Qwen3-ASR。',
+      downloadUrl: 'https://huggingface.co/Qwen/Qwen3-ASR-1.7B',
+    },
+    {
+      key: 'translate', title: '翻译', engine: 'main', model: mainFound ? (mainFound.name || '') : '主模型',
+      status: 'reuse', reason: '翻译不需要单独常驻大模型；auto 复用主模型。要求术语稳定时可在专用模型里指定独立翻译模型。',
+      downloadUrl: 'https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF',
+    },
+    {
+      key: 'music', title: '音乐理解', engine: omni ? 'aux' : 'unset', model: omni ? omni.name : '',
+      status: omni ? 'installed' : 'missing', reason: omni ? '复用 LFM3-Omni 听音频；也可在专用模型里单独指定音乐理解模型，互不影响。' : '需要音频多模态模型；本地没有时不会伪造分析结果。',
+      downloadUrl: 'https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF',
+    },
+    {
+      key: 'musicgen', title: '音乐生成', engine: 'api', model: 'MusicGen / ACE-Step / 自建服务',
+      status: 'external', reason: 'CPU 不适合本地扩散音乐；填写音乐生成 HTTP 服务后在专用模型里可单独指定模型名、时长和输出格式。',
+      downloadUrl: 'https://huggingface.co/facebook/musicgen-medium',
+    },
+    {
+      key: 'tts', title: '语音合成', engine: 'auto', model: 'Windows SAPI / TTS API',
+      status: 'builtin', reason: 'auto 优先用配置的 TTS API，未配置则用 Windows 离线语音；两者都不写死音色。',
+      downloadUrl: '',
+    },
+    {
+      key: 'imagegen', title: '图片生成', engine: 'auto', model: 'SD WebUI / Pollinations',
+      status: 'external', reason: '与视觉读取完全分离；本地 SD WebUI 或在线模型可单独指定，不占视觉模型槽位。',
+      downloadUrl: 'https://hf-mirror.com/black-forest-labs/FLUX.2-dev',
+    },
+  ];
+  patch.visionEngine = mainVision ? 'main' : (omni ? 'aux' : 'auto');
+  patch.asrEngine = 'auto';
+  patch.translateEngine = 'main';
+  patch.musicEngine = omni ? 'aux' : 'auto';
+  patch.ttsEngine = 'auto';
+  patch.imageEngine = 'auto';
+
   // 联网研究规划单独一档：Fathom-Search-4B 是 Qwen3-4B 的 DeepSearch 微调，
   // 只负责把总问题拆成子问题和检索词；汇总仍由主模型做，避免搜索模型不熟中文长文总结。
   const searchFound = hasModel(models, ['fathom-search-4b'], 'Fathom-Search-4B Q5_K_M');
@@ -472,6 +521,7 @@ function advise(opts) {
     profileLabel: profile.label,
     summary: profile.summary,
     roles,
+    special,
     patch,
     warnings,
     note: '推荐组合是公开模型/榜单给出的目标，不是“只挑已安装文件”；已安装状态只用于提示，不改变推荐。',

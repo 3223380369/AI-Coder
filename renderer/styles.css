@@ -399,6 +399,9 @@ button { cursor: pointer; border: 0; background: transparent; color: var(--text)
 .model-progress .mp-fill { height: 100%; background: linear-gradient(90deg, #4f7cff, #7aa2ff); transition: width .2s; }
 .model-progress .mp-text { font-size: 9px; color: #6f7f97; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .model-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(232px, 1fr)); gap: 8px; margin: 6px 0 8px; }
+.special-block { border-top: 1px dashed #2a3342; margin-top: 10px; padding-top: 8px; }
+.special-block h4 { margin: 0 0 4px; font-size: 12.5px; color: #cbd6e8; display: flex; gap: 8px; align-items: baseline; }
+.special-block h4 span { font-size: 10.5px; color: #6f7c92; font-weight: 400; }
 .plan-card { background: #10141c; border: 1px solid #263144; border-radius: 9px; padding: 9px 10px; min-width: 0; }
 .plan-card .pc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
 .plan-card .pc-role { font-size: 10px; color: #7d8ba2; letter-spacing: .03em; }

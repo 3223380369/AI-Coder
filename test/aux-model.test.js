@@ -9,6 +9,14 @@ const need = ['auxModel', 'auxMmproj', 'auxCtx', 'auxPort', 'auxLoadTimeoutSec',
   'mediaEngine', 'searchModel', 'searchMmproj', 'searchCtx', 'searchPort', 'searchLoadTimeoutSec',
   'searchTimeoutSec', 'searchPlanner'];
 for (const k of need) if (!(k in schema)) throw new Error('missing setting: ' + k);
+const needSpecial = ['visionEngine', 'visionModel', 'visionMmproj', 'visionCtx', 'visionPort',
+  'asrEngine', 'asrModel', 'asrMmproj', 'translateEngine', 'translateModel',
+  'musicEngine', 'musicModel', 'musicGenUrl', 'ttsEngine', 'ttsApiUrl', 'imageEngine'];
+for (const k of needSpecial) if (!(k in schema)) throw new Error('missing special setting: ' + k);
+if (schema.visionPort !== 18083 || schema.asrPort !== 18084 || schema.translatePort !== 18085 || schema.musicPort !== 18086) {
+  throw new Error('special model port default mismatch');
+}
+if (aux.configured('vision', schema)) throw new Error('vision should be unconfigured by default');
 if (schema.auxPort !== 18081 || schema.searchPort !== 18082) throw new Error('aux/search port default mismatch');
 
 // 2) 图片数据既支持 data URL，也支持拖拽进来的裸 base64。
@@ -35,3 +43,8 @@ if (r2.patch.auxMmproj !== 'D:/m/lfm-mm.gguf') throw new Error('aux mmproj patch
 if (r2.patch.searchModel !== 'D:/m/fathom.gguf') throw new Error('search patch mismatch');
 
 console.log('aux model checks passed');
+aux.ping(schema, 'vision').then(r => {
+  if (!r.ok || !r.skipped) throw new Error('unconfigured vision ping should skip');
+  if (r.label !== '视觉读取模型') throw new Error('skip result should carry role label');
+  console.log('aux ping skip passed');
+}).catch(e => { console.error(e); process.exit(1); });

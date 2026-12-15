@@ -9,6 +9,7 @@ const { DEFAULTS } = require('../core/settings-schema');
 const store = require('../core/store');
 const download = require('../tools/download_file');
 const media = require('../core/media');
+const models = require('../core/models');
 
 function listen(server) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -27,6 +28,12 @@ function listen(server) {
   }
   assert.strictEqual(Number(DEFAULTS.downloadTimeoutSec), 0, '下载总超时应默认不限');
   assert.strictEqual(Number(DEFAULTS.ttsMaxChars), 0, '朗读字数应默认不限');
+
+  // 线程策略：0=智能，-1=全部逻辑核，正数按用户值；不允许把性能锁死在物理核+2。
+  const logical = os.cpus().length;
+  assert.strictEqual(models.resolveThreads(-1), logical, '负值应表示全部逻辑核');
+  assert.strictEqual(models.resolveThreads(6), 6, '正数应原样生效');
+  assert.ok(models.resolveThreads(0) >= 1, '0 应回退到智能策略');
 
   // 本地 HTTP 服务验证：未设置上限时，300KB 文件应按磁盘余量正常落盘。
   const payload = Buffer.alloc(300 * 1024);

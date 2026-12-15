@@ -135,6 +135,65 @@ async function transcribe(filePath, opts) {
  * 本地 TTS：Windows 自带 System.Speech（离线，不联网）。
  * 输出 .wav 或 .mp3（mp3 由内置 ffmpeg 转码）。
  */
+async function ttsApi(text, outFile, opts, settings) {
+  let url = String(settings.ttsApiUrl || '').trim();
+  if (/\/v1$/i.test(url)) url += '/audio/speech';
+  const format = String(settings.ttsFormat || path.extname(outFile).replace('.', '') || 'mp3').toLowerCase();
+  const body = {
+    model: String(settings.ttsApiModel || 'tts-1').trim() || 'tts-1',
+    input: text,
+    voice: String((opts && opts.voice) || settings.ttsVoice || 'alloy').trim() || 'alloy',
+    response_format: format,
+  };
+  if (opts && Number(opts.rate)) body.speed = Math.max(0.25, Math.min(4, Number(opts.rate)));
+  const timeoutMs = Math.max(5000, (Number(settings.ttsApiTimeoutSec) || Number(settings.ttsTimeoutSec) || 180) * 1000);
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: Object.assign({ 'content-type': 'application/json' }, settings.ttsApiKey ? { authorization: 'Bearer ' + settings.ttsApiKey } : {}),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error('TTS API HTTP ' + res.status + '：' + t.slice(0, 300));
+  }
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  let buf = null;
+  if (ct.includes('application/json')) {
+    const j = await res.json().catch(() => null);
+    const b64 = j && (j.audio_base64 || j.audio || j.data || (j.data && j.data.audio));
+    if (typeof b64 === 'string' && b64.length > 32) buf = Buffer.from(b64.replace(/^data:[^,]*,/, ''), 'base64');
+    else if (j && typeof j.url === 'string' && /^https?:\/\//i.test(j.url)) {
+      const r2 = await fetch(j.url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (!r2.ok) throw new Error('TTS 音频下载 HTTP ' + r2.status);
+      buf = Buffer.from(await r2.arrayBuffer());
+    }
+  } else {
+    buf = Buffer.from(await res.arrayBuffer());
+  }
+  if (!buf || buf.length < 32) throw new Error('TTS API 没有返回有效音频');
+  const tmpExt = '.tmp-' + (format.replace(/[^a-z0-9]/gi, '') || 'mp3');
+  const tmp = safeTemp('tts-api') + tmpExt;
+  fs.writeFileSync(tmp, buf);
+  const outExt = path.extname(outFile).toLowerCase();
+  const wantExt = '.' + (format === 'wav' ? 'wav' : format === 'opus' ? 'opus' : format === 'flac' ? 'flac' : 'mp3');
+  if (outExt && outExt !== wantExt) {
+    const c = await run(currentFfmpeg(), ['-hide_banner', '-nostdin', '-y', '-i', tmp, outFile], timeoutMs);
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    if (!c.ok || !fs.existsSync(outFile)) throw new Error('TTS 音频转码失败：' + (c.stderr || c.error || ''));
+  } else {
+    fs.copyFileSync(tmp, outFile);
+    try { fs.unlinkSync(tmp); } catch (_) {}
+  }
+  return {
+    ok: true,
+    file: outFile,
+    chars: text.length,
+    bytes: fs.statSync(outFile).size,
+    engine: 'TTS API · ' + body.model + ' · ' + body.voice,
+  };
+}
+
 async function tts(text, outFile, opts) {
   opts = opts || {};
   const settings = opts.settings || store.getSettings();
@@ -143,6 +202,17 @@ async function tts(text, outFile, opts) {
   const maxChars = Math.max(0, Number(settings.ttsMaxChars) || 0);
   if (maxChars > 0 && clean.length > maxChars) throw new Error('文字超过设置里的朗读上限 ' + maxChars + ' 字；可在设置里调大或设为 0 不限');
   const timeoutMs = Math.max(1000, (Number(settings.ttsTimeoutSec) || 600) * 1000);
+  const engine = String(settings.ttsEngine || 'auto');
+  const apiUrl = String(settings.ttsApiUrl || '').trim();
+  if (apiUrl && (engine === 'auto' || engine === 'api')) {
+    try {
+      return await ttsApi(clean, outFile, opts, settings);
+    } catch (e) {
+      if (engine === 'api') throw e;
+      // auto 模式下 API 失败才回退系统语音，并在返回结果里说明真实引擎。
+      opts = Object.assign({}, opts, { apiFallbackError: e.message });
+    }
+  }
   const wav = /\.mp3$/i.test(outFile) ? safeTemp('tts') + '.wav' : outFile;
   const txt = safeTemp('tts-text') + '.txt';
   const ps1 = safeTemp('tts') + '.ps1';
@@ -172,7 +242,13 @@ async function tts(text, outFile, opts) {
     try { fs.unlinkSync(wav); } catch (_) {}
     if (!c.ok || !fs.existsSync(outFile)) throw new Error('转 mp3 失败：' + (c.stderr || c.error || ''));
   }
-  return { ok: true, file: outFile, chars: clean.length, bytes: fs.statSync(outFile).size, engine: 'Windows System.Speech（离线）' };
+  return {
+    ok: true,
+    file: outFile,
+    chars: clean.length,
+    bytes: fs.statSync(outFile).size,
+    engine: 'Windows System.Speech（离线）' + (opts.apiFallbackError ? '；TTS API 不可用已回退：' + opts.apiFallbackError : ''),
+  };
 }
 
 /** 读媒体信息：时长、分辨率、编码、是否有音轨。 */
@@ -239,7 +315,7 @@ async function narrationVideo(text, image, outFile, opts) {
 }
 
 module.exports = {
-  isMedia, isVideo, transcribe, tts, probe, extractFrames, makeVideo, narrationVideo, getRecognizer,
+  isMedia, isVideo, transcribe, tts, probe, extractFrames, makeVideo, narrationVideo, getRecognizer, decodeToWav,
   get ASR_DIR() { return resources.asrDir(); },
   get ffmpegPath() { return currentFfmpeg(); },
 };

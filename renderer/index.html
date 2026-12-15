@@ -175,6 +175,7 @@
             <aside class="settings-nav" id="settingsNav">
               <div class="settings-nav-title">设置</div>
               <button class="settings-nav-btn active" data-target="card-model">模型方案</button>
+              <button class="settings-nav-btn" data-target="card-special">专用模型</button>
               <button class="settings-nav-btn" data-target="card-library">模型库</button>
               <button class="settings-nav-btn" data-target="card-remote">远程通道</button>
               <button class="settings-nav-btn" data-target="card-inference">推理参数</button>
@@ -287,6 +288,98 @@
                 <pre class="model-eval" id="modelEvalOut"></pre>
               </div>
 
+              <div class="setting-card" id="card-special">
+                <div class="card-head">
+                  <h3>专用子模型 <span class="muted" style="font-size:11px;font-weight:400">每个角色独立选择 · 留空自动复用</span></h3>
+                  <button id="btnSpecialAdvice" class="small-btn">按本机自动推荐</button>
+                  <button id="btnSpecialTest" class="small-btn">自检专用模型</button>
+                </div>
+                <div class="muted" style="line-height:1.65;margin-bottom:8px">视觉读取、语音转写、翻译、音乐理解、音乐生成、语音合成、图片生成各自独立路由。上下文填 0 时按模型原生上下文和可用内存自动推导；端口/超时都可由你调整，没有写死上限。专用模型只在对应能力被调用时启动。</div>
+                <div class="model-plan" id="specialPlan"></div>
+                <div class="muted hidden" id="specialTestOut" style="white-space:pre-wrap;line-height:1.7;margin:8px 0"></div>
+
+                <div class="special-block">
+                  <h4>视觉读取 <span>图片/截图 → 文字</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>路由</label><select id="setVisionEngine"><option value="auto">自动</option><option value="main">主模型 mmproj</option><option value="aux">辅助多模态</option><option value="vision">专用视觉模型</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setVisionModel"></select></div>
+                    <div class="row"><label>视觉 mmproj</label><select id="setVisionMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setVisionCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setVisionPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setVisionLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setVisionTimeout" type="number" min="5" step="30" /></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>语音转写 <span>音频/视频 → 文字，可接翻译</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>引擎</label><select id="setAsrEngine"><option value="auto">自动（专用优先，否则内置）</option><option value="sherpa">内置 Paraformer</option><option value="asr">专用语音模型</option><option value="aux">辅助多模态</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setAsrModel"></select></div>
+                    <div class="row"><label>音频 mmproj</label><select id="setAsrMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setAsrCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setAsrPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setAsrLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setAsrTimeout" type="number" min="5" step="30" /></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>翻译 <span>文本/字幕 → 目标语言</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>路由</label><select id="setTranslateEngine"><option value="auto">自动</option><option value="main">主模型</option><option value="translate">专用翻译模型</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setTranslateModel"></select></div>
+                    <div class="row"><label>mmproj</label><select id="setTranslateMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setTranslateCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setTranslatePort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setTranslateLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setTranslateTimeout" type="number" min="5" step="30" /></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>音乐理解 <span>曲风/情绪/乐器/歌词</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>路由</label><select id="setMusicEngine"><option value="auto">自动</option><option value="aux">辅助多模态</option><option value="music">专用音乐模型</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setMusicModel"></select></div>
+                    <div class="row"><label>音频 mmproj</label><select id="setMusicMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setMusicCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setMusicPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setMusicLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setMusicTimeout" type="number" min="5" step="30" /></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>音乐生成 <span>文字 → 音频</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>生成服务 URL</label><input id="setMusicGenUrl" type="text" placeholder="MusicGen / ACE-Step / 自建 HTTP 服务" /></div>
+                    <div class="row"><label>服务 Token</label><input id="setMusicGenKey" type="text" placeholder="可选 Bearer token" /></div>
+                    <div class="row"><label>生成模型名</label><input id="setMusicGenModel" type="text" placeholder="服务端模型，如 musicgen-medium" /></div>
+                    <div class="row"><label>输出格式</label><input id="setMusicGenFormat" type="text" placeholder="mp3 / wav / flac" /></div>
+                    <div class="row"><label>生成超时（秒）</label><input id="setMusicGenTimeout" type="number" min="5" step="30" /></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>语音合成 <span>文字 → 语音</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>引擎</label><select id="setTtsEngine"><option value="auto">自动（API 优先，否则系统）</option><option value="sapi">Windows 离线语音</option><option value="api">TTS API</option></select></div>
+                    <div class="row"><label>API 地址</label><input id="setTtsApiUrl" type="text" placeholder="OpenAI 兼容 …/v1 或完整 /audio/speech" /></div>
+                    <div class="row"><label>API Key</label><input id="setTtsApiKey" type="text" placeholder="可选 Bearer token" /></div>
+                    <div class="row"><label>TTS 模型</label><input id="setTtsApiModel" type="text" placeholder="服务端模型名" /></div>
+                    <div class="row"><label>音色</label><input id="setTtsVoice" type="text" placeholder="alloy / 服务端音色名" /></div>
+                    <div class="row"><label>输出格式</label><input id="setTtsFormat" type="text" placeholder="mp3 / wav" /></div>
+                    <div class="row"><label>API 超时（秒）</label><input id="setTtsApiTimeout" type="number" min="5" step="30" /></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>图片生成 <span>与视觉读取完全分离</span></h4>
+                  <div class="row"><label>引擎</label><select id="setImageEngine"><option value="auto">自动（本地 SD 优先，否则在线）</option><option value="sdwebui">本地 SD WebUI</option><option value="pollinations">Pollinations 在线</option></select><span class="unit">URL / 模型 / 步数在「执行与媒体」里调</span></div>
+                </div>
+              </div>
+
               <div class="setting-card" id="card-library">
                 <div class="card-head">
                   <h3>模型库 <span class="muted" style="font-size:11px;font-weight:400">内置清单 · 真实下载/扫描后可选</span></h3>
@@ -331,7 +424,7 @@
                 <div class="grid2">
                   <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=模型默认</span></div>
                   <div class="row"><label>GPU 层数</label><input id="setGpu" type="number" step="1" /><span class="unit">-1=全部</span></div>
-                  <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" min="0" step="1" /><span class="unit">0=智能（物理核+2）</span></div>
+                  <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" step="1" /><span class="unit">0=智能（物理核+2）· -1=全部逻辑核</span></div>
                   <div class="row"><label>批大小</label><input id="setBatch" type="number" min="0" step="64" /><span class="unit">0=自动</span></div>
                   <div class="row"><label>温度</label><input id="setTemp" type="number" step="0.01" min="0" max="2" /></div>
                   <div class="row"><label>Top P</label><input id="setTopP" type="number" step="0.01" min="0" max="1" /></div>
@@ -381,6 +474,8 @@
                   <div class="row"><label>长任务台账注入（字）</label><input id="setTaskLedgerInjectChars" type="number" min="500" step="500" /><span class="unit">0=默认 6000</span></div>
                   <div class="row"><label>长任务台账目录</label><input id="setTaskLedgerDir" type="text" placeholder="留空=数据目录/tasks" /><span class="unit">支持绝对路径与变量</span></div>
                 </div>
+                <div class="row"><label>MCP 服务器 JSON</label><textarea id="setMcpServers" rows="4" placeholder='[{"name":"filesystem","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","D:\\codeagent"]}]'></textarea></div>
+                <div class="row"><label>MCP 请求超时（秒）</label><input id="setMcpTimeout" type="number" min="1" step="30" /></div>
                 <div class="row"><label class="check"><input id="setTaskLedgerEnabled" type="checkbox" /> 长任务台账（跨轮/跨对话保存目标、计划、验收和检查点）</label></div>
                 <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><button id="btnTaskLedger" class="small-btn">查看长任务台账</button><span class="muted" id="toolListHint"></span></div>
                 <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>

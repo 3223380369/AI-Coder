@@ -10,6 +10,7 @@ const { spawn, execFileSync } = require('child_process');
 const store = require('./core/store');
 const models = require('./core/models');
 const auxModel = require('./core/auxmodel');
+const mcp = require('./core/mcp');
 const research = require('./core/research');
 const deepResearch = require('./tools/deep_research');
 const kb = require('./core/kb');
@@ -20,6 +21,41 @@ const modelDownload = require('./core/model-download');
 const toolchains = require('./core/toolchains');
 const resources = require('./core/resources');
 const paths = require('./core/paths');
+
+function mcpName(s) {
+  return String(s || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
+}
+
+async function refreshMcpTools(settings) {
+  const s = settings || store.getSettings();
+  toolbox.clearExternal();
+  if (!String(s.mcpServers || '').trim()) return [];
+  let list = [];
+  try { list = await mcp.list(s); } catch (e) { console.error('[mcp] 工具发现失败', e.message); return []; }
+  const tools = [];
+  for (const srv of list) {
+    if (!srv.ok) continue;
+    for (const t of srv.tools) {
+      const name = ('mcp_' + mcpName(srv.server) + '_' + mcpName(t.name)).slice(0, 64);
+      tools.push({
+        name,
+        description: '[MCP:' + srv.server + '] ' + String(t.description || t.name || '').slice(0, 400),
+        parameters: t.inputSchema || { type: 'object', properties: {} },
+        source: 'mcp:' + srv.server,
+        run: async (args) => {
+          const cur = store.getSettings();
+          const r = await mcp.call(cur, srv.server, t.name, args || {});
+          const content = r && Array.isArray(r.content) ? r.content : [];
+          const text = content.map(c => c && c.type === 'text' ? String(c.text || '') : (c ? '[' + c.type + ']' : '')).filter(Boolean).join('\n');
+          return { ok: !(r && r.isError), output: (r && r.isError ? '[MCP 工具返回错误]\n' : '') + (text || JSON.stringify(r || {}).slice(0, 20000)) };
+        },
+      });
+    }
+  }
+  toolbox.registerExternal(tools);
+  console.log('[mcp] 已注入 ' + tools.length + ' 个工具');
+  return tools;
+}
 
 // 显存探测只用于给建议，不参与准入或限速；没有 NVIDIA 驱动时返回 null。
 let gpuCache;
@@ -347,6 +383,7 @@ function registerIpc() {
     resources.configure(s);
     setupResearchSession();
     const pack = await toolbox.ensureOptional(s);
+    refreshMcpTools(s).catch(e => console.error('[mcp]', e.message));
     const tools = toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source }));
     return Object.assign({}, s, { toolPack: pack, tools });
   });
@@ -381,7 +418,7 @@ function registerIpc() {
       return { ok: false, output: '路径与资源检测失败：' + e.message };
     }
   });
-  ipcMain.handle('tools:reload', () => { toolbox.reload(); return toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })); });
+  ipcMain.handle('tools:reload', async () => { toolbox.reload(); await refreshMcpTools(store.getSettings()); return toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })); });
   ipcMain.handle('tools:ensurePack', async (e, force) => toolbox.ensureOptional(store.getSettings(), !!force));
 
   ipcMain.handle('dialog:folder', async () => {
@@ -602,6 +639,13 @@ function registerIpc() {
   ipcMain.handle('models:status', () => ({ chat: chatSvc ? chatSvc.info() : null, embed: embedSvc ? embedSvc.info() : null, hardware: models.hardware() }));
   ipcMain.handle('aux:status', () => auxModel.status());
   ipcMain.handle('aux:stop', async () => { await auxModel.stop(); return true; });
+  ipcMain.handle('aux:test', async (e, roles) => {
+    const s = store.getSettings();
+    const list = Array.isArray(roles) && roles.length ? roles : Object.keys(auxModel.status());
+    const out = [];
+    for (const r of list) out.push(await auxModel.ping(s, r, { keep: false }));
+    return { ok: out.every(x => x.ok), results: out };
+  });
   ipcMain.handle('models:embedStart', async (e, patch) => {
     try { return { ok: true, ...(await startEmbed(patch)) }; }
     catch (err) { return { ok: false, error: err.message }; }
@@ -785,12 +829,23 @@ function registerIpc() {
         for (const a of payload.attachments) {
           if (a.type === 'image') {
             const url = auxModel.normalizeImage(a.data);
-            // 主模型没有配同家族 mmproj 时，图片交给辅助多模态模型先“看懂”，再以文字进入主模型。
-            // mediaEngine=main 时强制主模型自己看图；=aux 时强制辅助模型；auto 按是否配了 mmproj 决定。
-            const useAux = !!s.auxModel && (s.mediaEngine === 'aux' || (s.mediaEngine !== 'main' && !s.mmproj));
-            if (useAux) {
+            // 视觉读取按「专用视觉模型 → 主模型 mmproj → 辅助多模态」的顺序动态路由。
+            // visionEngine 显式指定时优先；未指定时兼容旧的 mediaEngine。
+            const rawEngine = String(s.visionEngine || 'auto');
+            const engine = rawEngine !== 'auto' ? rawEngine : String(s.mediaEngine || 'auto');
+            const dedicated = !!String(s.visionModel || '').trim() && (engine === 'auto' || engine === 'vision');
+            const useMain = !!s.mmproj && (engine === 'main' || (engine === 'auto' && !dedicated));
+            const useAux = !!s.auxModel && !dedicated && !useMain && (engine === 'aux' || engine === 'auto' || engine === 'vision' || (engine === 'main' && !s.mmproj));
+            if (dedicated) {
               try {
-                const desc = await auxModel.describeImage(url, s);
+                const desc = await auxModel.describeImage(url, s, undefined, 'vision');
+                parts.push({ type: 'text', text: '[图片内容（由专用视觉模型识别）]\n' + desc });
+              } catch (e) {
+                parts.push({ type: 'text', text: '[图片识别失败]\n' + (e.message || e) + '\n不要编造图片内容。' });
+              }
+            } else if (useAux) {
+              try {
+                const desc = await auxModel.describeImage(url, s, undefined, 'media');
                 parts.push({ type: 'text', text: '[图片内容（由本地辅助多模态模型识别）]\n' + desc });
               } catch (e) {
                 parts.push({ type: 'text', text: '[图片识别失败]\n' + (e.message || e) + '\n不要编造图片内容。' });
@@ -799,10 +854,12 @@ function registerIpc() {
               parts.push({ type: 'image_url', image_url: { url } });
             }
           } else if (a.type === 'audio') {
-            if (s.auxModel) {
+            const engine = String(s.asrEngine || 'auto');
+            const dedicated = !!String(s.asrModel || '').trim() && (engine === 'auto' || engine === 'asr');
+            if (dedicated || s.auxModel) {
               try {
-                const text = await auxModel.transcribeAudio(a.data, s, a.mime);
-                parts.push({ type: 'text', text: '[语音转写（由本地辅助多模态模型识别）]\n' + text });
+                const text = await auxModel.transcribeAudio(a.data, s, a.mime, dedicated ? 'asr' : 'media');
+                parts.push({ type: 'text', text: '[语音转写（由本地' + (dedicated ? '专用语音模型' : '辅助多模态模型') + '识别）]\n' + text });
               } catch (e) {
                 parts.push({ type: 'text', text: '[语音转写失败]\n' + (e.message || e) + '\n不要编造语音内容。' });
               }
@@ -990,14 +1047,15 @@ function registerIpc() {
 
   ipcMain.handle('tts:speak', async (e, { text }) => {
     try {
+      const s = store.getSettings();
+      const ext = String(s.ttsFormat || 'mp3').replace(/[^a-z0-9]/gi, '') || 'mp3';
       const dir = path.join(dataDir(), 'tts');
       fs.mkdirSync(dir, { recursive: true });
-      const wav = path.join(dir, 'speak-' + Date.now() + '.wav');
-      const b64 = Buffer.from(String(text || ''), 'utf8').toString('base64');
-      const ps = `$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')); Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('${wav.replace(/\\/g, '\\\\')}'); $s.Speak($t); $s.Dispose()`;
-      const r = await runner.runCommand(`powershell -NoProfile -ExecutionPolicy Bypass -Command "${ps.replace(/"/g, '\\"')}"`, dataDir(), 60000);
-      if (!fs.existsSync(wav)) return { ok: false, error: r.output || '没有生成语音' };
-      return { ok: true, data: 'data:audio/wav;base64,' + fs.readFileSync(wav).toString('base64') };
+      const out = path.join(dir, 'speak-' + Date.now() + '.' + ext);
+      const r = await media.tts(String(text || ''), out, { settings: s });
+      if (!fs.existsSync(out)) return { ok: false, error: (r && r.error) || '没有生成语音' };
+      const mime = ext === 'wav' ? 'audio/wav' : ext === 'flac' ? 'audio/flac' : 'audio/mpeg';
+      return { ok: true, data: 'data:' + mime + ';base64,' + fs.readFileSync(out).toString('base64'), engine: r.engine };
     } catch (err) { return { ok: false, error: err.message }; }
   });
 
@@ -1007,6 +1065,13 @@ function registerIpc() {
       if (!raw) return { ok: false, error: '没有音频数据' };
       const buf = Buffer.from(raw, 'base64');
       if (buf.length > 40 * 1024 * 1024) return { ok: false, error: '录音超过 40MB' };
+      const st = store.getSettings();
+      if (String(st.asrModel || '').trim() || String(st.auxModel || '').trim()) {
+        try {
+          const text = await auxModel.transcribeAudio(raw, st, mime || 'audio/wav', String(st.asrModel || '').trim() ? 'asr' : 'media');
+          if (text && text.trim()) return { ok: true, text: text.trim(), engine: String(st.asrModel || '').trim() ? '专用语音模型' : '辅助多模态模型' };
+        } catch (e) { /* 专用模型不可用时继续走 Windows 离线识别 */ }
+      }
       const dir = path.join(dataDir(), 'voice');
       fs.mkdirSync(dir, { recursive: true });
       const stamp = Date.now();
@@ -1319,6 +1384,7 @@ app.whenReady().then(() => {
   store.init(app);
   resources.configure(store.getSettings());
   toolbox.reload();
+  refreshMcpTools(store.getSettings()).catch(e => console.error('[mcp]', e.message));
   toolbox.ensureOptional(store.getSettings()).then(r => {
     if (r && r.count) console.log('[toolbox] 首次启动下载工具', r.count);
   });
@@ -1335,5 +1401,6 @@ app.on('before-quit', () => {
   if (chatSvc) chatSvc.stop();
   if (embedSvc) embedSvc.stop();
   auxModel.stop();
+  mcp.stopAll();
   if (localApiServer) localApiServer.close();
 });
