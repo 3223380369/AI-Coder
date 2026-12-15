@@ -80,9 +80,13 @@ module.exports = {
     const settings = ctx.settings || {};
     const depthCap = Math.max(0, Number(settings.deepResearchDepth) || 0);
     const sourceCap = Math.max(0, Number(settings.deepResearchSources) || 0);
-    const depth = Math.max(2, Math.min(depthCap > 0 ? depthCap : 100, Number(args.depth) || 3));
-    const maxSources = Math.max(2, Math.min(sourceCap > 0 ? sourceCap : 1000, Number(args.max_sources) || 6));
-    const fast = Object.assign({}, settings, { maxTokens: 600, deepThinking: false });
+    // 未显式传参时按用户设置走，不再默认写死 3 个子问题、6 条来源。
+    const depthDefault = depthCap > 0 ? depthCap : 5;
+    const sourceDefault = sourceCap > 0 ? sourceCap : 12;
+    const depth = Math.max(2, Math.min(depthCap > 0 ? depthCap : 100, Number(args.depth) || depthDefault));
+    const maxSources = Math.max(2, Math.min(sourceCap > 0 ? sourceCap : 1000, Number(args.max_sources) || sourceDefault));
+    // 规划 JSON 会随子问题数量变长，预算跟着深度走，避免 5 个子问题被 600 token 截断。
+    const fast = Object.assign({}, settings, { maxTokens: Math.max(600, depth * 220), deepThinking: false });
 
     // 1) planner：不只拆关键词，还要写清研究目的、范围和每个子问题需要的证据
     let plannerRaw = '';
@@ -134,6 +138,7 @@ module.exports = {
           settings,
           maxPages: Math.max(1, Number(settings.searchMaxPages) || 5),
           pages: Math.max(1, Number(settings.searchPages) || 2),
+          maxResults: maxSources,
           budget: Math.max(12000, Number(settings.ctx || 16384) * 2),
         });
       } catch (e) {

@@ -497,4 +497,12 @@ npx electron-builder --win portable --config.electronDist=node_modules/electron/
 - 研究链在正文和右侧“执行轨迹”里显示同一条 `deep_research` 状态；完成或失败会更新为“完成 / 失败”，不再一直停在“执行中”。
 - 0.1.68 实测：Fathom-Search 辅助模型真实启动在 18082 端口，planner 输出 3 个子问题，reader 各拿到 5 条来源，最终答案带 `[n]` 引用；0.1.69 修正轨迹状态去重。
 
+## 0.1.70 去掉研究链的隐藏硬限制
+
+- 直接“深度研究”入口不再写死 `depth=3`、`max_sources=6`，完全读取设置里的“研究最大子问题 / 研究最大来源”。
+- `research.collect` 把“最多抓取页”和“最终入选来源数”拆开：以前 `maxPages=5` 会把最终来源截到 5 条，现在 `maxResults` 独立生效，设置 10 条就能拿到 10 条。
+- planner 的输出预算随子问题数动态放大（至少 600 token，每个子问题 220 token），避免 5 个子问题的 JSON 被截断。
+- 模型上下文建议不再硬压在 16K：按原生上下文和可用内存动态推导，最终仍由用户设置决定。
+
+
 

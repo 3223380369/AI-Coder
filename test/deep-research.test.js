@@ -93,6 +93,42 @@ async function runWithAnswer(answer, repair, repairAttempts) {
       1
     );
     assert.ok(unsupportedFixed.ok, '修复为证据不足后应通过');
+
+    // 不传 depth/max_sources 时，必须读取设置里的 4 个子问题、8 条来源，不能再回落到 3/6。
+    let defaultsCalls = [];
+    research.collect = async (query, opts) => {
+      defaultsCalls.push({ query, maxResults: opts && opts.maxResults });
+      return {
+        items: [{
+          title: '默认来源 ' + defaultsCalls.length,
+          url: 'https://example.com/default-' + defaultsCalls.length,
+          snippet: '证据', text: '正文证据', source: 'api', score: 80,
+        }],
+      };
+    };
+    const defaultsCtx = {
+      base: {}, signal: null,
+      settings: { ctx: 4096, deepResearchDepth: 4, deepResearchSources: 8, searchPages: 1, searchMaxPages: 2, researchCitationRepairAttempts: 0 },
+      fetchText: async () => '',
+      complete: async (base, messages) => {
+        const sys = String((messages && messages[0] && messages[0].content) || '');
+        if (sys.includes('研究规划')) {
+          return json({
+            goal: '默认设置测试', scope: '公开来源', non_goals: [],
+            subquestions: [1, 2, 3, 4].map(n => ({
+              question: '子问题 ' + n, search_query: 'query ' + n,
+              purpose: '目的 ' + n, expected_evidence: '证据 ' + n,
+            })),
+          });
+        }
+        if (sys.includes('主研究智能体')) return '结论 [1]。';
+        throw new Error('未预期的子智能体调用');
+      },
+    };
+    const defaults = await deepResearch.run({ question: '默认设置' }, defaultsCtx);
+    assert.strictEqual(defaultsCalls.length, 4, '未传 depth 时应按设置拆 4 个子问题');
+    assert.ok(defaultsCalls.every(x => x.maxResults === 8), '未传 max_sources 时应按设置取 8 条来源');
+    assert.ok(defaults.output.includes('planner 目标：默认设置测试'));
     console.log('deep research checks passed');
   } finally {
     research.collect = originalCollect;

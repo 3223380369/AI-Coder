@@ -664,7 +664,9 @@ async function collect(question, opts) {
     .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q)));
   const scored = gathered.map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
     .sort((a, b) => b.score - a.score);
-  const candidates = pickDiverse(scored, Math.max(maxPages, Number(opts.maxResults) || 8));
+  // 抓取页数和最终入选条数是两件事：以前 finalItems 被 maxPages 截断，maxResults=10 也只能拿到 5 条。
+  const maxResults = Math.max(1, Number(opts.maxResults) || Math.max(maxPages, Number(settings.searchMaxPages) || 8));
+  const candidates = pickDiverse(scored, Math.max(maxResults, maxPages));
 
   const items = [];
   let chars = 0;
@@ -700,7 +702,7 @@ async function collect(question, opts) {
     chars += text.length;
   }
   // 补足结果：抓正文失败的条目仍保留摘要，按分数排序
-  const finalItems = pickDiverse(items.sort((a, b) => b.score - a.score), maxPages);
+  const finalItems = pickDiverse(items.sort((a, b) => b.score - a.score), maxResults);
   ledger.items = finalItems.map((x, i) => ({ n: i + 1, title: x.title, url: x.url, source: x.source, score: x.score, chars: x.text.length }));
   ledger.finishedAt = new Date().toISOString();
   ledger.ok = finalItems.length > 0;

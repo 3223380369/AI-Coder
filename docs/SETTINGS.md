@@ -40,7 +40,8 @@
 | `toolOutputCap` | 24000 | 回填给模型的工具输出上限；0=不截断 |
 | `writeCapMb` / `listCap` | 2 / 300 | 写入与目录列表上限 |
 | `codeMaxFiles` | 500 | 代码大纲最多文件；0=不限 |
-| `deepResearchDepth` / `deepResearchSources` | 5 / 10 | 研究子问题数、来源数；0=不限 |
+| `deepResearchDepth` / `deepResearchSources` | 5 / 10 | 研究子问题数、每个子问题来源数；0=不限。直接“深度研究”入口也遵守这两个值，不再写死 3 个子问题/6 条来源 |
+| `searchPages` / `searchMaxPages` | 2 / 5 | 每路翻页数与最多抓取页；最终入选来源数由 `deepResearchSources` 决定，两者不再互相截断 |
 
 ## 执行与媒体
 

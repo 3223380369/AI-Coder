@@ -166,10 +166,9 @@ function modelProfile(file, hw) {
   const usableGB = Math.max(0, Math.min(freeGB * 0.82, totalGB * 0.7) - weightsGB * 1.08);
   const byMem = kvPerToken > 0 ? Math.floor((usableGB * 1024 ** 3) / kvPerToken) : 0;
   const nativeCtx = Math.max(0, meta.nativeCtx || 0);
-  let recommendedCtx = 16384;
-  if (nativeCtx > 0) recommendedCtx = Math.min(nativeCtx, recommendedCtx);
+  // 不再把建议上下文硬压在 16K：模型原生支持多少、内存够多少，就建议到多少。
+  let recommendedCtx = nativeCtx > 0 ? nativeCtx : 16384;
   if (byMem > 0) recommendedCtx = Math.min(recommendedCtx, Math.max(2048, Math.floor(byMem / 1024) * 1024));
-  if (!byMem && nativeCtx) recommendedCtx = Math.min(nativeCtx, 8192);
   if (recommendedCtx < 2048) recommendedCtx = 2048;
   const canLoad = weightsGB * 1.08 < Math.max(freeGB * 0.92, totalGB * 0.55);
   let stars = 1;

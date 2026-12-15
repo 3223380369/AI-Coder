@@ -740,7 +740,12 @@ function registerIpc() {
         });
         try {
           directResearch = await deepResearch.run(
-            { question: payload.text.replace(/\bdeep_research\b/ig, '').trim() || payload.text, depth: 3 },
+            {
+              question: payload.text.replace(/\bdeep_research\b/ig, '').trim() || payload.text,
+              // 研究深度/来源数完全取用户设置，不在代码里写死 3 个子问题、6 条来源。
+              depth: Number(s.deepResearchDepth) > 0 ? Number(s.deepResearchDepth) : undefined,
+              max_sources: Number(s.deepResearchSources) > 0 ? Number(s.deepResearchSources) : undefined,
+            },
             {
               base,
               settings: s,
