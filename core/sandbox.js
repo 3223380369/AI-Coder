@@ -17,7 +17,10 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const winproc = require('./winproc');
 const store = require('./store');
+const resources = require('./resources');
+const text = require('./text');
 
 const SKIP_DIRS = new Set([
   'node_modules', '.git', '.svn', '.hg', 'dist', 'build', 'out', 'coverage',
@@ -129,6 +132,8 @@ function scrubSecrets(env) {
 
 function isolatedEnv(workspace, settings) {
   const base = Object.assign({}, process.env);
+  const nodeDir = resources.nodeBinDir(settings);
+  if (nodeDir) base.PATH = nodeDir + path.delimiter + (base.PATH || base.Path || '');
   if (!settings || settings.sandboxIsolateEnv === false) {
     // 即使不隔离目录，也默认不把 API Key/Token/密码带进子进程。
     return settings && settings.sandboxScrubSecrets === false ? base : scrubSecrets(base);
@@ -246,7 +251,7 @@ function run(command, opts) {
     const trackLimit = Number(opts.settings && opts.settings.sandboxTrackLimit);
     const before = track ? listFiles(root, trackLimit > 0 ? trackLimit : 0) : null;
     const started = Date.now();
-    const env = isolatedEnv(root, opts.settings);
+    const env = winproc.ensureWindowsEnv(isolatedEnv(root, opts.settings));
     if (opts.env) Object.assign(env, opts.env);
     let child;
     try {
@@ -276,13 +281,12 @@ function run(command, opts) {
     const timer = setTimeout(() => {
       timedOut = true;
       try {
-        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
-        else { try { process.kill(-child.pid, 'SIGKILL'); } catch (_) { child.kill('SIGKILL'); } }
+        winproc.killTree(child.pid);
       } catch (_) { try { child.kill('SIGKILL'); } catch (_) {} }
     }, seconds * 1000);
 
-    child.stdout.on('data', d => { stdout = append(stdout, d.toString()); });
-    child.stderr.on('data', d => { stderr = append(stderr, d.toString()); });
+    child.stdout.on('data', d => { stdout = append(stdout, text.decodeChunk(d)); });
+    child.stderr.on('data', d => { stderr = append(stderr, text.decodeChunk(d)); });
     child.on('error', e => { stderr += '\n' + e.message; });
     child.on('close', code => {
       clearTimeout(timer);

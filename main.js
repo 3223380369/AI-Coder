@@ -735,6 +735,7 @@ function registerIpc() {
         }
         userContent = parts;
       }
+      const toolLog = [];
       const opts = {
         base,
         settings: s,
@@ -749,7 +750,11 @@ function registerIpc() {
         researchDone,
         onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
         onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
-        onTool: (t) => win && win.webContents.send('chat:event', { id, type: 'tool', tool: t }),
+        onTool: (t) => {
+          const i = t && t.id ? toolLog.findIndex(x => x && x.id === t.id) : -1;
+          if (i >= 0) toolLog[i] = t; else toolLog.push(t);
+          if (win) win.webContents.send('chat:event', { id, type: 'tool', tool: t });
+        },
       };
       // 简单事实查询已经由主流程拿到资料，直接做一次无工具回答，避免模型在工具/长历史里绕圈。
       // 复杂任务（写文件、跨文件改代码、图片/视频、明确联网研究等）仍交给完整智能体。
@@ -775,6 +780,7 @@ function registerIpc() {
         r = await agent.runTurn(opts);
       }
       r.answer = plainMath(r.answer);
+      r.toolList = toolLog;
       // 如果模型没有按提示写来源编号，直接把真实来源清单附在答案末尾，避免 UI 显示“引用需复核”。
       if (r.answer && sources.length && !/[\[【]\d+[\]】]/.test(r.answer)) {
         r.answer += '\n\n来源：\n' + sources.slice(0, 5).map((it, i) => `[${i + 1}] ${it.title || it.url}${it.url ? ' - ' + it.url : ''}`).join('\n');
@@ -789,11 +795,17 @@ function registerIpc() {
       }
       if (win) win.webContents.send('chat:event', {
         id, type: 'done', text: r.answer, sources, validation,
-        ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.tools,
+        ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.toolList,
         memory: r.memory || null,
         kb: kbRefs(kbHits),
       });
-      return { id, text: r.answer, sources, validation, kb: kbRefs(kbHits), tools: r.tools, memory: r.memory || null };
+      try {
+        fs.writeFileSync(path.join(dataDir(), 'last-turn.json'), JSON.stringify({
+          ts: new Date().toISOString(), text: payload.text, agentMode: payload.agentMode,
+          answer: r.answer, tools: r.toolList,
+        }, null, 2));
+      } catch (_) {}
+      return { id, text: r.answer, sources, validation, kb: kbRefs(kbHits), tools: r.toolList, memory: r.memory || null };
     } catch (err) {
       const msg = err.name === 'AbortError' ? '已停止生成' : err.message;
       if (win) win.webContents.send('chat:event', { id, type: 'error', error: msg });

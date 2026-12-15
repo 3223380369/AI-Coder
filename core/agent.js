@@ -13,7 +13,7 @@ const intent = require('./intent');
 const ledger = require('./task-ledger');
 
 const TOOL_SCHEMAS = [
-  { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；音视频不读，转写用 audio_transcribe。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' } }, required: ['path'] } } },
+  { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；长文件用 offset 分页，返回页脚给出下一次 offset。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' }, offset: { type: 'integer', description: '从第几行开始读，1 起；默认 1' } }, required: ['path'] } } },
   { type: 'function', function: { name: 'write_file', description: '把完整内容写入工作区文件，覆盖原文件。', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
   { type: 'function', function: { name: 'list_dir', description: '列出工作区目录内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对路径，根目录用 .' } }, required: ['path'] } } },
   { type: 'function', function: { name: 'run_command', description: '在工作区沙盒里执行本地构建、测试、查看文件状态；锁定 cwd、过滤危险命令、隔离 HOME/TEMP，并回收退出码与改动文件。不能代替联网搜索。', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
@@ -45,7 +45,7 @@ const TOOL_PROMPT = `
 要生成视频用 video_generate：它先生成画面/使用已有图片，再用本地 TTS 旁白和 ffmpeg 合成；不是视频扩散大模型。已有图片优先用 images 参数，避免重复生图。
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
-接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成项目地图（文件/语言/符号/测试线索），不要凭目录名猜。
+接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成 Repo Map（符号、行号、引用频率、导入边）；传 focus 指向当前功能，传 budget_chars 控制篇幅，不要凭目录名猜。
 预计 3 步以上、跨文件、构建/测试/打包、联网研究、或可能跨对话继续的任务，先用 task_ledger start 建持久台账：写清目标、计划、至少一条可执行验收标准；每完成一步用 checkpoint 记录（附文件路径/关键日志），不要只在对话里说进度。验收必须用 task_ledger verify 真实跑 test/build/lint 或显式命令，模型自述不算通过；全部验收 verified 后才能 close。上下文被压缩或用户说“继续”时，先 task_ledger status 读回任务再动手，不要凭记忆重来。
 扫描当前工作区、项目地图、项目结构、入口文件、测试线索时，用 project_index（或 list_dir），不要用 search_web 去搜索本地项目。
 本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
@@ -143,6 +143,8 @@ function cleanPlaceholder(s) {
   });
   src = src
     .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
+    .replace(/<\|tool_call_start\|>[\s\S]*?<\|tool_call_end\|>/gi, '')
+    .replace(/<tool_code>[\s\S]*?<\/tool_code>/gi, '')
     .replace(/\[(?:K)?编号\]/g, '')
     .replace(/【(?:来源[:：]?\s*)?编号】/g, '')
     .replace(/（(?:来源[:：]?\s*)?编号）/g, '')
@@ -159,8 +161,165 @@ function isProcessPlaceholder(text) {
   return /(已读取|已抓取|已搜索|命中页正文|命中页面|正在读取|正在抓取)/.test(s) && s.length <= 120;
 }
 
+function xmlDecode(value) {
+  return String(value == null ? '' : value)
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function parseArgValue(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    if (s.startsWith('"')) {
+      try { return JSON.parse(s); } catch (_) {}
+    }
+    return s.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\'/g, "'");
+  }
+  if (/^(true|false)$/i.test(s)) return s.toLowerCase() === 'true';
+  if (/^(null|none)$/i.test(s)) return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  return s;
+}
+
+function splitTopLevel(text, sep) {
+  const out = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[' || ch === '{') { depth++; continue; }
+    if (ch === ')' || ch === ']' || ch === '}') { depth = Math.max(0, depth - 1); continue; }
+    if (ch === sep && depth === 0) {
+      out.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(text.slice(start));
+  return out;
+}
+
+function parseCallArgs(body) {
+  const args = {};
+  for (const part of splitTopLevel(body, ',')) {
+    const item = part.trim();
+    if (!item) continue;
+    const eq = item.indexOf('=');
+    if (eq <= 0) continue;
+    const key = item.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    args[key] = parseArgValue(item.slice(eq + 1));
+  }
+  return args;
+}
+
+function parsePythonicCalls(text) {
+  const calls = [];
+  const s = String(text || '');
+  const re = /([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+  let m;
+  while ((m = re.exec(s))) {
+    const name = m[1];
+    let depth = 1;
+    let quote = '';
+    let i = re.lastIndex;
+    for (; i < s.length; i++) {
+      const ch = s[i];
+      if (quote) {
+        if (ch === '\\') { i++; continue; }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')') {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    if (depth !== 0) continue;
+    const body = s.slice(re.lastIndex, i);
+    calls.push({ name, args: parseCallArgs(body), raw: s.slice(m.index, i + 1) });
+    re.lastIndex = i + 1;
+  }
+  return calls;
+}
+
+function knownToolName(name) {
+  if (TOOL_SCHEMAS.some(s => s.function.name === name)) return true;
+  if (Object.prototype.hasOwnProperty.call(TOOL_ALIAS, name)) return true;
+  try {
+    return toolbox.all().some(t => t.name === name);
+  } catch (_) {
+    return false;
+  }
+}
+
+function findBarePythonicCall(text) {
+  const s = String(text || '');
+  for (let start = s.indexOf('['); start !== -1; start = s.indexOf('[', start + 1)) {
+    let depth = 0;
+    let quote = '';
+    let end = -1;
+    for (let i = start; i < s.length; i++) {
+      const ch = s[i];
+      if (quote) {
+        if (ch === '\\') { i++; continue; }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) { end = i; break; }
+      }
+    }
+    if (end === -1) continue;
+    const calls = parsePythonicCalls(s.slice(start + 1, end));
+    if (calls.length && knownToolName(calls[0].name)) {
+      return { call: calls[0], raw: s.slice(start, end + 1) };
+    }
+  }
+  return null;
+}
+
 function findTool(text) {
   const s = String(text || '');
+  // Qwen3 / Qwen3.5 原生 Jinja 模板的函数调用
+  const qwenFn = s.match(/<tool_call>\s*<function=([^>]+)>([\s\S]*?)<\/function>\s*<\/tool_call>/i);
+  if (qwenFn) {
+    const name = xmlDecode(qwenFn[1]).trim();
+    const args = {};
+    const pre = /<parameter=([^>]+)>([\s\S]*?)<\/parameter>/gi;
+    let pm;
+    while ((pm = pre.exec(qwenFn[2]))) args[xmlDecode(pm[1]).trim()] = parseArgValue(xmlDecode(pm[2]));
+    if (name) return { tool: Object.assign({ tool: name }, args), raw: qwenFn[0] };
+  }
+  // LFM2 标签式工具调用
+  const lfm = s.match(/<\|tool_call_start\|>([\s\S]*?)<\|tool_call_end\|>/i);
+  if (lfm) {
+    const calls = parsePythonicCalls(lfm[1]);
+    if (calls.length) {
+      const c = calls[0];
+      return { tool: Object.assign({ tool: c.name }, c.args), raw: lfm[0] };
+    }
+  }
+  // LFM2 漏掉特殊 token 时裸出的 [tool(...)]；只接受已知工具名，避免误吞正文。
+  const bare = findBarePythonicCall(s);
+  if (bare) {
+    return { tool: Object.assign({ tool: bare.call.name }, bare.call.args), raw: bare.raw };
+  }
   // Spark/Qwen 等模型的 Jinja 模板会输出原生 <tool_call>name<arg_key>..</arg_key><arg_value>..</arg_value></tool_call>
   const xml = s.match(/<tool_call>([\s\S]*?)<\/tool_call>/i);
   if (xml) {
@@ -329,6 +488,33 @@ function selectToolSchemas(settings, query, history) {
   return coreOut.concat(extrasOut);
 }
 
+function paginateText(text, offset, cap) {
+  const lines = String(text == null ? '' : text).split(/\r?\n/);
+  const total = lines.length;
+  const start = Math.max(1, Math.floor(Number(offset) || 1));
+  if (start > total) {
+    return { output: '', start, end: start - 1, total, next: 0, truncated: false };
+  }
+  const limit = Number(cap) > 0 ? Number(cap) : Number.MAX_SAFE_INTEGER;
+  const out = [];
+  let used = 0;
+  for (let i = start - 1; i < total; i++) {
+    const line = lines[i];
+    const cost = line.length + (out.length ? 1 : 0);
+    if (out.length && used + cost > limit) break;
+    out.push(line);
+    used += cost;
+  }
+  const end = start + out.length - 1;
+  const next = end < total ? end + 1 : 0;
+  let output = out.join('\n');
+  if (!output) output = '（第 ' + start + ' 行为空行；文件共 ' + total + ' 行）';
+  if (next) {
+    output += '\n\n[已显示第 ' + start + '-' + end + ' 行，共 ' + total + ' 行；继续读请传 offset=' + next + ']';
+  }
+  return { output, start, end, total, next, truncated: !!next };
+}
+
 async function execTool(tool, ctx) {
   const ws = ctx.workspace || store.workspace();
   const settings = ctx.settings || store.getSettings();
@@ -351,7 +537,15 @@ async function execTool(tool, ctx) {
         return { ok: false, output: '这是音视频文件，read_file 只读文本，不读二进制；转写用 audio_transcribe，查时长/编码用 media_probe。' };
       }
       const text = store.readFile(rel, ws);
-      return { ok: true, output: text.length > outCap ? text.slice(0, Math.max(1, outCap - 4000)) + '\n…（已截断 ' + (text.length - outCap + 4000) + ' 字）' : text };
+      const pageSetting = Number(settings.readPageChars);
+      const pageCap = pageSetting > 0 && outCapSetting > 0
+        ? Math.min(pageSetting, outCapSetting)
+        : (pageSetting > 0 ? pageSetting : outCapSetting);
+      const page = paginateText(text, tool.offset, pageCap);
+      if (page.next === 0 && page.start > page.total) {
+        return { ok: false, output: 'offset=' + page.start + ' 超出文件行数（共 ' + page.total + ' 行）' };
+      }
+      return { ok: true, output: page.output, files: [rel] };
     }
     if (tool.tool === 'write_file') {
       const content = tool.content == null ? '' : String(tool.content);
@@ -373,7 +567,7 @@ async function execTool(tool, ctx) {
     }
     if (tool.tool === 'run_command') {
       const command = String(tool.command || '');
-      if (!settings.allowCodeExec) return { ok: false, output: '沙盒执行未启用：到「设置 → 工具与动态参数」勾选“允许沙盒执行项目与代码”并保存。' };
+      if (!settings.allowCodeExec) return { ok: false, output: '沙盒执行未启用：到「设置 → 执行与媒体」勾选“允许沙盒执行项目与代码”并保存。' };
       if (ctx.researchDone && /(?:curl|wget|Invoke-WebRequest|git\s+ls-remote|gh\s+api|api\.github\.com|https?:\/\/)/i.test(command)) {
         return { ok: false, output: '本轮联网资料已经由系统检索完成，直接用已提供的 [1] [2] 资料回答；不要用 run_command 发 curl/wget 联网，也不要依赖 Windows 没有的 grep。' };
       }
@@ -418,6 +612,23 @@ async function execTool(tool, ctx) {
   } catch (e) {
     return { ok: false, output: '工具失败：' + e.message };
   }
+}
+
+function visibleStreamText(text) {
+  let s = String(text || '');
+  s = s.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '');
+  s = s.replace(/<\|tool_call_start\|>[\s\S]*?<\|tool_call_end\|>/gi, '');
+  s = s.replace(/<tool_code>[\s\S]*?<\/tool_code>/gi, '');
+  // 工具块还没闭合时也不能先闪出来。
+  s = s.replace(/<tool_call>[\s\S]*$/i, '');
+  s = s.replace(/<\|tool_call_start\|>[\s\S]*$/i, '');
+  // 末尾可能是半个标记（<tool、<|tool_call_start…），先藏到下一块到达。
+  const lt = s.lastIndexOf('<');
+  if (lt >= 0) {
+    const tail = s.slice(lt);
+    if (tail.length > 1 && ('<tool_call>'.startsWith(tail) || '<|tool_call_start|>'.startsWith(tail))) s = s.slice(0, lt);
+  }
+  return s;
 }
 
 async function streamChat(opts) {
@@ -465,10 +676,12 @@ async function streamChat(opts) {
   const dec = new TextDecoder('utf-8');
   let buf = '';
   let full = '';
+  let visible = '';
   let thinking = '';
   let finish = '';
   let usage = null;
   const toolAcc = [];
+  let earlyTool = false;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -492,7 +705,17 @@ async function streamChat(opts) {
         }
         if (d.content) {
           full += d.content;
-          if (onDelta) onDelta(full, d.content);
+          const nextVisible = visibleStreamText(full);
+          if (onDelta && nextVisible !== visible) {
+            const delta = nextVisible.startsWith(visible) ? nextVisible.slice(visible.length) : '';
+            visible = nextVisible;
+            onDelta(visible, delta);
+          }
+          // 文本形式的工具块已经闭合时立刻收流，不再等模型把剩余 16K 预算全吐完。
+          if (/<tool_call>[\s\S]*?<\/tool_call>/i.test(full) || /<\|tool_call_start\|>[\s\S]*?<\|tool_call_end\|>/i.test(full)) {
+            earlyTool = true;
+            break;
+          }
         }
         if (d.tool_calls && d.tool_calls.length) {
           for (const tc of d.tool_calls) {
@@ -509,6 +732,10 @@ async function streamChat(opts) {
         if (ch.finish_reason) finish = ch.finish_reason;
       } catch (_) {}
     }
+    if (earlyTool) {
+      try { await reader.cancel(); } catch (_) {}
+      break;
+    }
   }
   return { text: full, thinking, finish, usage, toolCalls: toolAcc.filter(Boolean) };
 }
@@ -519,6 +746,28 @@ function looksLikeSimpleChat(text) {
   if (/^(你好|您好|hi|hello|谢谢|收到|在吗|只回复|回复|测试|连接测试|随便聊聊|讲个笑话)/i.test(s)) return true;
   if (/代码|文件|目录|项目|搜索|联网|查一下|查询|下载|运行|命令|终端|测试|安装|修复|报错|生成|图片|视频|音频|转写|分析|审计|优化|实现|写|改|删除|apk|github|网页|接口|工具/i.test(s)) return false;
   return false;
+}
+
+function formatLedgerGuard(trace) {
+  const t = trace || {};
+  if (!t.attempted || t.closedVerified) return '';
+  const state = t.lastState;
+  const acc = Array.isArray(state && state.acceptance) ? state.acceptance : [];
+  const verified = acc.filter(a => a.status === 'verified').length;
+  const pending = acc.filter(a => a.status !== 'verified').map(a => a.id + '=' + a.text + '（' + a.status + '）');
+  const lines = [
+    '**长任务台账未闭环，不能宣称完成。**',
+    '',
+    '模型在正文里可能已经写了“完成/通过”，但工具链没有满足闭环条件：全部验收项 verified 且 task_ledger close 成功。',
+    '',
+    '- 台账任务：' + (t.taskId || '（start 未成功，未生成真实 task id）'),
+    '- 验收进度：' + (acc.length ? verified + '/' + acc.length + ' verified' : '没有可用验收项'),
+    pending.length ? '- 未通过项：' + pending.join('；') : '',
+    (t.failures && t.failures.length) ? '- 最近工具失败：' + t.failures.map(f => f.action + ' → ' + (f.output || '无输出').slice(0, 300).replace(/\n/g, ' ')).join('；') : '',
+    '',
+    '请根据上面的真实状态继续执行，不要用文字代替 verify/close。',
+  ].filter(Boolean);
+  return lines.join('\n');
 }
 
 async function runTurn(opts) {
@@ -559,9 +808,36 @@ async function runTurn(opts) {
   let lastToolName = '';
   let lastToolResult = null;
   const usedTools = new Set();
-  const maxSteps = Math.max(1, Number(settings.agentSteps) || 8);
+  const stepSetting = Number(settings.agentSteps);
+  const maxSteps = stepSetting > 0 ? stepSetting : Number.MAX_SAFE_INTEGER;
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
-  const failLimit = Math.max(1, Number(settings.toolFailLimit) || 2);
+  const failSetting = Number(settings.toolFailLimit);
+  const failLimit = failSetting > 0 ? failSetting : Number.MAX_SAFE_INTEGER;
+  // 用户明确“只要工具结果/把原文贴出来/直接返回输出”时，工具成功后就把真实输出作为答案，
+  // 不再让 4B 小模型多跑一轮可能编造或空转的生成。
+  const directToolResult = /只要(?:工具)?(?:结果|输出)|只(?:要|需)(?:工具)?(?:结果|输出)|把.{0,20}(?:原文|结果|输出).{0,12}(?:贴|给|返回|展示|发)|直接(?:返回|给出|贴出).{0,12}(?:工具|结果|输出|原文)|不要(?:自己)?编造/i.test(String(userText || ''));
+  const ledgerTrace = { attempted: false, started: false, closedVerified: false, taskId: '', lastState: null, failures: [] };
+
+  function noteLedger(name, args, result) {
+    if (name !== 'task_ledger') return;
+    ledgerTrace.attempted = true;
+    const action = String((args && args.action) || '').toLowerCase();
+    if (result && result.task_id && !ledgerTrace.taskId) ledgerTrace.taskId = String(result.task_id);
+    if (result && result.state) {
+      ledgerTrace.lastState = result.state;
+      if (result.state.status === 'done') ledgerTrace.closedVerified = true;
+    }
+    if (result && result.ok && action === 'start') ledgerTrace.started = true;
+    if (result && result.ok && action === 'close') ledgerTrace.closedVerified = true;
+    if (!result || !result.ok) {
+      ledgerTrace.failures.push({ action: action || 'unknown', output: String((result && result.output) || '') });
+      if (ledgerTrace.failures.length > 5) ledgerTrace.failures.shift();
+    }
+  }
+
+  function ledgerGuardAnswer() {
+    return formatLedgerGuard(ledgerTrace);
+  }
   for (let step = 0; step < maxSteps; step++) {
     let r;
     let allowedTools = null;
@@ -613,15 +889,21 @@ async function runTurn(opts) {
         else if (usedTools.has(key) && (!REPEATABLE_TOOLS.has(c.name) || LOOP_SENSITIVE.has(c.name))) result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
         else {
           usedTools.add(key);
-          if (onTool) onTool({ name: t.tool, args: t });
+          if (onTool) onTool({ id: c.id, name: t.tool, args: t });
           result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
+          noteLedger(t.tool, t, result);
         }
-        if (onTool) onTool({ name: t.tool, args: t, result });
+        if (onTool) onTool({ id: c.id, name: t.tool, args: t, result });
         lastToolName = t.tool;
         lastToolResult = result;
         if (result && result.ok) toolFails = 0; else toolFails++;
         messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, toolResultCap) });
+        if (directToolResult && result && result.ok) {
+          answer = String(result.output || '');
+          break;
+        }
       }
+      if (answer) break;
       if (prefetchBlocked) { answer = ''; break; }
       answer = '';
       if (step >= maxSteps - 1) break;
@@ -648,15 +930,18 @@ async function runTurn(opts) {
       continue;
     }
     usedTools.add(key);
-    if (onTool) onTool({ name: t.tool.tool, args: t.tool });
+    const callId = 'txt_' + toolCount;
+    if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool });
     const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
-    if (onTool) onTool({ name: t.tool.tool, args: t.tool, result });
+    noteLedger(t.tool.tool, t.tool, result);
+    if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool, result });
     lastToolName = t.tool.tool;
     lastToolResult = result;
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
     messages.push({ role: 'user', content: '[工具结果]\n' + String(result.output || '').slice(0, toolResultCap) + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
     answer = '';
+    if (directToolResult && result && result.ok) { answer = String(result.output || ''); break; }
     if (step >= maxSteps - 1) break;
   }
   // 工具轮用完但模型还没给正文：收掉 tools，强制收尾
@@ -703,6 +988,8 @@ async function runTurn(opts) {
     answer = '工具 `' + (lastToolName || '工具') + '` 已执行' + (lastToolResult.ok ? '完成' : '结束') + '。\n\n'
       + (fallbackCap > 0 ? String(lastToolResult.output || '').slice(0, fallbackCap) : String(lastToolResult.output || '')) + files;
   }
+  const ledgerGuard = ledgerGuardAnswer();
+  if (ledgerGuard) answer = ledgerGuard;
   if (!answer) {
     answer = lastThinking
       ? '模型只输出了思考过程，没有给出正文；已按「空回答重试预算」重试仍为空，请把「最大生成」调大，或关闭深度思考后重试。'
@@ -758,4 +1045,4 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, findTool, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard };

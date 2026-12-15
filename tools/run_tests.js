@@ -20,7 +20,7 @@ module.exports = {
   async run(args, ctx) {
     const settings = (ctx && ctx.settings) || store.getSettings();
     if (!settings.allowCodeExec) {
-      return { ok: false, output: '沙盒执行未启用：到「设置 → 工具与动态参数」勾选“允许沙盒执行项目与代码”，保存后再运行测试/构建。' };
+      return { ok: false, output: '沙盒执行未启用：到「设置 → 执行与媒体」勾选“允许沙盒执行项目与代码”，保存后再运行测试/构建。' };
     }
     const kind = String(args.kind || 'test').toLowerCase();
     const task = ['test', 'build', 'typecheck', 'lint', 'run'].includes(kind) ? kind : 'test';

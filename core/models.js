@@ -9,6 +9,7 @@ const { spawn, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 
 const resources = require('./resources');
+const winproc = require('./winproc');
 const RUNTIME_DIR = path.join(__dirname, '..', 'runtime', 'llama');
 const SERVER_EXE = path.join(RUNTIME_DIR, 'llama-server.exe');
 const NO_THINK_TEMPLATE = path.join(RUNTIME_DIR, '..', 'prompts', 'qwen-no-think.jinja');
@@ -389,11 +390,7 @@ class LlamaService extends EventEmitter {
       const timer = setTimeout(finish, this.stopTimeoutMs);
       p.once('exit', finish);
       try {
-        if (process.platform === 'win32') {
-          spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true });
-        } else {
-          p.kill('SIGKILL');
-        }
+        winproc.killTree(p.pid);
       } catch (_) { try { p.kill('SIGKILL'); } catch (_) {} }
       if (p.exitCode !== null) finish();
     });

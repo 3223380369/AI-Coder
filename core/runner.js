@@ -4,6 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const winproc = require('./winproc');
+const text = require('./text');
 
 function nodeBin() {
   // 打包后 process.execPath 是 AI码匠.exe；加 ELECTRON_RUN_AS_NODE=1 后它就是 Node
@@ -30,13 +32,12 @@ function runNodeFile(file, cwd, timeout) {
     let err = '';
     const timer = setTimeout(() => {
       try {
-        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
-        else child.kill('SIGKILL');
+        winproc.killTree(child.pid);
       } catch (_) { try { child.kill('SIGKILL'); } catch (_) {} }
       out += '\n[已超时，进程被终止]';
     }, Math.max(1000, Number(timeout) || 30000));
-    child.stdout.on('data', d => { out += d.toString(); if (out.length > 400000) out = out.slice(0, 400000); });
-    child.stderr.on('data', d => { err += d.toString(); if (err.length > 400000) err = err.slice(0, 400000); });
+    child.stdout.on('data', d => { out += text.decodeChunk(d); if (out.length > 400000) out = out.slice(0, 400000); });
+    child.stderr.on('data', d => { err += text.decodeChunk(d); if (err.length > 400000) err = err.slice(0, 400000); });
     child.on('error', e => { err += '\n' + e.message; });
     child.on('close', code => {
       clearTimeout(timer);
@@ -61,21 +62,21 @@ async function runCommand(cmd, cwd, timeout, opts) {
   return new Promise((resolve) => {
     // cmd /s /c 会剥掉最外层一对引号；把整条命令再包一层并禁止 Node 二次转义，
     // 否则 node -e "..." / python -c "..." 里的引号会被当成字面量，出现“退出码 0 但没输出”。
-    const child = spawn('cmd.exe', ['/d', '/s', '/c', '"' + guard.command + '"'], {
+    const child = spawn(winproc.cmdExe(), ['/d', '/s', '/c', '"' + guard.command + '"'], {
       cwd: cwd || process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      env: winproc.ensureWindowsEnv(Object.assign({}, process.env, (opts && opts.env) || {})),
       windowsVerbatimArguments: true,
     });
     let out = '';
     let err = '';
     const timer = setTimeout(() => {
       try {
-        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
-        else child.kill('SIGKILL');
+        winproc.killTree(child.pid);
       } catch (_) { try { child.kill('SIGKILL'); } catch (_) {} }
       out += '\n[已超时，进程被终止]';
     }, Math.max(1000, Number(timeout) || 60000));
-    child.stdout.on('data', d => { out += d.toString(); if (out.length > 400000) out = out.slice(0, 400000); });
-    child.stderr.on('data', d => { err += d.toString(); if (err.length > 400000) err = err.slice(0, 400000); });
+    child.stdout.on('data', d => { out += text.decodeChunk(d); if (out.length > 400000) out = out.slice(0, 400000); });
+    child.stderr.on('data', d => { err += text.decodeChunk(d); if (err.length > 400000) err = err.slice(0, 400000); });
     child.on('error', e => { err += '\n' + e.message; });
     child.on('close', code => {
       clearTimeout(timer);

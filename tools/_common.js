@@ -3,6 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const winproc = require('../core/winproc');
+const text = require('../core/text');
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', '__pycache__', '.cache',
   '.next', '.nuxt', '.output', 'target', 'vendor', '.venv', 'venv', 'coverage', '.idea', '.gradle', '.mvn']);
@@ -52,7 +54,7 @@ function run(file, args, opts) {
       child = spawn(file, args || [], {
         cwd: opts.cwd,
         windowsHide: true,
-        env: Object.assign({}, process.env, opts.env || {}),
+        env: winproc.ensureWindowsEnv(Object.assign({}, process.env, opts.env || {})),
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (e) {
@@ -64,12 +66,11 @@ function run(file, args, opts) {
     const timer = setTimeout(() => {
       timedOut = true;
       try {
-        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
-        else child.kill('SIGKILL');
+        winproc.killTree(child.pid);
       } catch (_) { try { child.kill('SIGKILL'); } catch (_) {} }
     }, timeout);
-    child.stdout.on('data', d => { stdout = (stdout + d.toString()).slice(-cap * 2); });
-    child.stderr.on('data', d => { stderr = (stderr + d.toString()).slice(-cap * 2); });
+    child.stdout.on('data', d => { stdout = (stdout + text.decodeChunk(d)).slice(-cap * 2); });
+    child.stderr.on('data', d => { stderr = (stderr + text.decodeChunk(d)).slice(-cap * 2); });
     child.on('error', e => {
       clearTimeout(timer);
       resolve({ ok: false, code: -1, error: e.message, stdout, stderr });

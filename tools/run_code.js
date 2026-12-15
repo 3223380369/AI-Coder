@@ -72,7 +72,7 @@ module.exports = {
   async run(input, ctx) {
     const settings = (ctx && ctx.settings) || store.getSettings();
     if (!settings.allowCodeExec) {
-      return { ok: false, output: '代码执行工具未启用：到「设置 → 工具与动态参数」勾选“允许沙盒执行项目与代码”并保存' };
+      return { ok: false, output: '代码执行工具未启用：到「设置 → 执行与媒体」勾选“允许沙盒执行项目与代码”并保存' };
     }
     const ws = sandbox.workspaceRoot((ctx && ctx.workspace) || store.workspace());
     const maxSec = Math.max(1, Number(input.max_seconds) || Number(settings.codeTimeoutSec) || 120);

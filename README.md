@@ -1,5 +1,107 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.64 更新（工具结果直达 + 可点开真实输出）
+
+- 用户明确“只要工具结果 / 把原文贴出来 / 直接返回输出”时，工具成功后直接把真实输出作为答案，不再让 4B 小模型多跑一轮可能空转或编造的生成。
+- 工具调用事件增加 `id`，同一调用只保留一个芯片；`done` 事件带完整工具台账，晚到的结果事件不会再丢。
+- 工具芯片可点击展开“参数 + 真实输出”，执行了什么、返回了什么都能当场核对。
+- 修复 0.1.63 前台“芯片显示完成但正文为空”的事件顺序问题；实测 `read_file offset=5` 返回 4 行并给出 `offset=9` 页脚。
+- 默认在允许代码执行时开启“改文件”，避免工具实际没开却被误判为功能坏了。
+- 清理 C 盘 29GB 旧便携解包临时目录（C 盘剩余从 0.3GB 恢复到约 22GB），便携版无法解包启动的根因一并解决。
+- 全量测试、审计通过；EXE 与仓库同步。版本号继续递增：0.1.63 → 0.1.64。
+
+## 0.1.63 更新（工具结果兜底与分页前台验证）
+
+- 新增“只要工具结果”直达路径，工具成功即返回真实输出，不再等待第二轮模型生成。
+- 工具芯片按调用 id 去重，结果事件晚到时只更新原芯片；工具结果写入会话台账。
+- 前台用 Qwen3.5-4B 真实调用 `read_file big.txt offset=5`，返回 `line-5` 至 `line-8` 与 `[已显示第 5-8 行，共 31 行；继续读请传 offset=9]`。
+- 全量测试、审计通过；EXE 与仓库同步。
+
+## 0.1.62 更新（历史会话统一走显示清洗）
+
+- `addMessage` 对助手正文统一走 `cleanForDisplay`，历史会话里的 `<tool_code>`、`<tool_call>`、LFM2 工具块在重新打开时也不会再露出来。
+- 全量测试、审计通过；EXE 与仓库同步。
+- 版本号继续递增：0.1.61 → 0.1.62。
+
+## 0.1.61 更新（旧会话里的工具残片不再显示）
+
+- 前端 `cleanForDisplay` 同步清理 `<tool_code>…</tool_code>`、LFM2 工具块；0.1.59 及更早保存的会话重新打开时不再显示空 `<tool_code>`。
+- 仅前端渲染修复，工具执行与分页逻辑不变；全量测试与审计通过。
+- 版本号继续递增：0.1.60 → 0.1.61。
+
+## 0.1.60 更新（工具块闭合即收流 + 空结果可读）
+
+- 文本形式的工具块一旦闭合就立即取消流读取，不再等模型把剩余上下文预算吐完；实测工具调用从“两分钟空白”降到工具块闭合即执行。
+- `read_file` 读到空行不再返回空字符串：页脚改为「第 N 行为空行；文件共 M 行」，前端不会只显示一个空 `<tool_code>`。
+- 最终答案与流式显示同步清理 `<tool_code>…</tool_code>` 残留。
+- 新增 SSE 回归：工具块闭合后 2 秒内必须收流；全量测试通过。
+- 版本号继续递增：0.1.59 → 0.1.60。
+
+## 0.1.59 更新（吸收 Golden-Agent / Harombe 的工具链路，前台不再闪工具块）
+
+- 新增多格式工具调用解析：除原生 `tool_calls` 外，同时支持 Qwen3/Qwen3.5 的 `<function=...><parameter=...>`、LFM2 的 `<|tool_call_start|>[tool(...)]<|tool_call_end|>`、以及漏特殊 token 的裸 `[tool(...)]`；裸调用只接受已注册工具名，避免把正文里的 `[Note(...)]` 当工具。
+- 流式输出增加工具块过滤：`<tool_call>…`、`<|tool_call_start|>…` 以及半截标记不会先闪到前台；工具执行完才由 `rmToolBlock` 收尾。
+- `read_file` 支持 `offset` 分页，页脚给出下一次 `offset`，不再一次性把整文件塞进上下文；新增「单页读取字符」设置，`0` 表示整文件，不写死上限。
+- `智能体步数`、`工具失败收尾阈值` 支持 `0 = 不限`；设置页、加载、保存三处不再用 `|| 8 / || 2` 吞掉 0。
+- `cleanPlaceholder` 同步清理 LFM2 工具块，最终答案不会残留标签。
+- 新增 `test/tool-parse.test.js`：覆盖 Qwen3 XML、LFM2、裸 Pythonic、未知工具拒绝、流式隐藏、真实 `execTool` 分页；全量 16 个测试套件通过。
+- 版本号继续递增：0.1.58 → 0.1.59。
+
+## 0.1.58 更新（显式 Repo Map 预算不再被小模型忽略）
+
+- 小模型经常省略可选的 `budget_chars` 参数。现在 `project_index` 会在参数缺失时，从用户原话里的 `budget_chars=3000` 这类显式写法读取预算，不再静默使用自动预算。
+- 返回值新增 `budget` 字段，测试可直接断言 600/3000 是否生效。
+- `test/repomap.test.js` 覆盖该回退路径；全量 15 个测试套件通过。
+- 版本号继续递增：0.1.57 → 0.1.58。
+
+## 0.1.57 更新（Repo Map：符号图 + 引用频率 + 导入边）
+
+- 新增 `core/repomap.js`：轻量静态符号图，不依赖 tree-sitter；扫描顶层函数/类/类型/路由，统计全局引用频率，解析相对 `require` / `import` 形成导入边。
+- `project_index` 升级为 Repo Map：按查询相关度、引用频率、导入入度、入口/测试权重排序；支持 `focus` 与 `budget_chars`，并自动跳过 `assets/vendor/dist` 和压缩产物。
+- 输出预算默认按 `ctx × 1.2` 动态推导，可在「设置 → 工具」里用「Repo Map 预算（字）」覆盖；`0` 表示自动，不写死上限。
+- 新增 `test/repomap.test.js`：验证相对导入边、查询排序、预算生效、vendor 排除；全量 15 个测试套件通过。
+- 版本号继续递增：0.1.56 → 0.1.57。
+
+## 0.1.56 更新（APK 构建不再依赖 PATH，实测出包）
+
+- `core/winproc.js` 新增 `powershellExe()`：从 `System32/WindowsPowerShell/v1.0` 动态解析绝对路径，找不到再回退 `pwsh.exe`。
+- `tools/apk_build.js` 的 `build.ps1` 分支改走绝对 PowerShell，受限 PATH 下不再报退出码 -1。
+- 实测：`D:\codeagent\build.ps1` 构建成功，产出 `D:\codeagent\build\out\AI-Coder-debug.apk`，29.45 MB，签名信息完整。
+- 版本号继续递增：0.1.55 → 0.1.56。
+
+## 0.1.55 更新（Windows 中文输出不再乱码）
+
+- 新增 `core/text.js`：子进程输出先按 UTF-8 解码，检测到替换字符时用 GBK 重解；`npm`/`cmd` 的中文报错不再显示为 `�����ڲ����ⲿ���`。
+- `sandbox`、`runner`、`tools/_common` 三处命令执行统一使用该解码器。
+- 实测：`cmd /c nosuch_command_xyz` 正确输出「不是内部或外部命令」；打包目录内 `npm test` 仍返回 `foreground-test-ok`。
+- 版本号继续按小数点后一位递增：0.1.54 → 0.1.55。
+
+## 0.1.54 更新（随包 Node/npm + 沙盒真实可跑）
+
+- `runtime/node` 随包携带 Node 22 与 npm 10：用户机器没装 Node，也能在沙盒里真实执行 `npm test` / `npm run build`。
+- `resources.nodeBinDir()` 动态定位随包 Node（设置 runtimeDir → 环境变量 → 安装包 resources → 随包 runtime），写入沙盒/命令执行的 PATH 最前面，不写死盘符。
+- 修复设置页沙盒开关与文档分类不一致的问题：统一提示「设置 → 执行与媒体 → 允许沙盒执行项目与代码」。
+- 实测：剥离 PATH 后 `npm --version`、`npm test` 在沙盒内成功；`foreground-test-ok`，退出码 0。
+- 用户截图中的 `spawn taskkill ENOENT` 主进程崩溃与 `spawn cmd.exe ENOENT` 已在前一版修复，本版继续保留回归。
+
+## 0.1.53 更新（Windows 进程回收不再依赖 PATH）
+
+- 新增 `core/winproc.js`：通过 `SystemRoot/System32` 解析 `taskkill.exe`、`cmd.exe` 的绝对路径，并在 PATH 缺失时自动补回 System32；所有任务超时/停止模型的进程树回收统一走这里。
+- 修复用户截图中的主进程崩溃 `Uncaught Exception: Error: spawn taskkill ENOENT`：不再裸写 `spawn('taskkill')`，所有调用都挂 `.on('error')`，终止失败不会再把 Electron 主进程打崩。
+- 修复 `run:command` 在受限环境下的 `spawn cmd.exe ENOENT`：命令执行改用绝对 `cmd.exe`，子进程环境强制包含 `ComSpec` 和 System32。
+- 沙盒 `isolatedEnv` 同样强制补齐 Windows 系统环境，避免清理环境变量后连基础命令都无法启动。
+- 新增/更新回归：剥离 PATH 中的 System32 后，`sandbox.test.js`、`runner-command.test.js` 仍全部通过；全量测试与审计通过。
+
+## 0.1.52 更新（长任务链路真实验证 + 防假成功）
+
+- 修复 `task_ledger` 失败时只返回 `error` 不返回 `output` 的问题：模型现在能看到“start 缺少 acceptance”“没有活动任务”等真实原因，而不是收到空工具结果后继续瞎猜。
+- `start` 兼容小模型误传的 `acceptance_ids`：按当前项目真实可识别的 test/build/lint 命令建立带 `command` 绑定的验收槽位，并明确告警“缺少文字标准”；不再让 3B/4B 模型卡死在同一个参数错误上。
+- `verify` 增加验收命令绑定：A2 写着 `npm run build`，就不能用 `npm test` 冒充通过；`node -e` 这类命令只比较前两词，避免长脚本被截断误判。
+- `verify` 在 `task=custom` 漏传 `command` 时，从对应验收项文字中回填真实命令，解决模型反复重试同一个空 command 的死循环。
+- 新增最终答案守卫 `formatLedgerGuard`：只要本轮使用过 `task_ledger`，但台账没有“全部验收 verified + close 成功”，模型正文里的“任务完成/全部通过”会被替换成真实未闭环状态，并列出 pending 项和最近工具失败。
+- 真实长任务验证：4B Qwen3.5、16K 上下文、独立 fixture 工作区，模型自主完成 11 次工具调用（start → 3 次读文件 → 2 次 checkpoint → edit_file → 3 次 verify → close）；台账 3/3 verified、5 个检查点、7 条事件哈希链完整、状态 `done`，构建产物 `dist/result.txt` 为 `add=5 / sub=3 / div=3 / mul=12`。
+- 新增 `test/agent-ledger-guard.test.js`，并把命令绑定、custom 回填、失败可读输出加入 `test/task-ledger.test.js`；全量测试与审计通过。
+
 ## 0.1.51 更新（长任务持久台账）
 
 - 新增 `task_ledger` 工具和 `core/task-ledger.js`：目标、计划、验收项、检查点、证据写入本地 `tasks/<id>/`，跨轮/跨对话可恢复；不依赖对话上下文记忆。

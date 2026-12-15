@@ -227,6 +227,8 @@ function cleanForDisplay(s) {
   let src = String(s || '').replace(/```[\s\S]*?```/g, block => { blocks.push(block); return '\u0000CB' + (blocks.length - 1) + '\u0000'; });
   src = src
     .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
+    .replace(/<\|tool_call_start\|>[\s\S]*?<\|tool_call_end\|>/gi, '')
+    .replace(/<tool_code>[\s\S]*?<\/tool_code>/gi, '')
     .replace(/\[(?:K)?编号\]/g, '')
     .replace(/【(?:来源[:：]?\s*)?编号】/g, '')
     .replace(/（(?:来源[:：]?\s*)?编号）/g, '')
@@ -324,6 +326,43 @@ function renderToolMedia(bub, files, toolName) {
   bub.appendChild(box);
 }
 
+function ensureToolChip(a, t) {
+  if (!a || !a.el || !a.el.bub || !t) return null;
+  const id = String(t.id || '');
+  let chip = Array.from(a.el.bub.querySelectorAll('.tool-chip')).find(x => id ? x.dataset.call === id : x.dataset.tool === t.name);
+  if (!chip) {
+    chip = document.createElement('div');
+    chip.className = 'tool-chip';
+    if (id) chip.dataset.call = id;
+    chip.dataset.tool = t.name || '工具';
+    a.el.bub.insertBefore(chip, a.el.body);
+  }
+  chip.className = 'tool-chip' + (t.result ? (t.result.ok ? '' : ' fail') : ' pending');
+  chip.textContent = '🔧 ' + (t.name || '工具') + (t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
+  attachToolDetail(chip, t);
+  return chip;
+}
+
+function attachToolDetail(chip, t) {
+  if (!chip) return;
+  chip._tool = t || chip._tool;
+  if (chip.dataset.detailBound) return;
+  chip.dataset.detailBound = '1';
+  chip.title = '点击查看参数和真实输出';
+  chip.addEventListener('click', () => {
+    const data = chip._tool || t || {};
+    let box = chip.nextElementSibling;
+    if (box && box.classList.contains('tool-detail')) { box.remove(); return; }
+    box = document.createElement('pre');
+    box.className = 'tool-detail';
+    const args = data.args ? Object.assign({}, data.args) : {};
+    delete args.tool;
+    const out = data.result && typeof data.result.output === 'string' ? data.result.output : '（还没有结果）';
+    box.textContent = '参数：' + JSON.stringify(args, null, 2) + '\n\n输出：\n' + out.slice(0, 2000) + (out.length > 2000 ? '\n…（已截断）' : '');
+    chip.parentNode.insertBefore(box, chip.nextSibling);
+  });
+}
+
 function addMessage(role, text, opts) {
   const o = opts || {};
   const wrap = document.createElement('div');
@@ -339,7 +378,7 @@ function addMessage(role, text, opts) {
   meta.textContent = (role === 'user' ? '你' : 'AI 码匠') + ' · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const body = document.createElement('div');
   body.className = 'text';
-  body.innerHTML = role === 'user' ? esc(text).replace(/\n/g, '<br>') : md(text);
+  body.innerHTML = role === 'user' ? esc(text).replace(/\n/g, '<br>') : md(cleanForDisplay(text));
   bub.appendChild(meta);
   bub.appendChild(body);
   if (o.sources && o.sources.length) {
@@ -354,6 +393,7 @@ function addMessage(role, text, opts) {
       const chip = document.createElement('div');
       chip.className = 'tool-chip';
       chip.textContent = '🔧 ' + (t && t.name ? t.name : '工具') + (t && t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : '');
+      attachToolDetail(chip, t);
       bub.insertBefore(chip, body);
       if (t && t.result && t.result.ok && Array.isArray(t.result.files) && t.result.files.length) renderToolMedia(bub, t.result.files, t.name);
     }
@@ -836,14 +876,24 @@ api.on('chat:event', ev => {
     const ok = ev.tool && ev.tool.result ? !!ev.tool.result.ok : null;
     runAdd(ev.tool && ev.tool.name ? ev.tool.name : '工具', ok, ok === false ? (ev.tool.result.error || '') : '');
     runState('执行工具', 'running');
+    const callId = String((ev.tool && ev.tool.id) || '');
     const chip = document.createElement('div');
     chip.className = 'tool-chip' + (ok === false ? ' fail' : !ev.tool.result ? ' pending' : '');
     chip.dataset.tool = (ev.tool && ev.tool.name) || '工具';
-    const prev = Array.from(a.el.bub.querySelectorAll('.tool-chip.pending')).reverse().find(x => x.dataset.tool === chip.dataset.tool);
+    if (callId) chip.dataset.call = callId;
+    const prev = Array.from(a.el.bub.querySelectorAll('.tool-chip')).reverse()
+      .find(x => callId ? x.dataset.call === callId : (x.dataset.tool === chip.dataset.tool && x.classList.contains('pending')));
     chip.textContent = '🔧 ' + chip.dataset.tool + (ev.tool && ev.tool.result ? (ev.tool.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
-    if (prev) { prev.className = chip.className; prev.textContent = chip.textContent; }
+    attachToolDetail(chip, ev.tool);
+    if (prev) {
+      prev.className = chip.className;
+      prev.textContent = chip.textContent;
+      prev._tool = ev.tool;
+    }
     else a.el.bub.insertBefore(chip, a.el.body);
-    a.msg.tools.push(ev.tool);
+    const prevTool = callId ? a.msg.tools.find(t => t && t.id === callId) : null;
+    if (prevTool) Object.assign(prevTool, ev.tool);
+    else a.msg.tools.push(ev.tool);
     const files = ev.tool && ev.tool.result && ev.tool.result.ok ? ev.tool.result.files : null;
     if (Array.isArray(files) && files.length) renderToolMedia(a.el.bub, files, ev.tool.name);
   } else if (ev.type === 'research') {
@@ -872,6 +922,13 @@ api.on('chat:event', ev => {
     a.msg.text = a.content;
     a.msg.sources = ev.sources || a.msg.sources;
     a.msg.tools = Array.isArray(ev.tools) ? ev.tools : a.msg.tools;
+    if (Array.isArray(ev.tools)) ev.tools.forEach(t => ensureToolChip(a, t));
+    if (!a.content && Array.isArray(ev.tools) && ev.tools.length) {
+      const last = ev.tools[ev.tools.length - 1];
+      if (last && last.result && last.result.ok) a.content = '工具 `' + (last.name || '工具') + '` 已执行完成。\n\n' + String(last.result.output || '');
+      a.msg.text = a.content;
+      a.el.body.innerHTML = md(a.content);
+    }
     a.msg.kb = ev.kb || a.msg.kb || [];
     if (ev.kb && ev.kb.length && !a.el.bub.querySelector('.kb-sources')) renderKbSources(ev.kb, a.el.bub);
     if (ev.sources && ev.sources.length && !a.el.bub.querySelector('.sources')) {
@@ -1206,6 +1263,7 @@ function fillSettings() {
   $('#setMemoryCompactAfter').value = s.memoryCompactAfter == null ? 40 : s.memoryCompactAfter;
   $('#setToolFailLimit').value = s.toolFailLimit == null ? 2 : s.toolFailLimit;
   $('#setCodeMaxFiles').value = s.codeMaxFiles == null ? 500 : s.codeMaxFiles;
+  $('#setRepoMapBudget').value = s.repoMapBudget == null ? 0 : s.repoMapBudget;
   $('#setMultiEditMaxOps').value = s.multiEditMaxOps == null ? 400 : s.multiEditMaxOps;
   $('#setResearchDepth').value = s.deepResearchDepth == null ? 5 : s.deepResearchDepth;
   $('#setResearchSources').value = s.deepResearchSources == null ? 10 : s.deepResearchSources;
@@ -1272,7 +1330,7 @@ function fillSettings() {
   $('#setImageTimeout').value = s.imageTimeoutSec || 90;
   $('#setImageModel').value = s.imageApiModel || '';
   $('#setImageSampler').value = s.imageSampler || 'Euler a';
-  $('#setAgentSteps').value = s.agentSteps || 8;
+  $('#setAgentSteps').value = s.agentSteps == null ? 8 : s.agentSteps;
   $('#setDeepThinking').checked = !!s.deepThinking;
   $('#setShowThinking').checked = s.showThinking !== false;
   $('#setSystem').value = s.systemPrompt || '';
@@ -1298,6 +1356,7 @@ function fillSettings() {
   $('#setApiToken').value = s.apiToken || '';
   $('#setApiHost').value = s.apiHost || '0.0.0.0';
   $('#setReadCap').value = s.readCapMb == null ? 32 : s.readCapMb;
+  $('#setReadPageChars').value = s.readPageChars == null ? 12000 : s.readPageChars;
   $('#setBackupCap').value = s.backupWorkspaceCapMb == null ? 0 : s.backupWorkspaceCapMb;
   $('#setAutoStart').checked = !!s.autoStart;
   $('#setBackupWorkspace').checked = !!s.backupWorkspace;
@@ -1639,8 +1698,9 @@ function collectSettings() {
     toolOutputCap: Number($('#setToolOutCap').value) || 0,
     toolFallbackChars: Math.max(0, Number($('#setToolFallbackChars').value) || 0),
     toolPackTimeoutSec: Math.max(1, Number($('#setToolPackTimeout').value) || 30),
-    toolFailLimit: Number($('#setToolFailLimit').value) || 2,
+    toolFailLimit: Number($('#setToolFailLimit').value),
     codeMaxFiles: Number($('#setCodeMaxFiles').value) || 0,
+    repoMapBudget: Number($('#setRepoMapBudget').value) || 0,
     multiEditMaxOps: Number($('#setMultiEditMaxOps').value) || 0,
     deepResearchDepth: Math.max(0, Number($('#setResearchDepth').value) || 0),
     deepResearchSources: Math.max(0, Number($('#setResearchSources').value) || 0),
@@ -1694,7 +1754,7 @@ function collectSettings() {
     videoMaxFps: Number($('#setVideoMaxFps').value) || 0,
     videoMaxDuration: Number($('#setVideoMaxDuration').value) || 0,
     videoMaxScenes: Number($('#setVideoMaxScenes').value) || 1,
-    agentSteps: Number($('#setAgentSteps').value) || 8,
+    agentSteps: Number($('#setAgentSteps').value),
     deepThinking: $('#setDeepThinking').checked,
     showThinking: $('#setShowThinking').checked,
     systemPrompt: $('#setSystem').value,
@@ -1714,6 +1774,7 @@ function collectSettings() {
     apiToken: $('#setApiToken').value.trim(),
     apiHost: $('#setApiHost').value.trim() || '0.0.0.0',
     readCapMb: Number($('#setReadCap').value) || 0,
+    readPageChars: Number($('#setReadPageChars').value),
     backupWorkspaceCapMb: Number($('#setBackupCap').value) || 0,
     autoStart: $('#setAutoStart').checked,
     backupWorkspace: $('#setBackupWorkspace').checked,
@@ -2198,6 +2259,8 @@ $('#bNewTab').addEventListener('click', () => createBrowserTab(__dirnameHome()))
 async function init() {
   S.info = await api.invoke('app:info');
   S.settings = S.info.settings;
+  // 允许代码执行时默认开启工具，避免用户以为“改文件”能用却实际没开；用户仍可手动关闭。
+  if (S.settings && S.settings.allowCodeExec !== false) $('#chipAgent').classList.add('on');
   fillSettings();
   refreshModels();
   bindModelLibrary();

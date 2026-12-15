@@ -130,7 +130,9 @@ button { cursor: pointer; border: 0; background: transparent; color: var(--text)
 .msg:hover .actions { opacity: 1; }
 .msg .actions button { font-size: 11px; color: #8b96aa; padding: 2px 6px; border-radius: 5px; }
 .msg .actions button:hover { background: #222836; color: #fff; }
-.tool-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #8fa9dd; background: #161d2a; border: 1px solid #27334a; padding: 4px 8px; border-radius: 6px; margin: 3px 0 7px; }
+.tool-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #8fa9dd; background: #161d2a; border: 1px solid #27334a; padding: 4px 8px; border-radius: 6px; margin: 3px 0 7px; cursor: pointer; }
+.tool-chip:hover { border-color: #3c5a8f; color: #b9cdf5; }
+.tool-detail { margin: 0 0 8px; padding: 8px 10px; font-size: 11px; line-height: 1.5; color: #b7c4d8; background: #0d1219; border: 1px solid #222c3c; border-radius: 6px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
 .tool-chip.pending { color: #e2c07b; border-color: #5b4725; background: #211c13; }
 .tool-chip.fail { color: #ff9a9a; border-color: #5f3036; background: #211518; }
 .tool-media { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }

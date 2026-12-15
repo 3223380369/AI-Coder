@@ -232,7 +232,7 @@ module.exports = {
       return { ok: true, output: '工作区：' + root + '\n技术栈：' + picked.stack + '\n命令：' + picked.command + '\n依据：' + picked.reason + '\n（preview=true，仅识别，未执行；不受代码执行开关影响）', command: picked.command, stack: picked.stack };
     }
     if (!settings.allowCodeExec) {
-      return { ok: false, output: '沙盒执行未启用：到「设置 → 工具与动态参数」勾选“允许沙盒执行项目与代码”，保存后再运行。', command: picked.command, stack: picked.stack };
+      return { ok: false, output: '沙盒执行未启用：到「设置 → 执行与媒体」勾选“允许沙盒执行项目与代码”，保存后再运行。', command: picked.command, stack: picked.stack };
     }
 
     const timeout = Math.max(10, Number(args.timeout_sec) || Number(settings.testTimeoutSec) || 900);

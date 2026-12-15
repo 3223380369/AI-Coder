@@ -301,7 +301,7 @@
                   <div class="row"><label>最大生成</label><input id="setMaxTokens" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>思考 token 预算</label><input id="setReasoningBudget" type="number" min="-1" step="16" /><span class="unit">-1=不限，0=关闭</span></div>
                   <div class="row"><label>空回答重试预算</label><input id="setMinAnswerTokens" type="number" min="0" step="128" /><span class="unit">0=关闭</span></div>
-                  <div class="row"><label>智能体步数</label><input id="setAgentSteps" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>智能体步数</label><input id="setAgentSteps" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>上下文填充率</label><input id="setContextFill" type="number" min="0.1" max="1" step="0.01" /><span class="unit">0.9=90%</span></div>
                   <div class="row"><label>系统/工具保留 tokens</label><input id="setPromptReserve" type="number" min="0" step="128" /></div>
                   <div class="row"><label>单条消息占预算比例</label><input id="setSingleRatio" type="number" min="0.1" max="1" step="0.05" /></div>
@@ -329,8 +329,9 @@
                   <div class="row"><label>工具包下载超时（秒）</label><input id="setToolPackTimeout" type="number" min="1" step="10" /></div>
                   <div class="row"><label>写入上限（MB）</label><input id="setWriteCap" type="number" min="1" step="1" /></div>
                   <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="0" step="50" /><span class="unit">0=默认</span></div>
-                  <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>代码大纲最多文件</label><input id="setCodeMaxFiles" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>Repo Map 预算（字）</label><input id="setRepoMapBudget" type="number" min="0" step="2000" /><span class="unit">0=按 ctx 动态推导</span></div>
                   <div class="row"><label>单次批量编辑上限</label><input id="setMultiEditMaxOps" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>研究最大子问题</label><input id="setResearchDepth" type="number" min="0" step="1" /></div>
                   <div class="row"><label>研究最大来源</label><input id="setResearchSources" type="number" min="0" step="1" /></div>
@@ -440,6 +441,7 @@
                   <div class="row"><label>API Token</label><input id="setApiToken" type="password" placeholder="可选 Bearer token" /></div>
                   <div class="row"><label>监听地址</label><input id="setApiHost" type="text" placeholder="0.0.0.0 或 127.0.0.1" /></div>
                   <div class="row"><label>读取文件上限（MB）</label><input id="setReadCap" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>单页读取字符</label><input id="setReadPageChars" type="number" min="0" step="1000" /><span class="unit">0=整文件</span></div>
                   <div class="row"><label>备份工作区上限（MB）</label><input id="setBackupCap" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
                 </div>
                 <div class="row"><label class="check"><input id="setAutoStart" type="checkbox" /> 启动时自动加载上次模型</label></div>
