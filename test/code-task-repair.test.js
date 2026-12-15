@@ -84,10 +84,38 @@ async function runFailureCase() {
   }
 }
 
+async function runReviewBlockedCase() {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'aicoder-code-task-review-'));
+  fs.writeFileSync(path.join(ws, 'c.js'), 'module.exports = 0;\n', 'utf8');
+  project.run = async () => ({ ok: true, code: 0, command: 'npm test', output: 'unexpected' });
+  const ctx = {
+    base: {},
+    workspace: ws,
+    signal: null,
+    settings: { allowCodeExec: true, codeTaskRepairAttempts: 1, toolOutputCap: 12000 },
+    complete: async (base, messages) => {
+      const sys = String((messages && messages[0] && messages[0].content) || '');
+      if (sys.includes('代码任务规划')) return json({ goal: '写入候选实现', steps: [], acceptance: [], risks: [] });
+      if (sys.includes('代码实现')) return json({ summary: '候选实现', files: [{ path: 'c.js', content: 'module.exports = 2;\n' }] });
+      if (sys.includes('独立代码审查')) return json({ verdict: 'needs_fix', issues: ['导出不完整'], missing: [], suggestions: [] });
+      throw new Error('未预期的子智能体调用');
+    },
+  };
+  try {
+    const result = await codeTask.run({ task: '改 c.js', apply: true, review: true, force: false, verify: true, verify_task: 'test' }, ctx);
+    assert.strictEqual(result.ok, false, 'reviewer 拦截写入时必须返回 ok=false');
+    assert.strictEqual(fs.readFileSync(path.join(ws, 'c.js'), 'utf8'), 'module.exports = 0;\n', '被拦截时不能写盘');
+    assert.ok(result.output.includes('未落地'), '输出必须明确说明未落地');
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+}
+
 (async () => {
   try {
     await runCase();
     await runFailureCase();
+    await runReviewBlockedCase();
     console.log('code task repair checks passed');
   } finally {
     project.run = originalRun;

@@ -174,11 +174,13 @@ module.exports = {
 
     let applied = [];
     const reviewNeedsFix = !!(review && String(review.verdict || '').toLowerCase() === 'needs_fix');
-    if (args.apply === true && reviewNeedsFix && args.force !== true) {
+    const blockedByReview = args.apply === true && reviewNeedsFix && args.force !== true;
+    const appliedOk = () => applied.filter(x => x.ok).length;
+    if (blockedByReview) {
       trace.push('写入暂缓：reviewer 判定 needs_fix；确认风险后传 force=true 再写');
     } else if (args.apply === true) {
       applied = applyFileList(files, ws);
-      trace.push('写入：' + applied.filter(x => x.ok).length + '/' + applied.length);
+      trace.push('写入：' + appliedOk() + '/' + applied.length);
     }
 
     let verification = null;
@@ -270,10 +272,17 @@ module.exports = {
     ];
     if (review) out.push('审查：' + JSON.stringify(review));
     if (applied.length) out.push('写入结果：' + JSON.stringify(applied));
+    if (blockedByReview) out.push('未落地：reviewer 判定 needs_fix，当前只是候选方案；审核后如需强制写入，传 force=true。');
+    else if (args.apply === true && appliedOk() === 0) out.push('未落地：写入阶段没有成功修改任何文件。');
     if (repairs.length) out.push('自动修复：' + repairs.map(x => '第 ' + x.attempt + ' 轮 ' + x.summary).join('；'));
     if (verification) out.push('自动验收（' + (verification.ok ? '通过' : '未通过') + '）：\n' + String(verification.output || '').slice(0, 6000));
     if (!args.apply) out.push('未写盘：如需落地，显式传 apply=true；建议先看 reviewer 的问题。');
     out.push('子智能体链路：\n' + trace.join('\n'));
-    return { ok: !(args.apply === true && verification && !verification.ok), output: out.join('\n\n') };
+
+    // 只要用户要求落地，就必须真的写成功；reviewer 拦截、写盘全失败、真实验收失败都算未完成。
+    const applyFailed = args.apply === true && (blockedByReview || appliedOk() === 0);
+    const verifyExpected = args.apply === true && appliedOk() > 0 && args.verify !== false && !!(ctx.settings && ctx.settings.allowCodeExec);
+    const verifyFailed = verifyExpected && (!verification || !verification.ok);
+    return { ok: !(applyFailed || verifyFailed), output: out.join('\n\n') };
   },
 };

@@ -78,6 +78,21 @@ async function runWithAnswer(answer, repair, repairAttempts) {
     );
     assert.ok(repaired.ok, '引用修复后应通过');
     assert.ok(repaired.output.includes('引用修复第 1 轮：通过'));
+
+    const unsupported = await runWithAnswer(
+      'Electron 最新稳定版是 v28.0.0，发布日期 2024-06-17 [1][2]。',
+      '证据不足，无法确认版本号和发布日期 [1][2]。',
+      0
+    );
+    assert.strictEqual(unsupported.ok, false, '证据里没有的版本号/日期必须判失败');
+    assert.ok(unsupported.output.includes('证据未包含：版本 28.0.0、日期 2024-6-17'), '应识别证据里没有的版本号/日期：' + unsupported.output.slice(0, 800));
+
+    const unsupportedFixed = await runWithAnswer(
+      'Electron 最新稳定版是 v28.0.0，发布日期 2024-06-17 [1][2]。',
+      '证据不足，无法确认版本号和发布日期 [1][2]。',
+      1
+    );
+    assert.ok(unsupportedFixed.ok, '修复为证据不足后应通过');
     console.log('deep research checks passed');
   } finally {
     research.collect = originalCollect;

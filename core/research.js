@@ -758,10 +758,39 @@ function validateAnswer(answer, items, ledger) {
   if (invalid.length) issues.push('引用了不存在的资料编号：' + invalid.map(n => '[' + n + ']').join(' '));
   if (emptyItems.length) issues.push('有资料没有抓到正文：' + emptyItems.slice(0, 6).map(n => '[' + n + ']').join(' '));
   if (overDomains.length) issues.push('同一域名引用过多：' + overDomains.join('、'));
+
+  // 事实型数字护栏：版本号和完整日期必须在抓到的资料正文里真实出现，避免模型凭记忆补年份/版本。
+  // 数字比较前统一分隔符；不要求出现在被引用的第 n 条，但必须能在本轮证据中找到。
+  const evidence = (items || []).map(it => [it.title, it.snippet, it.text, it.url].filter(Boolean).join(' ')).join('\n');
+  const unsupported = [];
+  const versions = Array.from(new Set((text.match(/(?:^|[^0-9A-Za-z])v?[0-9]+(?:\.[0-9]+){1,3}(?![0-9A-Za-z])/g) || [])
+    .map(s => s.replace(/^[^0-9A-Za-z]*[vV]?/i, '').replace(/[^0-9.]/g, '').replace(/\.$/, ''))));
+  for (const v of versions) {
+    if (!v || versions.length > 20) continue;
+    if (evidence.includes(v) || evidence.includes('v' + v) || evidence.includes('V' + v)) continue;
+    unsupported.push('版本 ' + v);
+  }
+  const dates = Array.from(new Set((text.match(/(?:19|20)[0-9]{2}[-/.年][01]?[0-9][-/.月][0-3]?[0-9]日?/g) || [])
+    .map(s => {
+      const nums = s.match(/[0-9]+/g) || [];
+      return nums.length >= 3 ? String(Number(nums[0])) + '-' + String(Number(nums[1])) + '-' + String(Number(nums[2])) : '';
+    }).filter(Boolean)));
+  for (const d of dates) {
+    if (!d || dates.length > 20) continue;
+    const variants = [d, d.replace(/-/g, '/'), d.replace(/-/g, '年').replace(/-([0-9]*)$/, '月$1日'), d.replace(/-/g, '月') + '日'];
+    if (variants.some(x => evidence.includes(x))) continue;
+    // 证据里可能写成 2024-06-17，也可能写成 2024年6月17日；统一抽取数字序列比较。
+    const digits = d.replace(/-/g, '');
+    const flat = evidence.replace(/[^0-9]/g, ' ');
+    if (flat.includes(' ' + digits + ' ') || evidence.replace(/[^0-9]/g, '').includes(digits)) continue;
+    unsupported.push('日期 ' + d);
+  }
+  if (unsupported.length) issues.push('证据未包含：' + unsupported.slice(0, 6).join('、'));
+
   return {
-    ok: !invalid.length && (!items.length || !!cited.length),
-    cited, invalid, emptyItems, domains, overDomains, issues,
-    checked: '只允许引用本轮实际抓取到的资料编号',
+    ok: !invalid.length && (!items.length || !!cited.length) && !unsupported.length,
+    cited, invalid, emptyItems, domains, overDomains, issues, unsupported,
+    checked: '只允许引用本轮实际抓取到的资料编号；版本号和完整日期必须能在证据正文中找到',
   };
 }
 
