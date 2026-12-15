@@ -491,3 +491,10 @@ npx electron-builder --win portable --config.electronDist=node_modules/electron/
 - 实测：LFM3-Omni-2B Q5_K_M + mmproj-bf16 在 CPU 上通过图片 OCR、中文语音转写；Fathom-Search-4B Q5_K_M 在 `/no_think` 下稳定输出中文研究计划 JSON。
 - 注意：LFM3-Omni 的 OCR 精度低于 Qwen3.5-9B+mmproj，定位是“没配主视觉投影时的兜底”和音频/视频理解，不替代主模型做工具调用。
 
+## 0.1.68 / 0.1.69 直接研究链与轨迹状态
+
+- 用户点名 `deep_research` 或说“深度研究 / 多源研究”时，不再让主模型自由选工具，直接进入研究子智能体：Fathom planner 拆题 → 多路 reader 检索 → 主模型只基于编号证据汇总 → 引用校验与修复。避免小模型误选 `run_command` 后空转。
+- 研究链在正文和右侧“执行轨迹”里显示同一条 `deep_research` 状态；完成或失败会更新为“完成 / 失败”，不再一直停在“执行中”。
+- 0.1.68 实测：Fathom-Search 辅助模型真实启动在 18082 端口，planner 输出 3 个子问题，reader 各拿到 5 条来源，最终答案带 `[n]` 引用；0.1.69 修正轨迹状态去重。
+
+

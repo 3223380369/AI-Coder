@@ -11,6 +11,7 @@ const store = require('./core/store');
 const models = require('./core/models');
 const auxModel = require('./core/auxmodel');
 const research = require('./core/research');
+const deepResearch = require('./tools/deep_research');
 const kb = require('./core/kb');
 const intent = require('./core/intent');
 const modelAdvisor = require('./core/model-advisor');
@@ -729,6 +730,49 @@ function registerIpc() {
       }
       const ctrl = new AbortController();
       aborts.set(id, ctrl);
+      // 用户明确点名 deep_research/深度研究时，直接走研究子智能体链，不再让主模型自行选工具：
+      // 小模型在“研究”这种长任务上容易误选 run_command/read_file，反复失败后正文为空。
+      const explicitDeep = !researchDone && /\bdeep_research\b|深度研究|多源研究/i.test(payload.text);
+      let directResearch = null;
+      if (explicitDeep) {
+        if (win) win.webContents.send('chat:event', {
+          id, type: 'tool', tool: { id: 'deep_research', name: 'deep_research', result: null, label: '启动研究链' },
+        });
+        try {
+          directResearch = await deepResearch.run(
+            { question: payload.text.replace(/\bdeep_research\b/ig, '').trim() || payload.text, depth: 3 },
+            {
+              base,
+              settings: s,
+              signal: ctrl.signal,
+              fetchText,
+              complete: async (b, messages, overrides, sig) => {
+                const rr = await agent.streamChat({
+                  base: b,
+                  messages,
+                  settings: Object.assign({}, s, overrides || {}),
+                  signal: sig || ctrl.signal,
+                  tools: null,
+                  onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+                });
+                return rr.text || '';
+              },
+            },
+          );
+          if (win) win.webContents.send('chat:event', {
+            id, type: 'tool', tool: {
+              id: 'deep_research', name: 'deep_research',
+              result: { ok: !!directResearch.ok, output: String(directResearch.output || '').slice(0, 1600) },
+              label: '研究链完成',
+            },
+          });
+        } catch (e) {
+          directResearch = { ok: false, output: '研究链启动失败：' + (e.message || e) };
+          if (win) win.webContents.send('chat:event', {
+            id, type: 'tool', tool: { id: 'deep_research', name: 'deep_research', result: { ok: false, output: directResearch.output }, label: '研究链失败' },
+          });
+        }
+      }
       let userContent = payload.text;
       if (payload.attachments && payload.attachments.length) {
         const parts = [];
@@ -805,7 +849,9 @@ function registerIpc() {
       const localTaskNow = scenario.localCode || scenario.visual || scenario.video || scenario.audio;
       const simpleResearch = quickFact || (!localTaskNow && researchDone && (payload.text.length < 40 || /日期|时间|几点|金价|黄金|银价|价格|天气|汇率|股价|新闻|热搜|行情/i.test(payload.text)));
       let r;
-      if (simpleResearch) {
+      if (directResearch) {
+        r = { answer: directResearch.output || '', tools: [] };
+      } else if (simpleResearch) {
         const directSystem = (s.systemPrompt || '')
           + '\n\n' + extra
           + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号；来源机构名必须与资料标题/正文一致，不能把 Frankfurter 写成中国人民银行，也不能编造机构。';

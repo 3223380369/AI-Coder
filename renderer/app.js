@@ -756,11 +756,20 @@ function runReset() {
   list.innerHTML = '<div class="run-empty">正在准备任务…</div>';
   runState('准备', 'running');
 }
-function runAdd(name, ok, meta) {
+function runAdd(name, ok, meta, runId) {
   const list = $('#runList');
   if (!list) return;
   const empty = list.querySelector('.run-empty');
   if (empty) empty.remove();
+  if (runId) {
+    const same = Array.from(list.querySelectorAll('.run-step')).find(x => x.dataset.runId === String(runId));
+    if (same) {
+      same.className = 'run-step ' + (ok === false ? 'fail' : ok === true ? 'ok' : 'running');
+      same.querySelector('.rs-meta').textContent = ok === false ? '失败' : ok === true ? '完成' : '执行中';
+      if (meta) same.querySelector('.rs-meta').title = meta;
+      return;
+    }
+  }
   if (ok !== null && ok !== undefined) {
     const running = Array.from(list.querySelectorAll('.run-step.running')).reverse().find(x => x.dataset.name === name);
     if (running) {
@@ -773,6 +782,7 @@ function runAdd(name, ok, meta) {
   const row = document.createElement('div');
   row.className = 'run-step ' + (ok === false ? 'fail' : ok === true ? 'ok' : 'running');
   row.dataset.name = name || '';
+  if (runId) row.dataset.runId = String(runId);
   row.innerHTML = `<div class="rs-line"><span class="rs-name">${esc(name || '工具')}</span><span class="rs-meta">${esc(ok === false ? '失败' : ok === true ? '完成' : '执行中')}</span></div>${meta ? `<div class="rs-meta">${esc(meta)}</div>` : ''}`;
   list.appendChild(row);
   list.scrollTop = list.scrollHeight;
@@ -896,9 +906,10 @@ api.on('chat:event', ev => {
     th.querySelector('pre').textContent = a.thinking.slice(-2500);
   } else if (ev.type === 'tool') {
     const ok = ev.tool && ev.tool.result ? !!ev.tool.result.ok : null;
-    runAdd(ev.tool && ev.tool.name ? ev.tool.name : '工具', ok, ok === false ? (ev.tool.result.error || '') : '');
-    runState('执行工具', 'running');
     const callId = String((ev.tool && ev.tool.id) || '');
+    runAdd(ev.tool && ev.tool.name ? ev.tool.name : '工具', ok, ok === false ? (ev.tool.result.error || '') : '', callId);
+    if (ok === null) runState('执行工具', 'running');
+    else runState(ok ? '完成' : '失败', ok ? 'ok' : 'fail');
     const chip = document.createElement('div');
     chip.className = 'tool-chip' + (ok === false ? ' fail' : !ev.tool.result ? ' pending' : '');
     chip.dataset.tool = (ev.tool && ev.tool.name) || '工具';
