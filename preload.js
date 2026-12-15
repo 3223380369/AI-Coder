@@ -6,8 +6,15 @@ contextBridge.exposeInMainWorld('api', {
   invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
   send: (channel, ...args) => ipcRenderer.send(channel, ...args),
   on: (channel, cb) => {
-    if (channel !== 'chat:event' && channel !== 'model:status' && channel !== 'media:progress') return () => {};
-    const fn = (e, data) => cb(data);
+    const allowed = ['chat:event', 'model:status', 'media:progress', 'models:download'];
+    if (!allowed.includes(channel)) return () => {};
+    const fn = (e, data) => {
+      try {
+        cb(data);
+      } catch (err) {
+        console.error('[event:' + channel + '] handler failed', err && err.stack || err);
+      }
+    };
     ipcRenderer.on(channel, fn);
     return () => ipcRenderer.removeListener(channel, fn);
   },

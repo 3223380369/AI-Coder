@@ -35,7 +35,7 @@ function normalizePlan(raw, question, depth) {
   for (const item of arr) {
     if (typeof item === 'string') {
       const q = item.trim();
-      if (q) subs.push({ question: q, purpose: '回答总问题中的一个可独立查证部分', expected_evidence: '至少一条可核对来源' });
+      if (q) subs.push({ question: q, search_query: q, purpose: '回答总问题中的一个可独立查证部分', expected_evidence: '至少一条可核对来源' });
       continue;
     }
     if (!item || typeof item !== 'object') continue;
@@ -43,6 +43,7 @@ function normalizePlan(raw, question, depth) {
     if (!q) continue;
     subs.push({
       question: q,
+      search_query: String(item.search_query || item.searchQuery || item.query || q).trim() || q,
       purpose: String(item.purpose || item.why || '回答该子问题').trim(),
       expected_evidence: String(item.expected_evidence || item.evidence || '至少一条可核对来源').trim(),
     });
@@ -67,6 +68,7 @@ module.exports = {
       question: { type: 'string', description: '要研究的总问题' },
       depth: { type: 'integer', description: '拆出的子问题数量 2-5，默认 3' },
       max_sources: { type: 'integer', description: '每个子问题最多保留的网页证据，默认 6' },
+      citation_repair_attempts: { type: 'integer', minimum: 0, description: '引用校验失败后自动修复几轮，默认取设置里的研究引用修复轮数' },
     },
     required: ['question'],
   },
@@ -87,9 +89,9 @@ module.exports = {
       plannerRaw = await ctx.complete(ctx.base, [
         {
           role: 'system',
-          content: '你是研究规划子智能体。只输出 JSON 对象，字段：goal（这次研究要回答的核心问题）、scope（必须覆盖的范围）、non_goals（明确不展开的内容数组）、subquestions（2-' + Math.max(2, depth) + ' 个对象，每项必须有 question、purpose、expected_evidence）。purpose 要写清这个子问题要支撑哪个具体判断；expected_evidence 要写清需要什么类型的一手证据。不要只写关键词，不要解释，不要 Markdown。',
+          content: '你是研究规划子智能体。只输出 JSON 对象，字段：goal（这次研究要回答的核心问题）、scope（必须覆盖的范围）、non_goals（明确不展开的内容数组）、subquestions（2-' + Math.max(2, depth) + ' 个对象，每项必须有 question、search_query、purpose、expected_evidence）。question 是自然语言子问题；search_query 是给搜索引擎的 2-8 个短关键词，不要问句，专有名词保留原文，查版本/发布时带上 release/version 等词并优先官方来源；purpose 要写清这个子问题要支撑哪个具体判断；expected_evidence 要写清需要什么类型的一手证据。不要只写关键词，不要解释，不要 Markdown。',
         },
-        { role: 'user', content: '总问题：' + question + '\n请拆成 ' + depth + ' 个左右、能分别查证事实的子问题，并明确每个子问题的提炼目的。' },
+        { role: 'user', content: '总问题：' + question + '\n请拆成 ' + depth + ' 个左右、能分别查证事实的子问题，为每个子问题另给一个搜索引擎友好的短检索词，并明确每个子问题的提炼目的。' },
       ], fast, ctx.signal);
     } catch (e) {
       return { ok: false, output: 'planner 失败：' + e.message };
@@ -103,7 +105,7 @@ module.exports = {
     if (!plan.subquestions.length) return { ok: false, output: 'planner 没有给出可检索子问题\n' + trace.join('\n') };
     for (let i = 0; i < plan.subquestions.length; i++) {
       const s = plan.subquestions[i];
-      trace.push('planner[' + (i + 1) + '] ' + s.question + '｜目的：' + s.purpose + '｜需要：' + s.expected_evidence);
+      trace.push('planner[' + (i + 1) + '] ' + s.question + '｜检索词：' + s.search_query + '｜目的：' + s.purpose + '｜需要：' + s.expected_evidence);
     }
 
     // 2) reader：每个子问题独立检索，保留真实 URL 和编号证据
@@ -112,7 +114,7 @@ module.exports = {
       const s = plan.subquestions[i];
       let r;
       try {
-        r = await research.collect(s.question, {
+        r = await research.collect(s.search_query, {
           fetchText: ctx.fetchText,
           settings,
           maxPages: Math.max(1, Number(settings.searchMaxPages) || 5),
@@ -124,7 +126,7 @@ module.exports = {
         continue;
       }
       const items = (r.items || []).slice(0, maxSources);
-      trace.push('reader[' + (i + 1) + '] ' + s.question + ' → ' + items.length + ' 条来源');
+      trace.push('reader[' + (i + 1) + '] ' + s.question + '（检索：' + s.search_query + '）→ ' + items.length + ' 条来源');
       if (items.length) evidence.push({ sub: s, items });
     }
     if (!evidence.length) return { ok: false, output: 'reader 没有拿到可用证据：\n' + trace.join('\n') };
@@ -166,14 +168,52 @@ module.exports = {
     if (!answer) return { ok: false, output: '汇总没有产生正文\n' + trace.join('\n') };
 
     // 4) 引用校验：不把“看起来像有来源”当作已经核对
-    const validation = research.validateAnswer(answer, allItems);
+    let validation = research.validateAnswer(answer, allItems);
+    const repairs = [];
+    const rawLimit = args.citation_repair_attempts != null
+      ? Number(args.citation_repair_attempts)
+      : Number(settings.researchCitationRepairAttempts);
+    const repairLimit = Number.isFinite(rawLimit) ? Math.max(0, rawLimit) : 0;
+    for (let attempt = 1; attempt <= repairLimit && !validation.ok; attempt++) {
+      let fixed = '';
+      try {
+        fixed = await ctx.complete(ctx.base, [
+          {
+            role: 'system',
+            content: '你是引用修复子智能体。唯一任务是修正引用标注，不改变事实：为每个有证据支持的事实句尾加 [n]，没有证据支持的句子必须删除或改写为“证据不足”；不要新增证据里没有的结论，不要解释，只输出修复后的完整答案。',
+          },
+          {
+            role: 'user',
+            content: '校验问题：' + validation.issues.join('；') +
+              '\n\n待修复答案：\n' + answer +
+              '\n\n可用编号证据：\n' + sourceText +
+              '\n\n请输出修复后的答案。只能使用上面实际存在的编号。',
+          },
+        ], Object.assign({}, settings, { maxTokens: Math.max(700, Number(settings.maxTokens) || 700), deepThinking: false }), ctx.signal);
+      } catch (e) {
+        trace.push('引用修复第 ' + attempt + ' 轮失败：' + e.message);
+        break;
+      }
+      fixed = cleanAnswer(fixed);
+      if (!fixed) {
+        trace.push('引用修复第 ' + attempt + ' 轮为空；停止');
+        break;
+      }
+      answer = fixed;
+      validation = research.validateAnswer(answer, allItems);
+      repairs.push({ attempt, ok: validation.ok });
+      trace.push('引用修复第 ' + attempt + ' 轮：' + (validation.ok ? '通过' : '未通过（' + validation.issues.join('；') + '）'));
+      if (validation.ok) break;
+    }
     const validationLine = validation.ok
       ? '引用校验：通过（' + (validation.cited.length ? '引用编号 ' + validation.cited.map(n => '[' + n + ']').join(' ') : '无引用需求') + '）'
       : '引用校验：未通过 → ' + validation.issues.join('；');
 
     return {
-      ok: true,
-      output: answer + '\n\n---\n' + validationLine + '\n\n子智能体链路：\n' + trace.join('\n'),
+      ok: validation.ok,
+      output: answer + '\n\n---\n' + validationLine + '\n\n子智能体链路：\n' + trace.join('\n')
+        + (repairs.length ? '\n引用修复：' + repairs.map(x => '第 ' + x.attempt + ' 轮 ' + (x.ok ? '通过' : '未通过')).join('；') : ''),
+      validation,
     };
   },
 };

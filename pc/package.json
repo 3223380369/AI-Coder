@@ -1,7 +1,7 @@
 {
   "name": "ai-coder-desktop",
   "productName": "AI码匠",
-  "version": "0.1.40",
+  "version": "0.1.42",
   "description": "AI 码匠 电脑版：内置 llama.cpp 的本地编程助手",
   "main": "main.js",
   "author": "AI Coder",
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "audit": "node scripts/audit.js",
-    "test": "node test/scenarios.test.js && node test/model-advisor.test.js && node test/sandbox.test.js && node test/code-task-repair.test.js && node test/deep-research.test.js",
+    "test": "node test/scenarios.test.js && node test/model-advisor.test.js && node test/sandbox.test.js && node test/runner-command.test.js && node test/code-task-repair.test.js && node test/deep-research.test.js && node test/ipc-contract.test.js",
     "dist": "electron-builder --win portable",
     "pack": "electron-builder --dir"
   },

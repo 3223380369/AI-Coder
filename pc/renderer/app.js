@@ -910,7 +910,7 @@ api.on('model:status', st => {
   }
   else if (st.state === 'starting') { dot.classList.add('loading'); pill.textContent = '正在加载…'; }
   else if (st.state === 'error') { dot.classList.add('error'); pill.textContent = '模型错误'; }
-  else if (st.state === 'stopped') { dot.classList.add(''); pill.textContent = '模型未加载'; }
+  else if (st.state === 'stopped') { pill.textContent = '模型未加载'; }
   $('#modelStatus').textContent = st.message || '';
   $('#statusModel').textContent = pill.textContent;
   $('#statusDot').className = dot.className;
@@ -1189,6 +1189,7 @@ function fillSettings() {
   $('#setMultiEditMaxOps').value = s.multiEditMaxOps == null ? 400 : s.multiEditMaxOps;
   $('#setResearchDepth').value = s.deepResearchDepth == null ? 5 : s.deepResearchDepth;
   $('#setResearchSources').value = s.deepResearchSources == null ? 10 : s.deepResearchSources;
+  $('#setResearchCitationRepair').value = s.researchCitationRepairAttempts == null ? 1 : s.researchCitationRepairAttempts;
   $('#setImageMaxSide').value = s.imageMaxSide == null ? 2048 : s.imageMaxSide;
   $('#setImageMaxCount').value = s.imageMaxCount == null ? 4 : s.imageMaxCount;
   $('#setImageMaxSteps').value = s.imageMaxSteps == null ? 150 : s.imageMaxSteps;
@@ -1600,6 +1601,7 @@ function collectSettings() {
     multiEditMaxOps: Number($('#setMultiEditMaxOps').value) || 0,
     deepResearchDepth: Math.max(0, Number($('#setResearchDepth').value) || 0),
     deepResearchSources: Math.max(0, Number($('#setResearchSources').value) || 0),
+    researchCitationRepairAttempts: Math.max(0, Number($('#setResearchCitationRepair').value) || 0),
     downloadCapMb: Number($('#setDownloadCap').value) || 0,
     writeCapMb: Number($('#setWriteCap').value) || 2,
     listCap: Number($('#setListCap').value) >= 0 ? Number($('#setListCap').value) : 300,

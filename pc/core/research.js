@@ -129,6 +129,22 @@ function normalizeQuery(q) {
   s = s.replace(/^[，,。:：\s]+/g, '');
   s = s.replace(/[，,]?\s*(?:并|然后|再)?\s*(?:给出|附上|带上|注明|标注)?\s*(?:来源|出处|引用)\s*$/i, '');
   s = s.replace(/^(?:一下|下)\s*/i, '');
+  // 中文研究问句里的版本/发布词直接保留，搜索引擎会优先返回旧下载站和教程；补上英文检索词，让官方 release 页进入候选。
+  const EN_RESEARCH_TERMS = [
+    [/最新稳定版本|当前稳定版本/g, 'latest stable release version'],
+    [/稳定版本/g, 'stable release version'],
+    [/最新版本|当前版本/g, 'latest release version'],
+    [/发布信息|发行信息|发布说明/g, 'release notes'],
+    [/更新日志|变更日志/g, 'changelog'],
+    [/版本号/g, 'version number'],
+    [/最新/g, 'latest'],
+    [/官方/g, 'official'],
+  ];
+  for (const [re, en] of EN_RESEARCH_TERMS) s = s.replace(re, ' ' + en + ' ');
+  // 中文疑问壳和标点对搜索引擎没有信息量，保留会把结果拉回教程/下载站。
+  s = s.replace(/(?:是什么|有哪些|是多少|怎么样|怎么|如何|为什么|是否|请问|请核对|核对一下|核对|查证|确认一下)/g, ' ');
+  s = s.replace(/[？?。！!；;：:]/g, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
   return s.trim() || String(q || '').trim();
 }
 
@@ -322,11 +338,13 @@ async function searchGithub(q, page, opts) {
   // GitHub 仓库搜索不认“上/有什么/开源项目”这类口语壳，只保留项目关键词，避免搜成 GitHub 文档。
   query = query.replace(/github/ig, ' ')
     .replace(/有什么|有哪些|哪些|推荐|开源项目|开源|项目|仓库|代码库|上|的|找|搜索|搜一下|查一下|看一下/gi, ' ')
+    .replace(/\b(?:latest|current|stable|release|releases|version|versions|official|notes|changelog|what|is|the|of|please|new)\b/gi, ' ')
     .replace(/\s+/g, ' ').trim();
   if (!query) query = targets[0] || q;
   const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=stars&order=desc&per_page=10&page=${Math.max(1, page)}`;
   const txt = await opts.fetchText(url, 18000, headers);
   const j = JSON.parse(txt);
+  let releaseFetches = 0;
   for (const it of j.items || []) {
     out.push({
       title: it.full_name + (it.description ? ' · ' + it.description : ''),
@@ -334,7 +352,8 @@ async function searchGithub(q, page, opts) {
       snippet: `${it.description || ''}\n★ ${it.stargazers_count || 0} · ${it.language || ''} · 更新 ${it.updated_at || ''}`,
       source: 'github', official: true, points: 90, createdAt: it.updated_at || '',
     });
-    if (releaseQuery(q) && out.length < 2) {
+    if (releaseQuery(q) && releaseFetches < 3) {
+      releaseFetches++;
       try {
         const rt = await opts.fetchText(`https://api.github.com/repos/${it.full_name}/releases/latest`, 10000, headers);
         const rj = JSON.parse(rt);
@@ -356,6 +375,7 @@ function authority(url, source) {
   if (source === 'api') return 140;
   if (source === 'github-release') return 100;
   const h = hostOf(url);
+  if (/^releases\./.test(h)) return 96;
   if (h === 'github.com') return 94;
   if (h === 'stackoverflow.com') return 90;
   if (h === 'news.ycombinator.com') return 82;
@@ -366,7 +386,6 @@ function authority(url, source) {
   if (source === 'so') return 52;
   return 50;
 }
-
 function blacklisted(url, list) {
   const host = hostOf(url);
   const full = host + (() => { try { const x = new URL(url); return x.pathname; } catch (_) { return ''; } })();
@@ -481,7 +500,7 @@ function sourceAllowedForQuery(source, q) {
   const s = String(q || '');
   if (source === 'github') {
     // GitHub 适合代码/项目/版本查询；查日期、金价、天气时它只会返回无关仓库和巨型 README，直接跳过。
-    return /github|git\b|repo|代码|源码|开源|项目|版本|release|模型|llama|gguf|sdk|api\b|bug|修复|重构|编程/i.test(s)
+    return /github|git\b|repo|代码|源码|开源|项目|版本|release|version|模型|llama|gguf|sdk|api\b|bug|修复|重构|编程/i.test(s)
       || /[a-z][a-z0-9.+#_-]{2,}\/[a-z0-9._-]+/i.test(s);
   }
   if (source === 'hn' || source === 'stackoverflow') {

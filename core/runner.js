@@ -59,7 +59,12 @@ async function runCommand(cmd, cwd, timeout, opts) {
   const guard = guardCommand(cmd, cwd, opts || {});
   if (!guard.ok) return { ok: false, code: -1, output: guard.error };
   return new Promise((resolve) => {
-    const child = spawn('cmd.exe', ['/d', '/s', '/c', guard.command], { cwd: cwd || process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // cmd /s /c 会剥掉最外层一对引号；把整条命令再包一层并禁止 Node 二次转义，
+    // 否则 node -e "..." / python -c "..." 里的引号会被当成字面量，出现“退出码 0 但没输出”。
+    const child = spawn('cmd.exe', ['/d', '/s', '/c', '"' + guard.command + '"'], {
+      cwd: cwd || process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      windowsVerbatimArguments: true,
+    });
     let out = '';
     let err = '';
     const timer = setTimeout(() => {

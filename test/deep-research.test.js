@@ -9,10 +9,12 @@ function json(obj) {
   return JSON.stringify(obj);
 }
 
-async function runWithAnswer(answer) {
+async function runWithAnswer(answer, repair, repairAttempts) {
   let collectCalls = 0;
+  const queries = [];
   research.collect = async (query) => {
     collectCalls++;
+    queries.push(query);
     return {
       items: [
         {
@@ -30,7 +32,7 @@ async function runWithAnswer(answer) {
   const ctx = {
     base: {},
     signal: null,
-    settings: { ctx: 4096, deepResearchDepth: 2, deepResearchSources: 2, searchPages: 1, searchMaxPages: 2 },
+    settings: { ctx: 4096, deepResearchDepth: 2, deepResearchSources: 2, searchPages: 1, searchMaxPages: 2, researchCitationRepairAttempts: repairAttempts || 0 },
     fetchText: async () => '',
     complete: async (base, messages) => {
       const sys = String((messages && messages[0] && messages[0].content) || '');
@@ -40,16 +42,19 @@ async function runWithAnswer(answer) {
           scope: '只核对公开来源',
           non_goals: ['不展开无关背景'],
           subquestions: [
-            { question: '事实 A 是什么', purpose: '支撑结论 A', expected_evidence: '官方文档或一手来源' },
-            { question: '事实 B 是什么', purpose: '支撑结论 B', expected_evidence: '独立来源交叉核对' },
+            { question: '事实 A 是什么', search_query: 'fact A official', purpose: '支撑结论 A', expected_evidence: '官方文档或一手来源' },
+            { question: '事实 B 是什么', search_query: 'fact B independent', purpose: '支撑结论 B', expected_evidence: '独立来源交叉核对' },
           ],
         });
       }
       if (sys.includes('主研究智能体')) return answer;
+      if (sys.includes('引用修复')) return repair || answer;
       throw new Error('未预期的子智能体调用');
     },
   };
-  return deepResearch.run({ question: '核实事实', depth: 2, max_sources: 2 }, ctx);
+  const result = await deepResearch.run({ question: '核实事实', depth: 2, max_sources: 2 }, ctx);
+  result.queries = queries;
+  return result;
 }
 
 (async () => {
@@ -58,12 +63,21 @@ async function runWithAnswer(answer) {
     assert.ok(ok.ok);
     assert.ok(ok.output.includes('planner 目标：核实一个事实'));
     assert.ok(ok.output.includes('支撑结论 A'));
+    assert.deepStrictEqual(ok.queries, ['fact A official', 'fact B independent']);
     assert.ok(ok.output.includes('引用校验：通过'));
 
     const bad = await runWithAnswer('结论 A 成立，但没有给出来源。');
-    assert.ok(bad.ok);
+    assert.strictEqual(bad.ok, false, '引用校验未通过时不能返回 ok=true');
     assert.ok(bad.output.includes('引用校验：未通过'));
     assert.ok(bad.output.includes('没有标注任何来源编号'));
+
+    const repaired = await runWithAnswer(
+      '结论 A 成立，但没有给出来源。',
+      '结论 A 成立 [1]，结论 B 也成立 [2]。',
+      1
+    );
+    assert.ok(repaired.ok, '引用修复后应通过');
+    assert.ok(repaired.output.includes('引用修复第 1 轮：通过'));
     console.log('deep research checks passed');
   } finally {
     research.collect = originalCollect;
@@ -72,3 +86,4 @@ async function runWithAnswer(answer) {
   console.error(err && err.stack || err);
   process.exit(1);
 });
+

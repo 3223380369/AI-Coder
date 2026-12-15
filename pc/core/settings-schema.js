@@ -119,6 +119,7 @@ const DEFAULTS = {
   multiEditMaxOps: 400,
   deepResearchDepth: 5,
   deepResearchSources: 10,
+  researchCitationRepairAttempts: 1,
 };
 
 module.exports = { DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST };
