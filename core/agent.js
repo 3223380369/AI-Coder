@@ -515,6 +515,13 @@ function paginateText(text, offset, cap) {
   return { output, start, end, total, next, truncated: !!next };
 }
 
+function insideWorkspace(ws, target) {
+  const root = path.resolve(ws || '.');
+  const p = path.resolve(root, target || '.');
+  const norm = (x) => process.platform === 'win32' ? x.toLowerCase() : x;
+  return norm(p) === norm(root) || norm(p).startsWith(norm(root) + path.sep);
+}
+
 async function execTool(tool, ctx) {
   const ws = ctx.workspace || store.workspace();
   const settings = ctx.settings || store.getSettings();
@@ -550,6 +557,18 @@ async function execTool(tool, ctx) {
     if (tool.tool === 'write_file') {
       const content = tool.content == null ? '' : String(tool.content);
       if (content.length > writeCap) return { ok: false, output: '写入内容超过 ' + Math.round(writeCap / 1048576 * 10) / 10 + 'MB，已拒绝；可在设置里调大 writeCapMb' };
+      const targetAbs = path.resolve(ws, String(rel || ''));
+      if (!insideWorkspace(ws, targetAbs)) {
+        let ok = !!(ctx.outsideWriteApproved && ctx.outsideWriteApproved.has(targetAbs));
+        if (!ok && typeof ctx.confirmOutsideWrite === 'function') {
+          const choice = await ctx.confirmOutsideWrite(targetAbs);
+          if (choice === 'once') ok = true;
+          else if (choice === 'session' && ctx.outsideWriteApproved) { ctx.outsideWriteApproved.add(targetAbs); ok = true; }
+        }
+        if (!ok) return { ok: false, output: '写入目标在工作区外，用户未批准：' + targetAbs };
+        const p = store.writeFileAbs(targetAbs, content);
+        return { ok: true, output: '已写入工作区外文件 ' + p };
+      }
       const p = store.writeFile(rel, content, ws);
       return { ok: true, output: '已写入 ' + rel + '（' + p + '）' };
     }

@@ -300,6 +300,14 @@ function writeFile(rel, text, root) {
   return p;
 }
 
+function writeFileAbs(abs, text) {
+  const p = path.resolve(String(abs || '').trim());
+  if (!p || !path.isAbsolute(p)) throw new Error('无效的绝对路径');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, text, 'utf8');
+  return p;
+}
+
 function deletePath(rel, root) {
   const p = safeJoin(root || workspace(), rel);
   fs.rmSync(p, { recursive: true, force: true });
@@ -310,6 +318,6 @@ module.exports = {
   init, dirs, DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST, getSettings, saveSettings,
   newId, titleOf, listSessions, getSession, saveSession, setCurrent, removeSession, restoreSession,
   renameSession, exportSession, purgeTrash, purgeAllTrash, listTrash,
-  workspace, workspaceInfo, setWorkspace, tree, readFile, writeFile, deletePath, safeJoin,
+  workspace, workspaceInfo, setWorkspace, tree, readFile, writeFile, writeFileAbs, deletePath, safeJoin,
   readJson, writeJson,
 };

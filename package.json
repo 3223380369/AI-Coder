@@ -1,7 +1,7 @@
 {
   "name": "ai-coder-desktop",
   "productName": "AI码匠",
-  "version": "0.1.64",
+  "version": "0.1.66",
   "description": "AI 码匠 电脑版：内置 llama.cpp 的本地编程助手",
   "main": "main.js",
   "author": "AI Coder",
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "audit": "node scripts/audit.js",
-    "test": "node test/scenarios.test.js && node test/model-advisor.test.js && node test/sandbox.test.js && node test/toolchain.test.js && node test/paths.test.js && node test/runtime-limits.test.js && node test/tool-parse.test.js && node test/video-compose.test.js && node test/apk-toolchain.test.js && node test/runner-command.test.js && node test/code-task-repair.test.js && node test/deep-research.test.js && node test/task-ledger.test.js && node test/agent-ledger-guard.test.js && node test/repomap.test.js && node test/ipc-contract.test.js",
+    "test": "node test/scenarios.test.js && node test/model-advisor.test.js && node test/sandbox.test.js && node test/toolchain.test.js && node test/paths.test.js && node test/runtime-limits.test.js && node test/tool-parse.test.js && node test/outside-write.test.js && node test/video-compose.test.js && node test/apk-toolchain.test.js && node test/runner-command.test.js && node test/code-task-repair.test.js && node test/deep-research.test.js && node test/task-ledger.test.js && node test/agent-ledger-guard.test.js && node test/repomap.test.js && node test/ipc-contract.test.js",
     "dist": "electron-builder --win portable",
     "pack": "electron-builder --dir"
   },

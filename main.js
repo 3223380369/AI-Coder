@@ -97,6 +97,7 @@ let win = null;
 let chatSvc = null;
 let embedSvc = null;
 const aborts = new Map();
+const outsideWriteApproved = new Set();
 let adblock = { rules: [], allow: [], count: 0, blocked: 0 };
 let researchSession = null;
 let localApiServer = null;
@@ -744,6 +745,21 @@ function registerIpc() {
         userContent,
         workspace: store.workspace(),
         agentMode: payload.agentMode !== false,
+        outsideWriteApproved,
+        confirmOutsideWrite: async (target) => {
+          if (!win) return 'no';
+          const r = await dialog.showMessageBox(win, {
+            type: 'warning',
+            title: '工作区外写入',
+            message: '模型要写入工作区外的文件：',
+            detail: target + '\n\n只允许这一次，还是本会话都允许？',
+            buttons: ['仅此次', '本会话', '拒绝'],
+            defaultId: 0,
+            cancelId: 2,
+            noLink: true,
+          });
+          return r.response === 0 ? 'once' : r.response === 1 ? 'session' : 'no';
+        },
         fetchText,
         signal: ctrl.signal,
         context: extra,

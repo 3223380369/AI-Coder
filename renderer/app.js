@@ -510,8 +510,30 @@ async function newChat() {
   toast('已开启新对话');
 }
 
+function repairSession(messages) {
+  return (messages || []).map(m => {
+    if (!m || m.role !== 'assistant') return m;
+    const tools = Array.isArray(m.tools) ? m.tools : [];
+    const map = new Map();
+    for (const t of tools) {
+      if (!t) continue;
+      const key = String(t.id || ((t.name || '') + '|' + JSON.stringify(t.args || {})));
+      const old = map.get(key);
+      if (!old) map.set(key, t);
+      else if (!old.result && t.result) map.set(key, t);
+    }
+    const fixed = Array.from(map.values());
+    let text = String(m.text || m.content || '');
+    if (!text.trim() && fixed.length) {
+      const last = [...fixed].reverse().find(t => t.result && t.result.ok);
+      if (last) text = String(last.result.output || '');
+    }
+    return Object.assign({}, m, { text, tools: fixed });
+  });
+}
+
 async function loadSession(id) {
-  const msgs = await api.invoke('sessions:get', id);
+  const msgs = repairSession(await api.invoke('sessions:get', id));
   S.sessionId = id;
   S.messages = [];
   clearChat();
@@ -519,7 +541,7 @@ async function loadSession(id) {
   for (const m of msgs) {
     if (m.role === 'system') continue;
     addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], noStore: true });
-    S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [] });
+    S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [], tools: m.tools || [] });
   }
   const first = msgs.find(m => m.role === 'user');
   $('#chatTitle').textContent = (first && (first.text || first.content) || '对话').slice(0, 48);
