@@ -668,6 +668,8 @@ async function collect(question, opts) {
 
   const items = [];
   let chars = 0;
+  const pageChars = Math.max(1, Number(settings.researchPageChars) || 5000);
+  const fetchChars = Math.max(1, Number(settings.researchFetchChars) || 18000);
   // 并行抓正文；某个站点失败时仍保留搜索摘要
   const pageTasks = candidates.map(async (it) => {
     let text = '';
@@ -678,7 +680,7 @@ async function collect(question, opts) {
       return { it, text: it.snippet || it.title || '', pageTitle: '' };
     }
     try {
-      const html = await opts.fetchText(it.url, 18000);
+      const html = await opts.fetchText(it.url, fetchChars);
       const x = extractText(html, it.url);
       text = x.text; pageTitle = x.title;
     } catch (err) {
@@ -691,7 +693,7 @@ async function collect(question, opts) {
     if (chars > budget) break;
     const text = r.text || r.it.snippet || '';
     items.push({
-      title: r.it.title, url: r.it.url, snippet: r.it.snippet || '', text: text.slice(0, 5000),
+      title: r.it.title, url: r.it.url, snippet: r.it.snippet || '', text: text.slice(0, pageChars),
       source: r.it.source, score: r.it.score, official: !!r.it.official,
       domain: hostOf(r.it.url), createdAt: r.it.createdAt || '', points: r.it.points || 0,
     });

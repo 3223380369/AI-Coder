@@ -325,6 +325,8 @@
                   <div class="row"><label>扩展工具 schema 上限</label><input id="setToolSchemaLimit" type="number" min="0" step="1" /><span class="unit">核心 6 个始终保留；0=全部扩展工具</span></div>
                   <div class="row"><label>工具说明字数上限</label><input id="setToolPromptChars" type="number" min="0" step="20" /><span class="unit">0=全文</span></div>
                   <div class="row"><label>工具输出上限（字）</label><input id="setToolOutCap" type="number" min="0" step="1000" /><span class="unit">0=不截断</span></div>
+                  <div class="row"><label>工具兜底摘要（字）</label><input id="setToolFallbackChars" type="number" min="0" step="500" /><span class="unit">模型空答时直接展示；0=全文</span></div>
+                  <div class="row"><label>工具包下载超时（秒）</label><input id="setToolPackTimeout" type="number" min="1" step="10" /></div>
                   <div class="row"><label>写入上限（MB）</label><input id="setWriteCap" type="number" min="1" step="1" /></div>
                   <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="0" step="50" /><span class="unit">0=默认</span></div>
                   <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="1" step="1" /></div>
@@ -333,6 +335,9 @@
                   <div class="row"><label>研究最大子问题</label><input id="setResearchDepth" type="number" min="0" step="1" /></div>
                   <div class="row"><label>研究最大来源</label><input id="setResearchSources" type="number" min="0" step="1" /></div>
                   <div class="row"><label>研究引用修复轮数</label><input id="setResearchCitationRepair" type="number" min="0" step="1" /><span class="unit">0=只校验不修复</span></div>
+                  <div class="row"><label>研究单页正文字符</label><input id="setResearchPageChars" type="number" min="1" step="500" /></div>
+                  <div class="row"><label>研究抓取字符预算</label><input id="setResearchFetchChars" type="number" min="1" step="1000" /></div>
+                  <div class="row"><label>来源摘录字符</label><input id="setResearchSnippetChars" type="number" min="1" step="100" /></div>
                 </div>
                 <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><span class="muted" id="toolListHint"></span></div>
                 <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>
@@ -341,8 +346,19 @@
 
               <div class="setting-card" id="card-exec">
                 <div class="card-head"><h3>执行、媒体与构建</h3><span>高风险能力默认关闭</span></div>
+                <div class="row"><label>JDK 目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setJdkHome" type="text" class="grow" placeholder="JDK 17 根目录，含 bin\java.exe" /><button id="btnPickJdk" class="small-btn" style="white-space:nowrap">选择</button></div></div>
+                <div class="row"><label>Android SDK 目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setAndroidSdk" type="text" class="grow" placeholder="含 build-tools / platforms / platform-tools" /><button id="btnPickSdk" class="small-btn" style="white-space:nowrap">选择</button></div></div>
+                <div class="row"><label>Gradle 缓存目录</label><input id="setGradleHome" type="text" placeholder="可选，留空用默认 ~/.gradle" /></div>
+                <div class="row"><label>运行时资源目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setRuntimeDir" type="text" class="grow" placeholder="可选，留空自动找随包 runtime；含 llama / ffmpeg / asr" /><button id="btnPickRuntime" class="small-btn" style="white-space:nowrap">选择</button><button id="btnClearRuntime" class="small-btn" style="white-space:nowrap">清空</button></div></div>
+                <div class="row"><label>构建工具链</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnToolchainDoctor" class="small-btn">检测构建工具链</button><span id="toolchainDoctorHint" class="muted">检查 JDK / Android SDK / build-tools / platforms / Gradle Wrapper</span></div></div>
+                <pre id="toolchainDoctorOut" class="doctor-out hidden"></pre>
                 <div class="grid2">
                   <div class="row"><label>下载上限（MB）</label><input id="setDownloadCap" type="number" min="0" step="100" placeholder="0 = 按磁盘余量" /></div>
+                  <div class="row"><label>下载总超时（秒）</label><input id="setDownloadTimeout" type="number" min="0" step="60" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>下载磁盘预留（MB）</label><input id="setDownloadReserve" type="number" min="0" step="128" /><span class="unit">0=不预留</span></div>
+                  <div class="row"><label>模型下载空闲超时（秒）</label><input id="setModelDownloadIdle" type="number" min="0" step="10" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>朗读字数上限</label><input id="setTtsMaxChars" type="number" min="0" step="5000" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>朗读超时（秒）</label><input id="setTtsTimeout" type="number" min="10" step="60" /></div>
                   <div class="row"><label>代码执行超时（秒）</label><input id="setCodeTimeout" type="number" min="1" step="10" /></div>
                   <div class="row"><label>测试/构建超时（秒）</label><input id="setTestTimeout" type="number" min="10" step="30" /></div>
                   <div class="row"><label>代码任务自动修复轮数</label><input id="setCodeTaskRepairAttempts" type="number" min="0" step="1" /><span class="unit">0=只验收不修复</span></div>
@@ -365,8 +381,8 @@
                   <div class="row"><label>视频最大秒数</label><input id="setVideoMaxDuration" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>分镜最大张数</label><input id="setVideoMaxScenes" type="number" min="1" step="1" /></div>
                 </div>
-                <div class="row"><label>APK 工程目录</label><div style="display:flex;gap:6px"><input id="setApkDir" type="text" class="grow" placeholder="含 gradlew.bat 的 Android 工程根目录" /><button id="btnPickApkDir" class="small-btn">选择</button></div></div>
-                <div class="row"><label>图像模型 / 采样器</label><div style="display:flex;gap:6px"><input id="setImageModel" type="text" class="grow" placeholder="模型 checkpoint（可空）" /><input id="setImageSampler" type="text" placeholder="采样器 Euler a" style="max-width:160px" /></div></div>
+                <div class="row"><label>APK 工程目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setApkDir" type="text" class="grow" placeholder="含 gradlew.bat 的 Android 工程根目录" /><button id="btnPickApkDir" class="small-btn" style="white-space:nowrap">选择</button></div></div>
+                <div class="row"><label>图像模型 / 采样器</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setImageModel" type="text" class="grow" placeholder="模型 checkpoint（可空）" /><input id="setImageSampler" type="text" placeholder="采样器 Euler a" style="max-width:160px" /></div></div>
                 <div class="row"><label class="check"><input id="setAllowCodeExec" type="checkbox" /> 允许沙盒执行项目与代码（高风险，仅在你信任的代码上使用）</label></div>
                 <div class="grid2">
                   <div class="row"><label class="check"><input id="setSandboxIsolateEnv" type="checkbox" /> 隔离 HOME/TEMP/包缓存，避免污染用户配置</label></div>
@@ -411,6 +427,9 @@
               <div class="setting-card" id="card-workspace">
                 <div class="card-head"><h3>工作区与数据</h3></div>
                 <div class="row"><label>工作区</label><span class="grow path" id="setWorkspace"></span><button id="btnChangeWorkspace" class="small-btn">更改</button></div>
+                <div class="row"><label>工作区来源</label><span class="grow muted" id="setWorkspaceHint"></span></div>
+                <div class="row"><label>路径与资源</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnPathsDoctor" class="small-btn">检测路径与资源</button><span id="pathsDoctorHint" class="muted">按设置 → 环境变量 → 随包目录 → local.properties 动态定位</span></div></div>
+                <pre id="pathsDoctorOut" class="doctor-out hidden"></pre>
                 <div class="row"><label class="check"><input id="setTts" type="checkbox" /> 语音朗读</label></div>
                 <div class="row"><label class="check"><input id="setLocalApi" type="checkbox" /> 开启本地 API</label><span class="muted" id="apiHint"></span></div>
                 <div class="grid2">

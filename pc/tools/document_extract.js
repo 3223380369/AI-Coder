@@ -177,7 +177,8 @@ module.exports = {
     let st;
     try { st = fs.statSync(full); } catch (_) { return { ok: false, output: '文件不存在：' + rel }; }
     if (!st.isFile()) return { ok: false, output: '不是文件：' + rel };
-    if (st.size > 100 * 1024 * 1024) return { ok: false, output: '文件超过 100MB，请先拆分' };
+    const capMb = Number((ctx.settings || {}).readCapMb);
+    if (capMb > 0 && st.size > capMb * 1024 * 1024) return { ok: false, output: '文件超过 ' + capMb + 'MB（由设置 readCapMb 决定；0=不限），请先拆分或在设置里调大' };
     const ext = path.extname(full).toLowerCase();
     let text = '';
     try {

@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const paths = require('./paths');
 
 let DATA = '';
 let SESS = '';
@@ -244,13 +245,18 @@ function safeJoin(root, rel) {
 
 function workspace() {
   const s = getSettings();
-  return s.workspace && fs.existsSync(s.workspace) ? s.workspace : WS;
+  return paths.resolveWorkspace(s, DATA).effective;
+}
+
+function workspaceInfo() {
+  return paths.resolveWorkspace(getSettings(), DATA);
 }
 
 function setWorkspace(p) {
-  if (!p || !fs.existsSync(p)) throw new Error('工作区不存在');
-  saveSettings({ workspace: p });
-  return p;
+  const target = paths.expand(p);
+  if (!target || !fs.existsSync(target)) throw new Error('工作区不存在');
+  saveSettings({ workspace: target });
+  return target;
 }
 
 function tree(root, rel, depth, limit) {
@@ -304,6 +310,6 @@ module.exports = {
   init, dirs, DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST, getSettings, saveSettings,
   newId, titleOf, listSessions, getSession, saveSession, setCurrent, removeSession, restoreSession,
   renameSession, exportSession, purgeTrash, purgeAllTrash, listTrash,
-  workspace, setWorkspace, tree, readFile, writeFile, deletePath, safeJoin,
+  workspace, workspaceInfo, setWorkspace, tree, readFile, writeFile, deletePath, safeJoin,
   readJson, writeJson,
 };

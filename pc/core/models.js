@@ -8,6 +8,7 @@ const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 
+const resources = require('./resources');
 const RUNTIME_DIR = path.join(__dirname, '..', 'runtime', 'llama');
 const SERVER_EXE = path.join(RUNTIME_DIR, 'llama-server.exe');
 const NO_THINK_TEMPLATE = path.join(RUNTIME_DIR, '..', 'prompts', 'qwen-no-think.jinja');
@@ -294,7 +295,10 @@ class LlamaService extends EventEmitter {
     const loadTimeoutMs = Math.max(1000, (Number(opts.loadTimeoutSec) || 600) * 1000);
     this.stopTimeoutMs = Math.max(500, (Number(opts.stopTimeoutSec) || 5) * 1000);
     if (!model || !fs.existsSync(model)) throw new Error('模型文件不存在：' + model);
-    if (!fs.existsSync(SERVER_EXE)) throw new Error('缺少内置推理运行时：runtime/llama/llama-server.exe');
+    const runtimeDir = resources.llamaDir() || RUNTIME_DIR;
+    const serverExe = resources.llamaServer() || SERVER_EXE;
+    const template = resources.noThinkTemplate() || NO_THINK_TEMPLATE;
+    if (!fs.existsSync(serverExe)) throw new Error('缺少内置推理运行时：' + serverExe + '（可在设置里填写 runtimeDir，或补齐随包 runtime/llama）');
     await this.stop();
     this.port = await freePort(port || 18080);
     const args = [
@@ -315,8 +319,8 @@ class LlamaService extends EventEmitter {
     if (Number(batch) > 0) args.push('-b', String(Number(batch)), '-ub', String(Number(batch)));
     // Qwen3.5 的官方模板会给 assistant 预填 <think>，即使服务级 budget=0 也会先生成一大段思考。
     // 只在关闭深度思考时，用预闭合 </think> 的外置模板，让模型直接进入正文；其他模型/开启思考时不干预。
-    if (kind !== 'embed' && opts.deepThinking === false && /qwen3\.5/i.test(path.basename(model)) && fs.existsSync(NO_THINK_TEMPLATE)) {
-      args.push('--chat-template-file', NO_THINK_TEMPLATE);
+    if (kind !== 'embed' && opts.deepThinking === false && /qwen3\.5/i.test(path.basename(model)) && fs.existsSync(template)) {
+      args.push('--chat-template-file', template);
     }
     if (mmproj && fs.existsSync(mmproj)) args.push('--mmproj', mmproj);
     if (kind !== 'embed') {
@@ -339,10 +343,10 @@ class LlamaService extends EventEmitter {
     this.startedAt = Date.now();
     this.emit('status', { state: 'starting', kind: this.kind, model, port: this.port, message: '正在加载模型…' });
     const procEnv = Object.assign({}, process.env, {
-      PATH: RUNTIME_DIR + ';' + (process.env.PATH || ''),
+      PATH: runtimeDir + ';' + (process.env.PATH || ''),
     });
-    const proc = spawn(SERVER_EXE, args, {
-      cwd: RUNTIME_DIR,
+    const proc = spawn(serverExe, args, {
+      cwd: runtimeDir,
       windowsHide: true,
       stdio: ['ignore', out, out],
       env: procEnv,
@@ -419,7 +423,7 @@ function hardware() {
     cores: cpus.length,
     memGB: Math.round(os.totalmem() / 1024 / 1024 / 1024 * 10) / 10,
     freeGB: Math.round(os.freemem() / 1024 / 1024 / 1024 * 10) / 10,
-    runtime: fs.existsSync(SERVER_EXE),
+    runtime: !!resources.llamaServer(),
   };
 }
 

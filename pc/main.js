@@ -15,6 +15,9 @@ const intent = require('./core/intent');
 const modelAdvisor = require('./core/model-advisor');
 const modelCatalog = require('./core/model-catalog');
 const modelDownload = require('./core/model-download');
+const toolchains = require('./core/toolchains');
+const resources = require('./core/resources');
+const paths = require('./core/paths');
 
 // 显存探测只用于给建议，不参与准入或限速；没有 NVIDIA 驱动时返回 null。
 let gpuCache;
@@ -326,16 +329,18 @@ function registerIpc() {
     const d = store.dirs();
     return {
       version: app.getVersion(),
-      data: d.data, workspace: store.workspace(),
+      data: d.data, workspace: store.workspace(), workspaceInfo: store.workspaceInfo(),
       hardware: models.hardware(), settings: store.getSettings(),
       adblock: { rules: adblock.count, blocked: adblock.blocked },
-      runtime: models.RUNTIME_DIR,
+      runtime: (resources.findRuntimeDir(store.getSettings()) || {}).path || models.RUNTIME_DIR,
+      runtimeInfo: resources.manifest(store.getSettings()),
     };
   });
 
   ipcMain.handle('settings:get', () => store.getSettings());
   ipcMain.handle('settings:save', async (e, patch) => {
     const s = store.saveSettings(patch);
+    resources.configure(s);
     setupResearchSession();
     const pack = await toolbox.ensureOptional(s);
     const tools = toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source }));
@@ -348,6 +353,22 @@ function registerIpc() {
       return await toolbox.run('sandbox_doctor', {}, { workspace: store.workspace(), settings: store.getSettings() });
     } catch (e) {
       return { ok: false, output: '沙盒运行时检测失败：' + e.message };
+    }
+  });
+  ipcMain.handle('toolchain:doctor', async () => {
+    try {
+      const s = store.getSettings();
+      return await toolchains.report(s, s.apkProjectDir || store.workspace());
+    } catch (e) {
+      return { ok: false, output: '构建工具链检测失败：' + e.message };
+    }
+  });
+  ipcMain.handle('paths:doctor', async () => {
+    try {
+      const s = store.getSettings();
+      return resources.report(s, { dataDir: store.dirs().data, workspace: store.workspace(), projectDir: s.apkProjectDir });
+    } catch (e) {
+      return { ok: false, output: '路径与资源检测失败：' + e.message };
     }
   });
   ipcMain.handle('tools:reload', () => { toolbox.reload(); return toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })); });
@@ -402,7 +423,7 @@ function registerIpc() {
     return r.response;
   });
   ipcMain.handle('media:tts', async (e, text, outFile, opts) => {
-    try { return await media.tts(text, outFile, opts || {}); } catch (err) { return { ok: false, error: err.message }; }
+    try { return await media.tts(text, outFile, Object.assign({}, opts || {}, { settings: store.getSettings() })); } catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('media:probe', async (e, p) => {
     try { return await media.probe(p); } catch (err) { return { ok: false, error: err.message }; }
@@ -495,6 +516,7 @@ function registerIpc() {
     try {
       const r = await modelDownload.downloadPack({
         id, dir,
+        settings: store.getSettings(),
         emit: d => { if (win && !win.isDestroyed()) win.webContents.send('models:download', d); },
         shouldStop: () => modelDownload.isCanceled(id),
       });
@@ -667,7 +689,7 @@ function registerIpc() {
         if (r.items.length) {
           researchDone = true;
           const sourceText = research.sourceBlock(r.items, {
-            maxCharsPerItem: 900,
+            maxCharsPerItem: Number(s.researchSnippetChars) || 1200,
             maxBytes: Math.max(5000, Math.round(Number(s.ctx || 16384) * 0.85)),
           });
           extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n这些资料已经由系统检索完成，直接基于上面的资料作答，不要再调用 search_web 或 deep_research；回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
@@ -900,7 +922,8 @@ function registerIpc() {
     const s = store.getSettings();
     ensureAdblock();
     const out = [];
-    out.push({ name: '内置推理运行时', ok: fs.existsSync(models.SERVER_EXE), detail: models.SERVER_EXE });
+    const rm = resources.manifest(s);
+    for (const a of rm.assets) out.push({ name: a.name, ok: a.ok, detail: a.ok ? a.path : '缺失' + (a.required ? '（必需）' : '（可选）') });
     out.push({ name: '模型文件', ok: !!s.chatModel && fs.existsSync(s.chatModel), detail: s.chatModel || '未选择' });
     if (s.chatModel && fs.existsSync(s.chatModel)) {
       try {
@@ -908,7 +931,8 @@ function registerIpc() {
         out.push({ name: '模型适配', ok: p.stars >= 3, detail: `${'★'.repeat(p.stars)}${'☆'.repeat(5 - p.stars)} · ${p.arch} · 建议 ctx ${p.recommendedCtx} / 线程 ${p.threads}` + (p.warnings.length ? ' · ' + p.warnings.join('；') : '') });
       } catch (err) { out.push({ name: '模型适配', ok: false, detail: err.message }); }
     }
-    out.push({ name: '工作区', ok: fs.existsSync(store.workspace()), detail: store.workspace() });
+    const wi = store.workspaceInfo();
+    out.push({ name: '工作区', ok: fs.existsSync(wi.effective), detail: wi.effective + '（' + wi.source + '）' + (wi.fallbackUsed ? ' · 设置路径不可用已回退' : '') });
     out.push({ name: '数据目录', ok: fs.existsSync(store.dirs().data), detail: store.dirs().data });
     out.push({ name: '广告规则', ok: adblock.count > 0, detail: adblock.count + ' 条网络规则（' + adblock.domains.size + ' 域名 · ' + adblock.rules.length + ' 正则） · 已拦 ' + adblock.blocked });
     try {
@@ -1179,6 +1203,7 @@ function startDebugServer() {
 
 app.whenReady().then(() => {
   store.init(app);
+  resources.configure(store.getSettings());
   toolbox.reload();
   toolbox.ensureOptional(store.getSettings()).then(r => {
     if (r && r.count) console.log('[toolbox] 首次启动下载工具', r.count);

@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
+const VERSION = require('../package.json').version;
 
 module.exports = {
   name: 'download_file',
@@ -36,11 +37,12 @@ module.exports = {
 
     let start = 0;
     try { start = fs.statSync(part).size; } catch (_) {}
-    const headers = { 'User-Agent': 'AI-Coder/0.1.4' };
+    const headers = { 'User-Agent': 'AI-Coder/' + VERSION };
     if (start > 0) headers.Range = 'bytes=' + start + '-';
 
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 30 * 60 * 1000);
+    const timeoutSec = Math.max(0, Number(settings.downloadTimeoutSec) || 0);
+    const timer = timeoutSec > 0 ? setTimeout(() => ac.abort(), timeoutSec * 1000) : null;
     try {
       const res = await fetch(url, { headers, signal: ac.signal, redirect: 'follow' });
       if (res.status === 416 && start > 0) {
@@ -55,11 +57,12 @@ module.exports = {
       const len = Number(res.headers.get('content-length') || 0);
       const expected = len + start;
 
-      // 先看磁盘余量；留 512MB 给系统和其他写入，避免把盘写满。
+      // 磁盘余量检查：保留多少空间由设置控制，0 表示不预留。
+      const reserveMb = Math.max(0, Number(settings.downloadReserveMb) || 0);
       try {
         const st = await fs.promises.statfs(path.dirname(dest));
         const free = Number(st.bavail) * Number(st.bsize);
-        const need = (len || 0) + 512 * 1024 * 1024;
+        const need = (len || 0) + reserveMb * 1024 * 1024;
         if (free < need) {
           return { ok: false, output: '磁盘余量不足：需要约 ' + Math.ceil(need / 1048576) + 'MB，可用 ' + Math.floor(free / 1048576) + 'MB' };
         }

@@ -5,8 +5,6 @@ const path = require('path');
 const media = require('../core/media');
 const { inside, run } = require('./_common');
 
-function quote(p) { return String(p).replace(/\\/g, '/').replace(/'/g, "'\\''"); }
-
 module.exports = {
   name: 'video_compose',
   description: '用本地 ffmpeg 把多张图片按顺序合成 mp4，可叠加一段音频；支持设定每张停留秒数、画面尺寸、帧率。用于把分镜、商品图、截图做成视频。',
@@ -42,22 +40,27 @@ module.exports = {
     const h = Math.max(64, Math.min(maxH > 0 ? maxH : 100000, Number(args.height) || 720));
     const fps = Math.max(1, Math.min(maxFps > 0 ? maxFps : 100000, Number(args.fps) || 30));
     fs.mkdirSync(path.dirname(out), { recursive: true });
-    const tmp = path.join(ws, 'tmp');
-    fs.mkdirSync(tmp, { recursive: true });
-    const list = path.join(tmp, 'compose-' + Date.now() + '.txt');
-    const lines = [];
-    for (const f of imgs) { lines.push("file '" + quote(f) + "'"); lines.push('duration ' + dur); }
-    lines.push("file '" + quote(imgs[imgs.length - 1]) + "'");
-    fs.writeFileSync(list, lines.join('\n'), 'utf8');
-    const vf = 'scale=' + w + ':' + h + ':force_original_aspect_ratio=decrease,pad=' + w + ':' + h + ':(ow-iw)/2:(oh-ih)/2:color=black';
-    const a = ['-hide_banner', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', list];
-    if (audio) a.push('-i', audio);
-    a.push('-vf', vf, '-r', String(fps), '-c:v', 'libx264', '-pix_fmt', 'yuv420p');
-    if (audio) a.push('-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-shortest');
+    // 每张图先 loop 成 dur 秒的独立视频流，再用 concat 滤镜拼接。
+    // 不能只依赖 concat demuxer 的 duration 行：图片 demuxer 只产生 1 帧，最终视频会短到 0.1 秒。
+    const inputs = [];
+    for (const f of imgs) inputs.push('-loop', '1', '-t', String(dur), '-i', f);
+    if (audio) inputs.push('-i', audio);
+    const scaled = imgs.map((_, i) => {
+      const vf = 'scale=' + w + ':' + h + ':force_original_aspect_ratio=decrease,pad=' + w + ':' + h + ':(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=' + fps;
+      return '[' + i + ':v]' + vf + '[v' + i + ']';
+    });
+    const outLabel = imgs.length === 1 ? '[v0]' : '[vout]';
+    let filter = scaled.join(';');
+    if (imgs.length > 1) {
+      const labels = imgs.map((_, i) => '[v' + i + ']').join('');
+      filter += ';' + labels + 'concat=n=' + imgs.length + ':v=1:a=0[vout]';
+    }
+    const a = ['-hide_banner', '-nostdin', '-y'].concat(inputs);
+    a.push('-filter_complex', filter, '-map', outLabel, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
+    if (audio) a.push('-map', String(imgs.length) + ':a', '-c:a', 'aac', '-shortest');
     else a.push('-t', String(imgs.length * dur));
-    a.push('-movflags', '+faststart', out);
+    a.push(out);
     const r = await run(media.ffmpegPath, a, { timeout: 30 * 60, cap: 16000 });
-    try { fs.unlinkSync(list); } catch (_) {}
     if (!r.ok || !fs.existsSync(out)) return { ok: false, output: '合成失败：' + (r.stderr || r.error || '').split(/\r?\n/).slice(-6).join(' | ') };
     return { ok: true, output: '已生成 ' + path.relative(ws, out) + '（' + (fs.statSync(out).size / 1048576).toFixed(2) + ' MB，' + imgs.length + ' 张图，每张 ' + dur + ' 秒）' };
   },

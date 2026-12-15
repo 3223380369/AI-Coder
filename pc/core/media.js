@@ -2,28 +2,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const resources = require('./resources');
+const store = require('./store');
 
-let ffmpegPath = '';
-try { ffmpegPath = require('@ffmpeg-installer/ffmpeg').path; } catch (_) { ffmpegPath = ''; }
-// 打包后 node_modules 不一定跟着进 resources/app；优先找随包 runtime/ffmpeg。
-if (!ffmpegPath || !fs.existsSync(ffmpegPath)) {
-  const candidates = [
-    path.join(__dirname, '..', 'runtime', 'ffmpeg', 'ffmpeg.exe'),
-    path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe'),
-    path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'ffmpeg', 'ffmpeg.exe'),
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) { ffmpegPath = p; break; }
-  }
+function currentFfmpeg() {
+  return resources.ffmpegPath();
 }
-
-const ASR_BASES = [
-  path.join(__dirname, '..', 'runtime', 'asr', 'sherpa-onnx-paraformer-zh-small-2024-03-09'),
-  path.join(process.resourcesPath || '', 'runtime', 'asr', 'sherpa-onnx-paraformer-zh-small-2024-03-09'),
-];
-const ASR_DIR = ASR_BASES.find(p => fs.existsSync(path.join(p, 'model.int8.onnx'))) || ASR_BASES[0];
-const ASR_MODEL = path.join(ASR_DIR, 'model.int8.onnx');
-const ASR_TOKENS = path.join(ASR_DIR, 'tokens.txt');
 
 let sherpa = null;
 let recognizer = null;
@@ -40,13 +24,14 @@ async function getRecognizer() {
   if (loading) return loading;
   loading = (async () => {
     const s = ensureSherpa();
-    if (!fs.existsSync(ASR_MODEL)) throw new Error('缺少离线语音模型：' + ASR_MODEL);
-    if (!fs.existsSync(ASR_TOKENS)) throw new Error('缺少语音模型词表：' + ASR_TOKENS);
+    const asr = resources.asrFiles();
+    if (!asr.model || !fs.existsSync(asr.model)) throw new Error('缺少离线语音模型：' + (asr.model || resources.ASR_FOLDER) + '（可在设置里填写 runtimeDir）');
+    if (!asr.tokens || !fs.existsSync(asr.tokens)) throw new Error('缺少语音模型词表：' + (asr.tokens || ''));
     const cfg = {
       featConfig: { sampleRate: 16000, featureDim: 80 },
       modelConfig: {
-        paraformer: { model: ASR_MODEL },
-        tokens: ASR_TOKENS,
+        paraformer: { model: asr.model },
+        tokens: asr.tokens,
         numThreads: Math.max(1, os.cpus().length),
         provider: 'cpu',
         debug: 0
@@ -82,11 +67,12 @@ function safeTemp(name) {
 }
 
 async function decodeToWav(filePath, onProgress) {
-  if (!ffmpegPath || !fs.existsSync(ffmpegPath)) throw new Error('内置 ffmpeg 不可用');
+  const ff = currentFfmpeg();
+  if (!ff || !fs.existsSync(ff)) throw new Error('内置 ffmpeg 不可用（可在设置里填写 runtimeDir）');
   if (!fs.existsSync(filePath)) throw new Error('文件不存在：' + filePath);
   const out = safeTemp('decode') + '.wav';
   if (onProgress) onProgress('正在提取音轨并转成 16k 单声道…');
-  const r = await run(ffmpegPath, ['-hide_banner', '-nostdin', '-y', '-i', filePath, '-vn', '-ac', '1', '-ar', '16000', '-acodec', 'pcm_s16le', out]);
+  const r = await run(ff, ['-hide_banner', '-nostdin', '-y', '-i', filePath, '-vn', '-ac', '1', '-ar', '16000', '-acodec', 'pcm_s16le', out]);
   if (!r.ok || !fs.existsSync(out)) {
     let msg = (r.stderr || r.error || '解码失败').split(/\r?\n/).filter(Boolean).slice(-4).join(' | ');
     if (/does not contain any stream|Output file .* does not contain/i.test(msg)) msg = '这个文件里没有可用的音频轨（可能只有画面）';
@@ -135,7 +121,7 @@ async function transcribe(filePath, opts) {
       segments,
       duration: total / rate,
       engine: 'sherpa-onnx / Paraformer 中文离线模型',
-      model: path.basename(ASR_MODEL),
+      model: path.basename(resources.asrFiles().model || ''),
       kind: isVideo(filePath) ? 'video' : 'audio',
       elapsedMs: Date.now() - t0,
       file: path.basename(filePath)
@@ -151,9 +137,12 @@ async function transcribe(filePath, opts) {
  */
 async function tts(text, outFile, opts) {
   opts = opts || {};
+  const settings = opts.settings || store.getSettings();
   const clean = String(text || '').replace(/\r/g, '').trim();
   if (!clean) throw new Error('要朗读的文字是空的');
-  if (clean.length > 20000) throw new Error('文字太长（超过 2 万字），请分段生成');
+  const maxChars = Math.max(0, Number(settings.ttsMaxChars) || 0);
+  if (maxChars > 0 && clean.length > maxChars) throw new Error('文字超过设置里的朗读上限 ' + maxChars + ' 字；可在设置里调大或设为 0 不限');
+  const timeoutMs = Math.max(1000, (Number(settings.ttsTimeoutSec) || 600) * 1000);
   const wav = /\.mp3$/i.test(outFile) ? safeTemp('tts') + '.wav' : outFile;
   const txt = safeTemp('tts-text') + '.txt';
   const ps1 = safeTemp('tts') + '.ps1';
@@ -174,12 +163,12 @@ async function tts(text, outFile, opts) {
   ].join('\r\n');
   fs.writeFileSync(ps1, script, 'utf8');
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const r = await run(fs.existsSync(ps) ? ps : 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1], 10 * 60 * 1000);
+  const r = await run(fs.existsSync(ps) ? ps : 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1], timeoutMs);
   try { fs.unlinkSync(ps1); } catch (_) {}
   try { fs.unlinkSync(txt); } catch (_) {}
   if (!r.ok || !fs.existsSync(wav)) throw new Error('语音合成失败：' + ((r.stderr || r.error || '').split(/\r?\n/).filter(Boolean).slice(-3).join(' | ') || '未知错误'));
   if (wav !== outFile) {
-    const c = await run(ffmpegPath, ['-hide_banner', '-nostdin', '-y', '-i', wav, '-codec:a', 'libmp3lame', '-q:a', '4', outFile]);
+    const c = await run(currentFfmpeg(), ['-hide_banner', '-nostdin', '-y', '-i', wav, '-codec:a', 'libmp3lame', '-q:a', '4', outFile]);
     try { fs.unlinkSync(wav); } catch (_) {}
     if (!c.ok || !fs.existsSync(outFile)) throw new Error('转 mp3 失败：' + (c.stderr || c.error || ''));
   }
@@ -189,7 +178,7 @@ async function tts(text, outFile, opts) {
 /** 读媒体信息：时长、分辨率、编码、是否有音轨。 */
 async function probe(file) {
   if (!fs.existsSync(file)) throw new Error('文件不存在：' + file);
-  const r = await run(ffmpegPath, ['-hide_banner', '-i', file], 60000);
+  const r = await run(currentFfmpeg(), ['-hide_banner', '-i', file], 60000);
   const text = (r.stderr || '') + '\n' + (r.stdout || '');
   const dur = text.match(/Duration:\s*(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
   const video = text.match(/Stream\s*#\d+:\d+.*?Video:\s*([^,\s]+).*?(\d{2,5})x(\d{2,5})/);
@@ -209,7 +198,7 @@ async function extractFrames(file, outDir, opts) {
   const interval = Math.max(0.5, Number(opts.interval) || 5);
   const max = Math.max(1, Math.min(200, Number(opts.max) || 20));
   fs.mkdirSync(outDir, { recursive: true });
-  const r = await run(ffmpegPath, ['-hide_banner', '-nostdin', '-y', '-i', file,
+  const r = await run(currentFfmpeg(), ['-hide_banner', '-nostdin', '-y', '-i', file,
     '-vf', 'fps=1/' + interval + ',scale=1280:-2', '-q:v', '3', '-frames:v', String(max),
     path.join(outDir, 'frame-%03d.jpg')], 30 * 60 * 1000);
   const frames = fs.readdirSync(outDir).filter(f => /^frame-\d+\.jpg$/i.test(f)).sort()
@@ -232,7 +221,7 @@ async function makeVideo(image, audio, outFile, opts) {
     '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-pix_fmt', 'yuv420p');
   if (audio) args.push('-c:a', 'aac', '-b:a', '128k', '-shortest');
   args.push(outFile);
-  const r = await run(ffmpegPath, args, 30 * 60 * 1000);
+  const r = await run(currentFfmpeg(), args, 30 * 60 * 1000);
   if (!r.ok || !fs.existsSync(outFile)) throw new Error('合成视频失败：' + ((r.stderr || r.error || '').split(/\r?\n/).filter(Boolean).slice(-4).join(' | ')));
   return { ok: true, file: outFile, width: w, height: h, bytes: fs.statSync(outFile).size };
 }
@@ -249,4 +238,8 @@ async function narrationVideo(text, image, outFile, opts) {
   }
 }
 
-module.exports = { isMedia, isVideo, transcribe, tts, probe, extractFrames, makeVideo, narrationVideo, getRecognizer, ASR_DIR, ffmpegPath };
+module.exports = {
+  isMedia, isVideo, transcribe, tts, probe, extractFrames, makeVideo, narrationVideo, getRecognizer,
+  get ASR_DIR() { return resources.asrDir(); },
+  get ffmpegPath() { return currentFfmpeg(); },
+};

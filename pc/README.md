@@ -1,5 +1,43 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.47 更新（运行上限全部可调 + 流式滚动稳定）
+
+- 下载工具去掉写死的 30 分钟总超时和 512MB 磁盘预留，改为 `downloadTimeoutSec`（0=不限）与 `downloadReserveMb`（0=不预留），并按磁盘余量/设置上限判断。
+- 模型下载的连接空闲超时从写死 30 秒改为 `modelDownloadIdleSec`（0=不限）；下载 User-Agent 改为读取项目版本，不再固定 `0.1.34`。
+- 本地朗读去掉写死的 2 万字上限，改为 `ttsMaxChars`（0=不限）；朗读执行超时改为 `ttsTimeoutSec`。
+- 研究单页正文、抓取字符预算、来源摘录字符分别改为 `researchPageChars`、`researchFetchChars`、`researchSnippetChars`，长文研究不再固定截到 5000 字。
+- 模型空答兜底摘要从写死 2000 字改为 `toolFallbackChars`（0=全文）；工具包清单与单文件下载超时改为 `toolPackTimeoutSec`。
+- 对话滚动容器关闭浏览器滚动锚定，避免流式输出时正文高度变化把视图拉跳。
+- 新增 `test/runtime-limits.test.js`：本地 HTTP 服务验证 300KB 无上限下载、磁盘预留拦截、朗读上限生效。
+- 设置字段 119 个；IPC 契约 80 个 handler、75 个 renderer 调用。
+
+## 0.1.46 更新（统一路径解析 + 新电脑动态校验 + 多图视频时长修复）
+
+- 新增 `core/paths.js` 与 `core/resources.js`：运行时、ffmpeg、ASR、提示词模板、工作区、模型目录统一走候选链，不再把某台电脑的绝对路径写死。
+- 解析顺序：设置项 → 环境变量（`AICODER_RUNTIME` / `AICODER_WORKSPACE` / `AICODER_MODEL_DIRS` / `FFMPEG_PATH`）→ 安装包 `resources/runtime` → 随包 `runtime`；自定义目录缺文件时自动回退到随包资源。
+- 工作区支持 `~`、`%VAR%`、相对路径展开；设置里的旧电脑路径不存在时，自动回退到数据目录工作区，并在 UI 标注“设置路径不可用已回退”，不静默改用户配置。
+- 新增 `runtimeDir` 设置和“选择 / 清空”按钮；模型启动、媒体处理、ASR、`check:run` 全部从动态解析结果取路径。
+- 新增 `paths:doctor` 与设置页“检测路径与资源”：输出工作区来源、数据目录、运行时候选、llama/ffmpeg/ASR/模板真实文件与大小、模型目录、JDK/SDK/Gradle 状态。
+- `toolchains` 的 JDK/SDK/Gradle 路径也统一支持展开与环境变量；`apk_build` 的工程目录同样走 `paths.expand`，相对路径不再依赖启动目录。
+- 新增 `test/paths.test.js`：覆盖旧路径失效回退、环境变量优先级、相对路径展开、自定义 runtime 缺资源回退、媒体 ffmpeg getter。
+- 新增 `tools/toolchain_paths.py`：Android 构建脚本不再写死 `jdk-17.0.21.1+2`、`build-tools/35.0.0`、`platforms/android-35`、`ndk/27.2.12479018`；JDK/SDK 依次查设置环境变量、`local.properties`、工程内 `tools/jdk`、`sdk`、`tools/sdk`，build-tools / platform / NDK 取可用版本。
+- `build.ps1` 的并行编译数改为 `CODEAGENT_BUILD_JOBS` 或 CPU 核数，不再固定 `-j 8`；`build.py` / `pack_apk.py` 的 aapt2、d8、jar、keytool、zipalign、apksigner、llvm-strip 全部动态定位。
+- 真实验证：用动态发现链重新跑 `build.ps1`，成功产出 29.4 MB 的 `AI-Coder-debug.apk`，v2/v3 签名校验通过。
+- 修复 `video_compose` 多图合成只输出一帧、成片只有 0.14 秒的真实缺陷：改为每张图 `-loop 1 -t 秒数` 生成独立视频流，再用 `concat` 滤镜拼接；新增 `test/video-compose.test.js`，实测两张 2 秒图合成结果为 4 秒。
+- 实测本地媒体链：TTS → 媒体探测 → 离线 ASR → 音频转码 → 图片缩放/旋转 → 多图视频合成 → 视频裁剪/抽帧，10 项全部通过。
+- 设置页 JDK / SDK / 运行时目录 / APK 工程目录改为整行弹性布局，长路径不再被截断或挤成竖排按钮。
+- 版本号改为 `0.1.46`；设置字段 109 个；IPC 契约 80 个 handler、75 个 renderer 调用。
+
+## 0.1.43 更新（可配置 Android 构建工具链 + 真实 APK 构建验证）
+
+- 新增 `core/toolchains.js`：统一解析 JDK、Android SDK、Gradle Wrapper 和 Gradle 缓存，不接受写死路径。
+- 自动发现顺序：设置里的 JDK/SDK → `JAVA_HOME` / `ANDROID_HOME` / `ANDROID_SDK_ROOT` → 工程内 `tools/jdk`、`jdk`、`.jdk` → 工程 `local.properties` 的 `sdk.dir`。
+- `apk_build` 现在会把 `JAVA_HOME`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、JDK/SDK 的 PATH 和可选 `GRADLE_USER_HOME` 注入 Gradle 或项目脚本；缺 JDK/SDK 时直接给出明确原因，不再让 Gradle 跑到一半才报环境错误。
+- 设置页「执行、媒体与构建」新增 JDK 目录、Android SDK 目录、Gradle 缓存目录，以及“检测构建工具链”；显示 build-tools、platforms、platform-tools、NDK、aapt2 和 Gradle Wrapper 的真实状态。
+- `sandbox_doctor` 增加“Android 构建链”一行，并把配置好的 JDK/SDK 注入运行时探测，因此 Java/javac 能被真实识别，而不是只看系统 PATH。
+- 新增 `test/toolchain.test.js` 和 `test/apk-toolchain.test.js`：覆盖自动发现、环境注入、缺工具链必须拒绝构建。
+- 真实验证：用 `E:\android-toolchain` 的 Temurin JDK 17.0.21.1 构建 `D:\codeagent` 的 APK，15 秒产出 `29.45 MB` 的 `AI-Coder-debug.apk`，`apksigner verify` 通过 v2/v3 签名校验。
+
 ## 0.1.42 更新（全量验证修复 + 命令引号修复 + 研究证据链加固）
 
 - 修复 preload 事件白名单漏掉 `models:download`：模型下载进度现在能真正到达渲染层，不再是没有回调的死进度条。

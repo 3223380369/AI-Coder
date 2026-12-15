@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', '__pycache__', '.cache']);
+const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', '__pycache__', '.cache',
+  '.next', '.nuxt', '.output', 'target', 'vendor', '.venv', 'venv', 'coverage', '.idea', '.gradle', '.mvn']);
 
 function inside(ws, p) {
   const root = path.resolve(ws || '.');
@@ -15,7 +16,7 @@ function inside(ws, p) {
 
 function walk(dir, opts) {
   opts = opts || {};
-  const limit = Math.max(1, Number(opts.limit) || 2000);
+  const limit = Number(opts.limit) === 0 ? Infinity : Math.max(1, Number(opts.limit) || 2000);
   const maxDepth = Math.max(1, Number(opts.depth) || 16);
   const out = [];
   const seen = new Set();

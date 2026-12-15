@@ -142,7 +142,7 @@ module.exports = {
       }
     }
     const sourceText = research.sourceBlock(allItems, {
-      maxCharsPerItem: 1000,
+      maxCharsPerItem: Number(settings.researchSnippetChars) || 1200,
       maxBytes: Math.max(5000, Math.round(Number(settings.ctx || 16384) * 0.85)),
     });
 

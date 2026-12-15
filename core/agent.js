@@ -397,7 +397,7 @@ async function execTool(tool, ctx) {
       const maxPages = Math.max(1, Number(tool.max_results) || 4);
       const pages = Math.max(1, Number(settings.searchPages) || 1);
       const r = await research.collect(q, { fetchText: ctx.fetchText, settings, maxPages, pages, budget: Math.max(12000, Number(settings.toolOutputCap) || 24000) });
-      return { ok: r.items.length > 0, output: research.sourceBlock(r.items) || '没有检索到结果' };
+      return { ok: r.items.length > 0, output: research.sourceBlock(r.items, { maxCharsPerItem: Number(settings.researchSnippetChars) || 1200 }) || '没有检索到结果' };
     }
     if (tool.tool === 'fetch_url') {
       const url = String(tool.url || '');
@@ -693,9 +693,10 @@ async function runTurn(opts) {
     } catch (_) {}
   }
   if (!answer && toolCount > 0 && lastToolResult) {
+    const fallbackCap = Math.max(0, Number(settings.toolFallbackChars) || 0);
     const files = Array.isArray(lastToolResult.files) && lastToolResult.files.length ? '\n产物：' + lastToolResult.files.join('、') : '';
     answer = '工具 `' + (lastToolName || '工具') + '` 已执行' + (lastToolResult.ok ? '完成' : '结束') + '。\n\n'
-      + String(lastToolResult.output || '').slice(0, 2000) + files;
+      + (fallbackCap > 0 ? String(lastToolResult.output || '').slice(0, fallbackCap) : String(lastToolResult.output || '')) + files;
   }
   if (!answer) {
     answer = lastThinking

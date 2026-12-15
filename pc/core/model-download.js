@@ -5,29 +5,31 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const catalog = require('./model-catalog');
+const VERSION = require('../package.json').version;
 
 const jobs = new Map();
 
-function request(url, headers, cb) {
+function request(url, headers, cb, idleSec) {
   const u = new URL(url);
   const mod = u.protocol === 'http:' ? http : https;
-  const req = mod.get(u, { headers: Object.assign({ 'User-Agent': 'AI-Coder/0.1.34' }, headers) }, res => cb(req, res));
+  const req = mod.get(u, { headers: Object.assign({ 'User-Agent': 'AI-Coder/' + VERSION }, headers) }, res => cb(req, res));
   req.on('error', err => cb(req, null, err));
-  req.setTimeout(30000, () => req.destroy(new Error('连接超时')));
+  const idle = Math.max(0, Number(idleSec) || 0);
+  if (idle > 0) req.setTimeout(idle * 1000, () => req.destroy(new Error('连接空闲超过 ' + idle + ' 秒')));
   return req;
 }
 
-function follow(url, headers, cb, depth) {
+function follow(url, headers, cb, depth, idleSec) {
   if ((depth || 0) > 8) return cb(null, null, new Error('重定向过多'));
   const req = request(url, headers, (r, res, err) => {
     if (err) return cb(r, null, err);
     if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
       res.resume();
       const next = new URL(res.headers.location, url).toString();
-      return follow(next, headers, cb, (depth || 0) + 1);
+      return follow(next, headers, cb, (depth || 0) + 1, idleSec);
     }
     cb(r, res, null);
-  });
+  }, idleSec);
   return req;
 }
 
@@ -38,11 +40,12 @@ function sizeText(n) {
   return Math.round(n / 1024) + 'KB';
 }
 
-async function downloadFile(file, dir, onProgress, shouldStop) {
+async function downloadFile(file, dir, onProgress, shouldStop, settings) {
   fs.mkdirSync(dir, { recursive: true });
   const final = path.join(dir, file.name);
   const part = final + '.part';
   const expected = Math.round(Number(file.sizeGB || 0) * 1024 ** 3);
+  const idleSec = Math.max(0, Number((settings && settings.modelDownloadIdleSec) == null ? 60 : settings.modelDownloadIdleSec));
   try {
     if (fs.existsSync(final)) {
       const n = fs.statSync(final).size;
@@ -95,7 +98,7 @@ async function downloadFile(file, dir, onProgress, shouldStop) {
       ws.on('finish', () => finish(null));
       res.pipe(ws);
       req.on('error', e => finish(e));
-    });
+    }, 0, idleSec);
     if (shouldStop) {
       const t = setInterval(() => {
         if (shouldStop()) { clearInterval(t); req.destroy(); }
@@ -106,7 +109,7 @@ async function downloadFile(file, dir, onProgress, shouldStop) {
 }
 
 async function downloadPack(opts) {
-  const { id, dir, emit, shouldStop } = opts || {};
+  const { id, dir, emit, shouldStop, settings } = opts || {};
   const pack = catalog.get(id);
   if (!pack) throw new Error('模型包不存在：' + id);
   if (!dir) throw new Error('没有模型目录');
@@ -118,7 +121,7 @@ async function downloadPack(opts) {
     const r = await downloadFile(f, target, p => emit && emit({
       id, status: 'progress', fileIndex: i, file: f.name, title: pack.title,
       received: p.received, total: p.total, percent: p.percent,
-    }), shouldStop);
+    }), shouldStop, settings);
     items.push({ file: f.name, path: r.path, size: r.size });
     emit && emit({ id, status: 'fileDone', fileIndex: i, file: f.name, saved: r.path, title: pack.title });
   }

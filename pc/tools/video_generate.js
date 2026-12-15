@@ -145,7 +145,7 @@ module.exports = {
       if (narration) {
         const wav = path.join(ws, 'out', 'narration-' + stamp + '.wav');
         try {
-          await media.tts(narration, wav, { voice: args.voice, rate: 1 });
+          await media.tts(narration, wav, { voice: args.voice, rate: 1, settings: ctx.settings });
           audio = wav;
           const p = await media.probe(wav);
           audioDuration = Number(p.duration) || 0;

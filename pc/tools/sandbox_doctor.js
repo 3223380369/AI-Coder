@@ -3,6 +3,7 @@
 const { execFile } = require('child_process');
 const store = require('../core/store');
 const sandbox = require('../core/sandbox');
+const toolchains = require('../core/toolchains');
 
 const CHECKS = [
   ['node', 'Node.js', 'node --version'],
@@ -51,7 +52,7 @@ function decodeBuffer(buf) {
   return b.toString('utf8');
 }
 
-function probe(command, timeoutMs) {
+function probe(command, timeoutMs, env) {
   return new Promise(resolve => {
     const comspec = process.env.ComSpec || process.env.COMSPEC || 'cmd.exe';
     const shellArgs = process.platform === 'win32'
@@ -62,6 +63,7 @@ function probe(command, timeoutMs) {
       windowsHide: true,
       maxBuffer: 1024 * 1024,
       encoding: 'buffer',
+      env: Object.assign({}, process.env, env || {}),
     }, (err, stdout, stderr) => {
       const out = cleanOutput([decodeBuffer(stdout), decodeBuffer(stderr)].filter(Boolean).join('\n'));
       resolve({ ok: !err, out, code: err && typeof err.code === 'number' ? err.code : (err ? -1 : 0) });
@@ -92,7 +94,10 @@ module.exports = {
     try { workspace = sandbox.workspaceRoot((ctx && ctx.workspace) || store.workspace()); }
     catch (e) { return { ok: false, output: '工作区不可用：' + e.message }; }
     const timeoutMs = Math.max(2, Math.min(30, Number(args && args.timeout_sec) || 8)) * 1000;
-    const results = await Promise.all(CHECKS.map(async ([name, label, cmd]) => [name, label, await probe(cmd, timeoutMs)]));
+    const projectDir = String(settings.apkProjectDir || workspace || '').trim();
+    let tc = null;
+    try { tc = toolchains.resolve(settings, projectDir); } catch (_) {}
+    const results = await Promise.all(CHECKS.map(async ([name, label, cmd]) => [name, label, await probe(cmd, timeoutMs, tc && tc.env)]));
     for (const row of results) {
       const r = row[2];
       if (row[0] === 'dotnet' && r.ok && !r.out) { r.ok = false; r.out = '未检测到 .NET SDK'; }
@@ -108,6 +113,9 @@ module.exports = {
     const wsl = results.find(x => x[0] === 'wsl')[2];
     const notes = [
       '工作区：' + workspace,
+      'Android 构建链：' + (tc
+        ? 'JDK ' + (tc.jdk ? tc.jdk.home : '未找到') + ' · SDK ' + (tc.sdk ? tc.sdk.home : '未找到') + ' · Gradle ' + (tc.wrapper || '未找到')
+        : '检测失败'),
       '代码执行开关：' + (settings.allowCodeExec ? '已允许' : '未允许（只能预览项目命令，不能真正执行）'),
       '目录隔离：' + (settings.sandboxIsolateEnv !== false ? '开' : '关') +
         ' · 敏感环境变量清除：' + (settings.sandboxScrubSecrets !== false ? '开' : '关') +
@@ -121,7 +129,7 @@ module.exports = {
     return {
       ok: true,
       output: ['沙盒执行环境检测', ...notes, '', '运行时明细：', ...rows].join('\n'),
-      data: { workspace, runtimes: results.map(([name, label, r]) => ({ name, label, ok: r.ok, out: r.out })) },
+      data: { workspace, runtimes: results.map(([name, label, r]) => ({ name, label, ok: r.ok, out: r.out })), build: tc ? { jdk: tc.jdk, sdk: tc.sdk, wrapper: tc.wrapper, warnings: tc.warnings } : null },
     };
   },
 };

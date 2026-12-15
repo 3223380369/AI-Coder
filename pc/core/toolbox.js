@@ -80,11 +80,12 @@ async function run(name, args, ctx) {
   return await t.run(args || {}, ctx || {});
 }
 
-async function downloadTo(url, dest, sha256, maxBytes) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
+async function downloadTo(url, dest, sha256, maxBytes, timeoutSec) {
+  const signal = Number(timeoutSec) > 0 ? AbortSignal.timeout(Number(timeoutSec) * 1000) : undefined;
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > (maxBytes || 2 * 1024 * 1024)) throw new Error('文件超过大小上限');
+  if (maxBytes > 0 && buf.length > maxBytes) throw new Error('文件超过大小上限');
   if (sha256) {
     const got = crypto.createHash('sha256').update(buf).digest('hex');
     if (got.toLowerCase() !== String(sha256).toLowerCase()) throw new Error('sha256 不匹配：' + dest);
@@ -103,7 +104,7 @@ async function ensureOptional(settings, force) {
   if (fs.existsSync(marker) && !force) return { ok: true, cached: true };
   try {
     if (force) { try { fs.unlinkSync(marker); } catch (_) {} }
-    const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, Number(settings && settings.toolPackTimeoutSec) || 30) * 1000) });
     if (!res.ok) throw new Error('清单 HTTP ' + res.status);
     const manifest = await res.json();
     const maxFiles = Math.max(1, Number(settings && settings.toolPackMaxFiles) || 30);
@@ -112,7 +113,7 @@ async function ensureOptional(settings, force) {
     let n = 0;
     for (const it of list) {
       if (!safeName(it.file) || !/^https:\/\//i.test(String(it.url || ''))) continue;
-      await downloadTo(it.url, path.join(dir, it.file), it.sha256, maxMb * 1024 * 1024);
+      await downloadTo(it.url, path.join(dir, it.file), it.sha256, maxMb * 1024 * 1024, Number(settings.toolPackTimeoutSec) || 30);
       n++;
     }
     fs.writeFileSync(marker, JSON.stringify({ url, count: n, at: new Date().toISOString() }));

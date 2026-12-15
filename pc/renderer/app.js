@@ -1209,7 +1209,17 @@ function fillSettings() {
   $('#setModelLoadTimeout').value = s.modelLoadTimeoutSec == null ? 600 : s.modelLoadTimeoutSec;
   $('#setModelStopTimeout').value = s.modelStopTimeoutSec == null ? 5 : s.modelStopTimeoutSec;
   $('#setToolOutCap').value = s.toolOutputCap == null ? 24000 : s.toolOutputCap;
+  $('#setToolFallbackChars').value = s.toolFallbackChars == null ? 4000 : s.toolFallbackChars;
+  $('#setToolPackTimeout').value = s.toolPackTimeoutSec == null ? 30 : s.toolPackTimeoutSec;
   $('#setDownloadCap').value = s.downloadCapMb || 0;
+  $('#setDownloadTimeout').value = s.downloadTimeoutSec || 0;
+  $('#setDownloadReserve').value = s.downloadReserveMb == null ? 512 : s.downloadReserveMb;
+  $('#setModelDownloadIdle').value = s.modelDownloadIdleSec == null ? 60 : s.modelDownloadIdleSec;
+  $('#setResearchPageChars').value = s.researchPageChars == null ? 5000 : s.researchPageChars;
+  $('#setResearchFetchChars').value = s.researchFetchChars == null ? 18000 : s.researchFetchChars;
+  $('#setResearchSnippetChars').value = s.researchSnippetChars == null ? 1200 : s.researchSnippetChars;
+  $('#setTtsMaxChars').value = s.ttsMaxChars || 0;
+  $('#setTtsTimeout').value = s.ttsTimeoutSec == null ? 600 : s.ttsTimeoutSec;
   $('#setWriteCap').value = s.writeCapMb || 2;
   $('#setListCap').value = s.listCap == null ? 300 : s.listCap;
   $('#setAllowCodeExec').checked = !!s.allowCodeExec;
@@ -1227,6 +1237,10 @@ function fillSettings() {
   $('#setApkDir').value = s.apkProjectDir || '';
   $('#setApkTask').value = s.apkTask || 'assembleDebug';
   $('#setApkTimeout').value = s.apkBuildTimeoutSec || 1800;
+  $('#setJdkHome').value = s.jdkHome || '';
+  $('#setAndroidSdk').value = s.androidSdkDir || '';
+  $('#setGradleHome').value = s.gradleUserHome || '';
+  $('#setRuntimeDir').value = s.runtimeDir || '';
   $('#setImageApiUrl').value = s.imageApiUrl || '';
   $('#setImageApiKey').value = s.imageApiKey || '';
   $('#setImageFallback').checked = s.imageFallback !== false;
@@ -1265,7 +1279,11 @@ function fillSettings() {
   $('#setAutoStart').checked = !!s.autoStart;
   $('#setBackupWorkspace').checked = !!s.backupWorkspace;
   $('#apiHint').textContent = s.localApi ? '已开启 · 0.0.0.0:' + (s.apiPort || 11434) : '';
-  $('#setWorkspace').textContent = s.workspace || (S.info && S.info.workspace) || '';
+  const wi = S.info && S.info.workspaceInfo;
+  $('#setWorkspace').textContent = (wi && wi.effective) || s.workspace || (S.info && S.info.workspace) || '';
+  $('#setWorkspaceHint').textContent = wi
+    ? (wi.fallbackUsed ? '设置路径不可用，已动态回退到「' + wi.source + '」：' + wi.effective : '当前来源：' + wi.source)
+    : '';
   $('#aboutVer').textContent = 'v' + (S.info ? S.info.version : '0.1.0');
   const fv = $('#footVer'); if (fv) fv.textContent = 'v' + (S.info ? S.info.version : '0.1.0');
   if (S.info && S.info.hardware) {
@@ -1596,6 +1614,8 @@ function collectSettings() {
     modelLoadTimeoutSec: Number($('#setModelLoadTimeout').value) || 600,
     modelStopTimeoutSec: Number($('#setModelStopTimeout').value) || 5,
     toolOutputCap: Number($('#setToolOutCap').value) || 0,
+    toolFallbackChars: Math.max(0, Number($('#setToolFallbackChars').value) || 0),
+    toolPackTimeoutSec: Math.max(1, Number($('#setToolPackTimeout').value) || 30),
     toolFailLimit: Number($('#setToolFailLimit').value) || 2,
     codeMaxFiles: Number($('#setCodeMaxFiles').value) || 0,
     multiEditMaxOps: Number($('#setMultiEditMaxOps').value) || 0,
@@ -1603,6 +1623,14 @@ function collectSettings() {
     deepResearchSources: Math.max(0, Number($('#setResearchSources').value) || 0),
     researchCitationRepairAttempts: Math.max(0, Number($('#setResearchCitationRepair').value) || 0),
     downloadCapMb: Number($('#setDownloadCap').value) || 0,
+    downloadTimeoutSec: Math.max(0, Number($('#setDownloadTimeout').value) || 0),
+    downloadReserveMb: Math.max(0, Number($('#setDownloadReserve').value) || 0),
+    modelDownloadIdleSec: Math.max(0, Number($('#setModelDownloadIdle').value) || 0),
+    researchPageChars: Math.max(1, Number($('#setResearchPageChars').value) || 5000),
+    researchFetchChars: Math.max(1, Number($('#setResearchFetchChars').value) || 18000),
+    researchSnippetChars: Math.max(1, Number($('#setResearchSnippetChars').value) || 1200),
+    ttsMaxChars: Math.max(0, Number($('#setTtsMaxChars').value) || 0),
+    ttsTimeoutSec: Math.max(10, Number($('#setTtsTimeout').value) || 600),
     writeCapMb: Number($('#setWriteCap').value) || 2,
     listCap: Number($('#setListCap').value) >= 0 ? Number($('#setListCap').value) : 300,
     allowCodeExec: $('#setAllowCodeExec').checked,
@@ -1620,6 +1648,10 @@ function collectSettings() {
     apkProjectDir: $('#setApkDir').value.trim(),
     apkTask: $('#setApkTask').value.trim() || 'assembleDebug',
     apkBuildTimeoutSec: Number($('#setApkTimeout').value) || 1800,
+    jdkHome: $('#setJdkHome').value.trim(),
+    androidSdkDir: $('#setAndroidSdk').value.trim(),
+    gradleUserHome: $('#setGradleHome').value.trim(),
+    runtimeDir: $('#setRuntimeDir').value.trim(),
     imageApiUrl: $('#setImageApiUrl').value.trim(),
     imageApiKey: $('#setImageApiKey').value.trim(),
     imageApiModel: $('#setImageModel').value.trim(),
@@ -1738,6 +1770,59 @@ $('#setRemotePreset').addEventListener('change', e => {
 $('#btnPickApkDir').addEventListener('click', async () => {
   const dir = await api.invoke('dialog:folder');
   if (dir) $('#setApkDir').value = dir;
+});
+$('#btnPickJdk').addEventListener('click', async () => {
+  const dir = await api.invoke('dialog:folder');
+  if (dir) $('#setJdkHome').value = dir;
+});
+$('#btnPickSdk').addEventListener('click', async () => {
+  const dir = await api.invoke('dialog:folder');
+  if (dir) $('#setAndroidSdk').value = dir;
+});
+$('#btnPickRuntime').addEventListener('click', async () => {
+  const dir = await api.invoke('dialog:folder');
+  if (dir) $('#setRuntimeDir').value = dir;
+});
+$('#btnClearRuntime').addEventListener('click', () => {
+  $('#setRuntimeDir').value = '';
+  toast('已清空运行时目录，保存后按随包/环境变量自动定位');
+});
+$('#btnPathsDoctor').addEventListener('click', async () => {
+  const out = $('#pathsDoctorOut'), hint = $('#pathsDoctorHint');
+  hint.textContent = '检测中…';
+  try {
+    S.settings = await api.invoke('settings:save', collectSettings());
+    const r = await api.invoke('paths:doctor');
+    out.textContent = (r && r.output) || (r && r.error) || '没有返回结果';
+    out.classList.remove('hidden');
+    hint.textContent = r && r.ok ? '路径与随包资源可用' : '有关键资源缺失，见下方';
+    if (r && r.data && r.data.workspace) {
+      S.info = S.info || {};
+      S.info.workspaceInfo = r.data.workspace;
+      const wi = r.data.workspace;
+      $('#setWorkspace').textContent = wi.effective;
+      $('#setWorkspaceHint').textContent = wi.fallbackUsed ? '设置路径不可用，已动态回退到「' + wi.source + '」：' + wi.effective : '当前来源：' + wi.source;
+    }
+  } catch (e) {
+    out.textContent = '检测失败：' + e.message;
+    out.classList.remove('hidden');
+    hint.textContent = '检测失败';
+  }
+});
+$('#btnToolchainDoctor').addEventListener('click', async () => {
+  const out = $('#toolchainDoctorOut'), hint = $('#toolchainDoctorHint');
+  hint.textContent = '检测中…';
+  try {
+    S.settings = await api.invoke('settings:save', collectSettings());
+    const r = await api.invoke('toolchain:doctor');
+    out.textContent = (r && r.output) || (r && r.error) || '没有返回结果';
+    out.classList.remove('hidden');
+    hint.textContent = r && r.ok ? '工具链已就绪' : '工具链还有缺口，见下方';
+  } catch (e) {
+    out.textContent = '检测失败：' + e.message;
+    out.classList.remove('hidden');
+    hint.textContent = '检测失败';
+  }
 });
 $('#btnAddModelDir').addEventListener('click', async () => {
   S.settings = await api.invoke('models:addDir');
