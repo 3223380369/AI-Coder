@@ -28,6 +28,16 @@ dummy: 0,
   assert.strictEqual(badStart.ok, false, '没有验收项不能建账');
   assert.ok(badStart.output && /acceptance/.test(badStart.output), '失败必须给模型可读的 output，不能是空字符串');
 
+  const stringStart = await tool.run({
+    action: 'start',
+    goal: '验收项写成文字也要能建账',
+    plan: ['建账'],
+    acceptance: 'A1 npm test 退出码 0；A2 npm test 再跑一次退出码 0',
+  }, ctx);
+  assert.strictEqual(stringStart.ok, true, stringStart.output);
+  assert.strictEqual(stringStart.state.acceptance.length, 2, '一段 acceptance 文字必须拆成两条验收项，而不是整段吞掉');
+  assert.ok(/已拆成 2 条验收项/.test(stringStart.output), '文字降级必须明确告警');
+
   const aliasStart = await tool.run({ action: 'start', goal: '兼容 acceptance_ids', plan: ['x'], acceptance_ids: ['A1'] }, ctx);
   assert.strictEqual(aliasStart.ok, true, 'acceptance_ids 应降级为可验收槽位，避免小模型死循环');
   assert.ok(/只收到 acceptance_ids/.test(aliasStart.output), '降级必须明确告警');
@@ -115,6 +125,18 @@ dummy: 0,
   assert.strictEqual(blocked.ok, true, blocked.output);
   assert.strictEqual(ledger.status(t2.id, settings, workspace).state.plan[0].status, 'pending', 'blocked 不能把计划项误标为完成');
   assert.strictEqual(ledger.status(t2.id, settings, workspace).state.status, 'blocked');
+
+  const nodeTask2 = await tool.run({
+    action: 'start',
+    goal: '任务名写错时用验收项绑定命令兜底',
+    plan: ['建账'],
+    acceptance: ['node -e "console.log(\'fallback-ok\')" 退出码 0'],
+  }, ctx);
+  const vWrongTask2 = await tool.run({ action: 'verify', task_id: nodeTask2.task_id, acceptance_id: 'A1', task: 'run' }, ctx);
+  assert.strictEqual(vWrongTask2.ok, true, 'task 写成未识别的 run 时，应回退到验收项绑定的 node 命令：' + vWrongTask2.output);
+  assert.strictEqual(vWrongTask2.acceptance[0].status, 'verified');
+  const close2 = await tool.run({ action: 'close', task_id: nodeTask2.task_id }, ctx);
+  assert.strictEqual(close2.ok, true, close2.output);
 
   console.log('task-ledger PASS');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -774,6 +774,13 @@ function looksLikeSimpleChat(text) {
   return false;
 }
 
+function wantsRawToolResult(text) {
+  const s = String(text || '');
+  // 只认“明确要工具原始输出”的说法；“不要编造/不要猜”是质量要求，不是只要原始结果，
+  // 不能把正常长任务里的这类词误判成提前结束信号。
+  return /只要(?:工具)?(?:结果|输出)|只(?:要|需)(?:工具)?(?:结果|输出)|把.{0,20}(?:原文|结果|输出).{0,12}(?:贴|给|返回|展示|发)|直接(?:返回|给出|贴出).{0,12}(?:工具|结果|输出|原文)/i.test(s);
+}
+
 function formatLedgerGuard(trace) {
   const t = trace || {};
   if (!t.attempted || t.closedVerified) return '';
@@ -864,7 +871,7 @@ async function runTurn(opts) {
   const failLimit = failSetting > 0 ? failSetting : Number.MAX_SAFE_INTEGER;
   // 用户明确“只要工具结果/把原文贴出来/直接返回输出”时，工具成功后就把真实输出作为答案，
   // 不再让 4B 小模型多跑一轮可能编造或空转的生成。
-  const directToolResult = /只要(?:工具)?(?:结果|输出)|只(?:要|需)(?:工具)?(?:结果|输出)|把.{0,20}(?:原文|结果|输出).{0,12}(?:贴|给|返回|展示|发)|直接(?:返回|给出|贴出).{0,12}(?:工具|结果|输出|原文)|不要(?:自己)?编造/i.test(String(userText || ''));
+  const directToolResult = wantsRawToolResult(userText);
   const ledgerTrace = { attempted: false, started: false, closedVerified: false, taskId: '', lastState: null, failures: [] };
 
   function noteLedger(name, args, result) {
@@ -953,7 +960,9 @@ async function runTurn(opts) {
           break;
         }
       }
-      if (answer) break;
+      // 兼容“正文导语 + 原生 tool_calls”的模型输出：导语只是过程说明，工具执行完必须继续，
+      // 不能把任意非空正文当作最终答案提前结束（否则长任务会在第一次工具调用后停住）。
+      if (directToolResult && answer) break;
       if (prefetchBlocked) { answer = ''; break; }
       answer = '';
       if (step >= maxSteps - 1) break;
@@ -1096,4 +1105,4 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult };

@@ -37,6 +37,23 @@ async function run(args, ctx) {
   if (action === 'start' || action === 'create') {
     let acceptanceArg = args && args.acceptance;
     let compatibilityNote = '';
+    if (!Array.isArray(acceptanceArg) && acceptanceArg && typeof acceptanceArg === 'object') {
+      acceptanceArg = [acceptanceArg];
+    }
+    if (typeof acceptanceArg === 'string' && acceptanceArg.trim()) {
+      // 小模型常把 acceptance 写成一段文字而不是字符串数组；按换行/分号/A1、A2 前缀切开，
+      // 交给统一规范化为独立验收项，避免建账直接失败后反复重试。
+      const raw = acceptanceArg.trim();
+      let parts = raw.split(/\r?\n|；|;/).map(s => s.trim()).filter(Boolean);
+      if (parts.length <= 1) {
+        parts = raw.split(/(?=(?:^|[，,\s])A\d+[：:.、\s])/).map(s => s.trim().replace(/^[，,\s]+/, '')).filter(Boolean);
+      }
+      parts = parts.map(s => s.replace(/^A\d+[：:.、\s]+/i, '').trim()).filter(Boolean);
+      if (parts.length) {
+        acceptanceArg = parts;
+        compatibilityNote += '注意：acceptance 收到的是文字，已拆成 ' + parts.length + ' 条验收项；建议直接传字符串数组。\n';
+      }
+    }
     if (!Array.isArray(acceptanceArg) && Array.isArray(args && args.acceptance_ids)) {
       // 小模型常把 verify 的 acceptance_ids 误用到 start。不要让它卡死：
       // 按当前项目真实可识别的 test/build/lint 命令建立带命令绑定的验收槽位。
@@ -87,14 +104,18 @@ async function run(args, ctx) {
     if (!acceptanceId && !acceptanceIds.length) return { ok: false, output: 'verify 必须指定 acceptance_id（或 acceptance_ids），不能一次命令笼统宣告全部验收通过。' };
     let verifyTask = (args && args.task) || 'test';
     let verifyCommand = args && args.command;
-    // 小模型常把 custom 的 command 漏掉；从对应验收项文字里取回绑定命令，避免死循环。
-    if (verifyTask === 'custom' && !verifyCommand) {
+    // 小模型常把 task 写成 run/其它未识别名字，或把 custom 的 command 漏掉。
+    // 验收项建账时已经绑定了真实命令，优先用这条命令兜底，避免因为任务名不对反复失败。
+    if (!verifyCommand) {
       const st = ledger.status(id || null, settings, workspace);
       const wanted = st && st.ok ? st.state.acceptance.find(a => a.id === acceptanceId || acceptanceIds.includes(a.id)) : null;
-      verifyCommand = wanted && wanted.command;
-      if (!verifyCommand) {
-        return { ok: false, output: 'task=custom 必须传 command；对应验收项也没有可识别的命令。' };
+      if (wanted && wanted.command && !['test', 'build', 'lint', 'typecheck', 'install'].includes(verifyTask)) {
+        verifyCommand = wanted.command;
+        verifyTask = 'custom';
       }
+    }
+    if (verifyTask === 'custom' && !verifyCommand) {
+      return { ok: false, output: 'task=custom 必须传 command；对应验收项也没有可识别的命令。' };
     }
     const r = await runProject.run({
       task: verifyTask,
