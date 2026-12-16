@@ -22,11 +22,23 @@ function collect(projectDir) {
   } else if (lock && lock.dependencies) {
     for (const [name, v] of Object.entries(lock.dependencies)) if (v && v.version) deps.push({ name, version: v.version, dev: !!v.dev });
   }
+  // 只有 package.json、没有 lock 时也要能审：按声明版本查询，去掉 ^ ~ 等范围前缀。
+  if (!deps.length && pkg) {
+    const all = Object.assign({}, pkg.dependencies, pkg.devDependencies);
+    for (const [name, ver] of Object.entries(all)) {
+      const raw = String(ver || '').trim();
+      if (!raw || /^(?:git\+|http:|https:|file:|link:|workspace:|npm:)/i.test(raw)) continue;
+      const exact = raw.replace(/^[~^=v]+/, '').split(/[ <|]/)[0];
+      if (!/^\d+(?:\.\d+){0,3}(?:[-+][0-9A-Za-z.-]+)?$/.test(exact)) continue;
+      deps.push({ name, version: exact, dev: !!(pkg.devDependencies && pkg.devDependencies[name]) });
+    }
+  }
   return { pkg, lock, deps };
 }
 
 module.exports = {
   name: 'dependency_audit',
+  _collect: collect,
   description: '检查 npm 依赖漏洞（OSV.dev 批量查询）并标出 git/http 依赖、安装脚本、缺失 integrity 等供应链风险。只读 package.json/package-lock。',
   parameters: {
     type: 'object',
@@ -81,11 +93,35 @@ module.exports = {
             vulns.push({ name: d.name, version: d.version, id: v.id, summary: v.summary || '', severity: (v.database_specific && v.database_specific.severity) || '' });
           }
         });
-      } catch (e) { queryError = e.message; }
+      } catch (e) {
+        queryError = e.message;
+        // OSV 在部分网络不可达时回退到 npm 官方安全公告库，避免漏洞查询直接失效。
+        try {
+          const byName = {};
+          for (const d of pkgs) { (byName[d.name] = byName[d.name] || []).push(d.version); }
+          const res2 = await fetch('https://registry.npmjs.org/-/npm/v1/security/advisories/bulk', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(byName),
+            signal: AbortSignal.timeout(30000),
+          });
+          if (!res2.ok) throw new Error('npm advisories HTTP ' + res2.status);
+          const data2 = await res2.json();
+          for (const [name, rows] of Object.entries(data2 || {})) {
+            for (const v of (Array.isArray(rows) ? rows : [])) {
+              const advId = String(v.url || '').split('/').filter(Boolean).pop() || ('npm-' + (v.id || 'unknown'));
+              vulns.push({ name, version: String((byName[name] || []).join(',')), id: advId, summary: v.title || '', severity: v.severity || '', source: 'npm' });
+            }
+          }
+          queryError = 'OSV 不可达（' + e.message + '），已回退 npm 官方公告库';
+        } catch (e2) {
+          queryError += '；npm 公告库回退失败：' + e2.message;
+        }
+      }
     }
 
     const lines = ['依赖 ' + deps.length + ' 个，查询 ' + pkgs.length + ' 个。'];
-    if (queryError) lines.push('OSV 查询失败：' + queryError + '（本地供应链检查仍已执行）');
+    if (queryError) lines.push(queryError + '（本地供应链检查仍已执行）');
     if (vulns.length) {
       lines.push('', '已知漏洞 ' + vulns.length + ' 条：');
       for (const v of vulns.slice(0, 120)) lines.push('  [' + (v.severity || 'unknown') + '] ' + v.name + '@' + v.version + '  ' + v.id + '  ' + v.summary.slice(0, 120));

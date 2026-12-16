@@ -1,5 +1,13 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.86 更新（工具回归与依赖审计修复）
+
+- 新增 `scripts/tool-regression-live.js`（`npm run tools:regression`）：在独立工作区和临时知识库中真实调用 20 个过去没有直接用例的工具，共 27 项断言，覆盖音频转换/裁剪/合并、二进制解析、代码大纲、依赖审计、文档抽取、精确编辑、事务多文件编辑、文件信息/glob/grep、HTTP 请求与安全头、知识库增删查、MCP 发现/调用、音乐分析、安全审计。
+- 修复 `dependency_audit` 只读 lock、没有 `package-lock.json` 时把依赖报成 0 个的问题；现在无 lock 时按 `package.json` 声明版本查询，并去掉 `^`/`~` 前缀，跳过 git/workspace 等不可查询依赖。
+- OSV 在部分网络不可达时，`dependency_audit` 自动回退 npm 官方安全公告库；实测 lodash 4.17.20 命中 4 条 GHSA 漏洞，不再只给一句“未发现”。
+- 新增 `test/dependency-audit.test.js`，锁定无 lock 依赖收集、版本前缀清理与 dev 标记；工具回归证据写入 `tmp/tool-regression-0185/evidence.json`。
+- 全量测试、审计通过；版本号 0.1.85 → 0.1.86。
+
 ## 0.1.85 更新（研究链 P2：SearXNG 优先源、可选 reranker、来源关系、MCP Server）
 
 - 新增可选的 SearXNG 优先源：设置里勾选并填实例地址后，本轮优先走 `/<search?format=json>`，同轮不再重复打 Bing/360/DDG；实例返回空结果或报错时自动回退 Bing + DuckDuckGo，并在检索台账里记录回退原因。
