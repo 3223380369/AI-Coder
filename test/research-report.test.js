@@ -56,7 +56,7 @@ function json(obj) { return JSON.stringify(obj); }
       }
       if (sys.includes('主研究智能体')) return '官方文档是 docs.openalex.org [L1]，网页也可见 [1]。';
       if (sys.includes('研究批判')) {
-        return json({ unsupported: [], contradictions: [], missing: ['未核对中文镜像站'] });
+        return json({ unsupported: [], contradictions: [{ claim: '文档地址既是 docs.openalex.org 又是 help.openalex.org', explanation: '两处地址口径不一致' }], missing: ['未核对中文镜像站'] });
       }
       return '';
     },
@@ -68,6 +68,8 @@ function json(obj) { return JSON.stringify(obj); }
   assert.strictEqual(r.localSources[0].n, 'L1');
   assert.ok(r.critic && r.critic.length === 1, '应跑 1 轮批判复核');
   assert.ok(r.critic[0].missing.includes('未核对中文镜像站'), '批判结论应被解析');
+  assert.ok(r.critic[0].contradictions.length === 1 && typeof r.critic[0].contradictions[0] === 'string', '对象式矛盾必须转成可读文本');
+  assert.ok(r.critic[0].contradictions[0].includes('文档地址'), '矛盾文本不能丢内容');
   assert.ok(r.output.includes('批判性复核'), '正文应带批判复核段');
   assert.ok(r.report && r.report.md && fs.existsSync(r.report.md), '必须落盘 Markdown 报告');
   const md = fs.readFileSync(r.report.md, 'utf8');

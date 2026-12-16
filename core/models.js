@@ -342,7 +342,12 @@ class LlamaService extends EventEmitter {
     }
 
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const userData = require('electron').app.getPath('appData');
+    // MCP/Node 直跑时没有 Electron app，回退到系统 APPDATA，日志仍写到 AICoder/logs。
+    let userData = process.env.APPDATA || path.join(os.homedir(), '.config');
+    try {
+      const el = require('electron');
+      if (el && el.app && typeof el.app.getPath === 'function') userData = el.app.getPath('appData');
+    } catch (_) {}
     const logDir = path.join(userData, 'AICoder', 'logs');
     fs.mkdirSync(logDir, { recursive: true });
     this.logFile = path.join(logDir, `${kind || 'chat'}-${stamp}.log`);

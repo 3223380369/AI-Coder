@@ -49,9 +49,23 @@ function pickJson(text) {
   return null;
 }
 
+function criticText(x) {
+  if (x == null) return '';
+  if (typeof x === 'string') return x.trim();
+  if (typeof x === 'number' || typeof x === 'boolean') return String(x);
+  if (typeof x === 'object') {
+    const parts = ['claim', 'statement', 'explanation', 'detail', 'reason', 'evidence', 'sources', 'refs']
+      .map(k => x[k]).filter(v => v != null && v !== '')
+      .map(v => Array.isArray(v) ? v.join(',') : String(v));
+    if (parts.length) return parts.join('：').slice(0, 600);
+    try { return JSON.stringify(x).slice(0, 600); } catch (_) { return ''; }
+  }
+  return String(x);
+}
+
 function asList(v) {
-  if (Array.isArray(v)) return v.map(x => String(x || '').trim()).filter(Boolean);
-  const s = String(v || '').trim();
+  if (Array.isArray(v)) return v.map(criticText).filter(Boolean);
+  const s = criticText(v);
   return s ? [s] : [];
 }
 

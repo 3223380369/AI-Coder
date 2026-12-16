@@ -8,6 +8,7 @@
 - 新增 stdio MCP Server `scripts/mcp-server.js`（`npm run mcp`）：向外部 Agent 暴露 `deep_research` 工具，参数含 question/depth/max_sources/critic_rounds/kb_results，复用桌面版的检索链、报告落盘与设置；模型地址默认 `http://127.0.0.1:<modelPort>`，可用 `AICODER_MODEL_BASE` 覆盖。
 - 设置页新增 SearXNG 地址、Reranker 地址；全量设置默认字段 194 → 196。
 - 新增 `test/search-adapters.test.js`（假 SearXNG/reranker 服务，验证优先源与重排真实生效）与 `test/mcp-server.test.js`（initialize/tools.list/tools.call 契约）。
+- 前台跑真实研究时修掉两个新暴露的问题：批判复核返回对象式矛盾时报告曾显示 `[object Object]`，现在统一转成“断言：说明”的可读文本并加回归测试；MCP 直跑没有 Electron `app`，模型日志目录改为回退 `APPDATA`，搜索辅助模型不再报 `getPath` 不可用。
 - 全量测试、审计通过；版本号 0.1.84 → 0.1.85。
 
 ## 0.1.84 更新（研究链 P1：本地知识库证据、报告落盘、批判复核）
