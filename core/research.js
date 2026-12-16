@@ -997,7 +997,7 @@ function sourceBlock(items, opts) {
     const snippet = clipText(it.snippet || '', Math.min(400, maxChars));
     const body = String(it.text || '').slice(0, maxChars);
     const title = clipText(it.title, 180);
-    let part = `[${i + 1}] ${title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source} · 可信度 ${it.score || 0}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
+    let part = `[${i + 1}] ${title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
     let n = Buffer.byteLength(part, 'utf8');
     if (!parts.length && n > maxBytes) { part = part.slice(0, maxBytes); n = Buffer.byteLength(part, 'utf8'); }
     if (!parts.length || bytes + n <= maxBytes) { parts.push(part); bytes += n; }

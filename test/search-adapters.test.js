@@ -54,6 +54,9 @@ function html(title, body) {
   assert.strictEqual(r.items[0].url, 'https://b.example.com/doc', 'reranker 应把 B 排到第一：' + r.items.map(x => x.url).join(','));
   assert.ok(r.items.every(x => x.source === 'searxng'), '来源应标记 searxng');
   assert.ok(r.ledger.sources.searxng && r.ledger.sources.searxng.ok, 'ledger 应记录 searxng');
+  const block = research.sourceBlock(r.items, { maxChars: 500 });
+  assert.ok(!/可信度/.test(block), '来源块不能把排序分标成“可信度”');
+  assert.ok(block.includes('[1]'), '来源块应保留引用编号');
   server.close();
   console.log('search adapters checks passed');
 })().catch(e => { console.error(e); process.exit(1); });
