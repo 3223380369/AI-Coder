@@ -155,3 +155,8 @@ node D:\codeagent\tmp\mcp-thirdparty-client.mjs
 - `npm run tools:regression:all`：依次跑三批。
 
 仍未随包开箱即用的外部依赖：SearXNG、reranker、MusicGen/ACE-Step、Docker/WSL。它们不是“代码没写”，而是需要用户自建服务或安装运行时；工具在未配置时会明确报错，不会伪造结果。
+
+补充：专用 ASR 子模型也做了真实测试（不是只测内置 sherpa）：
+
+- `audio_transcribe` 指定 `engine=asr`，启动设置里的 `Qwen2.5-Omni-3B-Q4_K_M` + `mmproj-omni-q8`，对同一段中文 TTS 返回“这是一段本地语音回归测试，编号7391。”，引擎返回“专用语音模型”。
+- 该路径跑完已确认 18084 端口释放，没有残留推理进程。
