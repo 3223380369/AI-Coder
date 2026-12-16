@@ -3,6 +3,8 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const tool = require('../tools/image_generate');
+const { DEFAULTS } = require('../core/settings-schema');
+assert.strictEqual(DEFAULTS.imageInfoChartLocal, true, '中文信息图本地排版应默认开启');
 
 (async () => {
   const ws = path.join(__dirname, '..', 'tmp', 'unit-info-card');

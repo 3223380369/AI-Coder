@@ -1401,6 +1401,7 @@ function fillSettings() {
   $('#setResearchKbToRemote').checked = !!s.researchKbToRemote;
   $('#setImageMaxSide').value = s.imageMaxSide == null ? 2048 : s.imageMaxSide;
   $('#setImageMaxCount').value = s.imageMaxCount == null ? 4 : s.imageMaxCount;
+  $('#setImageInfoChartLocal').checked = s.imageInfoChartLocal !== false;
   $('#setImageMaxSteps').value = s.imageMaxSteps == null ? 150 : s.imageMaxSteps;
   $('#setVideoMaxW').value = s.videoMaxWidth == null ? 3840 : s.videoMaxWidth;
   $('#setVideoMaxH').value = s.videoMaxHeight == null ? 2160 : s.videoMaxHeight;
@@ -2061,6 +2062,7 @@ function collectSettings() {
     imageFallbackModel: $('#setImageFallbackModel').value.trim() || 'flux',
     imageFallbackKey: $('#setImageFallbackKey').value.trim(),
     imageTimeoutSec: Number($('#setImageTimeout').value) || 90,
+    imageInfoChartLocal: $('#setImageInfoChartLocal').checked,
     imageSampler: $('#setImageSampler').value.trim() || 'Euler a',
     imageMaxSide: Number($('#setImageMaxSide').value) || 0,
     imageMaxCount: Number($('#setImageMaxCount').value) || 1,

@@ -227,3 +227,11 @@ node D:\codeagent\tmp\mcp-thirdparty-client.mjs
 - 旁白 `narration-1797437705805.wav` 5,144,396 字节，实测 `Duration: 00:01:56.65`，视频不再被短旁白截断。
 - 会话最终 assistant 文本：`【媒体产物】- 图片1：out\信息图-1.png - 图片2：out\信息图-2.png - 视频：out\长任务短片.mp4`。
 - 前台截图显示右下角 `v0.2.6`，模型已加载，端口 18080，ctx 16384，工具轨迹三次全部“完成”，视频播放器显示 `0:00 / 2:00`。
+
+- GitHub: 0.2.6 源码已通过 Git Data API 推送到 `liuben3223380369-ops/AI-Coder`，提交 `5bd79198c2aae46d8936008eca5db12d5ec85edd`。
+
+## 15. 0.2.7 设置开关前台验证（2026-12-17 00:31）
+
+- 便携包 `AI码匠-0.2.7-win-x64.exe` 前台启动，设置 → 执行与媒体 → “中文信息图优先本地排版”复选框可见且默认勾选。
+- 点击“保存设置”后提示 `已保存 · 00:31:15`；读取 `settings.json`，`imageInfoChartLocal=true`，证明 UI 读写与默认值已接通。
+- `npm test` 的 `image-info-card` 断言默认值为 true；0.2.6 的两张图、两分钟视频、1:56 旁白证据仍保留。

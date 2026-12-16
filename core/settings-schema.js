@@ -147,6 +147,7 @@ const DEFAULTS = {
   imageMaxCount: 4,
   imageMaxSteps: 150,
   imageTimeoutSec: 90,
+  imageInfoChartLocal: true,
   videoMaxWidth: 3840,
   videoMaxHeight: 2160,
   videoMaxFps: 60,

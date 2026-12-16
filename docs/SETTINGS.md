@@ -75,6 +75,7 @@
 | `downloadCapMb` | 0 | 下载上限；0=按磁盘余量 |
 | `imageApiUrl` / `imageApiKey` / `imageApiModel` / `imageSampler` | 空 / Euler a | SD WebUI |
 | `imageFallback` / `imageFallbackModel` / `imageFallbackKey` | true / flux / 空 | 免密在线图像 |
+| `imageInfoChartLocal` | true | 中文信息图/图表优先生成 PNG 本地排版 |
 | `imageMaxSide` / `imageMaxCount` / `imageMaxSteps` | 2048 / 4 / 150 | 图像边界；边长 0=不限 |
 | `videoMaxWidth` / `videoMaxHeight` / `videoMaxFps` | 3840 / 2160 / 60 | 视频边界；0=不限 |
 | `videoMaxDuration` / `videoMaxScenes` | 60 / 6 | 视频时长与分镜数 |
