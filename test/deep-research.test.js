@@ -45,7 +45,7 @@ async function runWithAnswer(answer, repair, repairAttempts) {
           non_goals: ['不展开无关背景'],
           subquestions: [
             { question: '事实 A 是什么', search_query: 'fact A official', purpose: '支撑结论 A', expected_evidence: '官方文档或一手来源' },
-            { question: '事实 B 是什么', search_query: 'fact B independent', purpose: '支撑结论 B', expected_evidence: '独立来源交叉核对' },
+            { question: '事实 B 是什么', search_query: 'fact B independent', purpose: '支撑结论 B', expected_evidence: '独立来源交叉核对，优先论文或官方文档' },
           ],
         });
       }

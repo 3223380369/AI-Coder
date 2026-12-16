@@ -204,7 +204,7 @@ module.exports = {
           pages: profile.pages,
           maxResults: maxSources,
           budget: profile.budget,
-          academic: wantsAcademic(s.question, s.search_query, s.expected_evidence),
+          academic: wantsAcademic(s.question, s.search_query),
         });
         return { i, s, items: (r.items || []).slice(0, maxSources), error: '' };
       } catch (e) {
@@ -268,7 +268,7 @@ module.exports = {
             pages: profile.pages,
             maxResults: maxSources,
             budget: profile.budget,
-            academic: wantsAcademic(g.question, g.search_query, g.reason),
+            academic: wantsAcademic(g.question, g.search_query),
           });
           return { i, g, items: (r.items || []).slice(0, maxSources), error: '' };
         } catch (e) {
