@@ -57,8 +57,12 @@ module.exports = {
     }
     const a = ['-hide_banner', '-nostdin', '-y'].concat(inputs);
     a.push('-filter_complex', filter, '-map', outLabel, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
-    if (audio) a.push('-map', String(imgs.length) + ':a', '-c:a', 'aac', '-shortest');
-    else a.push('-t', String(imgs.length * dur));
+    if (audio) {
+      // -shortest 会让视频被短旁白截断（用户要两分钟，TTS 只有二十秒时只剩二十秒）。
+      // 旁白不够长时用 apad 补静音，再由 -t 精确收在要求的画面总时长。
+      a.push('-map', String(imgs.length) + ':a', '-c:a', 'aac', '-af', 'apad');
+    }
+    a.push('-t', String(imgs.length * dur));
     a.push(out);
     const r = await run(media.ffmpegPath, a, { timeout: 30 * 60, cap: 16000 });
     if (!r.ok || !fs.existsSync(out)) return { ok: false, output: '合成失败：' + (r.stderr || r.error || '').split(/\r?\n/).slice(-6).join(' | ') };

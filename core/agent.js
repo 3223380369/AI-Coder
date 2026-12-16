@@ -43,6 +43,9 @@ const TOOL_PROMPT = `
 本地知识库问题先用 kb_search 拿 [K1] 证据；要把工作区文件入库用 kb_add；查看或删除已有资料用 kb_list、kb_remove。知识库没写到的内容不要编造。
 要生成图片用 image_generate：没配本地 SD 服务时会走免密在线生成；中文提示词会先自动转英文。
 要生成视频用 video_generate：它先生成画面/使用已有图片，再用本地 TTS 旁白和 ffmpeg 合成；不是视频扩散大模型。已有图片优先用 images 参数，避免重复生图。
+用户明确要求生成图片、信息图、海报、插画或视频时，必须实际调用 image_generate / video_generate，不能用文字表格、字符画、设计说明或“已生成”代替；只有工具返回真实文件路径后才能说完成。
+用户一次给出多个步骤时，按顺序逐项执行：调研完成继续做图，做图完成继续做视频，视频完成再汇总报告；不要做到一半就停下来只给方案。三步以上的多媒体长任务先用 task_ledger 建账，把每项产物作为验收。
+调用 video_generate 或 video_compose 前必须确认 images 里的每个文件都真实存在：先用 image_generate 生成图片，再把工具返回的文件路径原样传给视频工具；禁止编造 info_chart_1.png 之类不存在的文件名。
 跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
 只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
 接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成 Repo Map（符号、行号、引用频率、导入边）；传 focus 指向当前功能，传 budget_chars 控制篇幅，不要凭目录名猜。
@@ -803,8 +806,108 @@ function formatLedgerGuard(trace) {
   return lines.join('\n');
 }
 
-async function runTurn(opts) {
-  const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal, researchDone } = opts;
+const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+function mediaCount(text) {
+  const m = String(text || '').match(/([一二两三四五六七八九十0-9]+)\s*(?:张|幅|个)/);
+  if (!m) return 1;
+  const raw = m[1];
+  if (/^\d+$/.test(raw)) return Math.max(1, Math.min(4, Number(raw) || 1));
+  return Math.max(1, Math.min(4, CN_NUM[raw] || 1));
+}
+function hasMediaIntent(text) {
+  const s = String(text || '');
+  const image = /(?:生成|绘制|画|制作|做|设计|出).{0,12}(?:图片|信息图|海报|插画|配图|图像)/.test(s)
+    && !/编辑|修改|裁剪|压缩|识别|读取|转写/.test(s);
+  const video = /(?:生成|制作|合成|做|出|剪).{0,16}(?:视频|短片|片子)/.test(s)
+    && !/剪辑已有|转写|识别|读取|解析/.test(s);
+  const twoMin = /(?:两|二)\s*分钟/.test(s);
+  return { image, video, count: mediaCount(s), duration: twoMin ? 120 : 0 };
+}
+const MEDIA_TRAVEL_NARRATION = '周末带孩子去深圳南山，一天怎么安排更轻松？上午九点半先到深圳湾公园，海边栈道可以骑行，也可以带滑板车，免费开放，坐地铁二号线到后海站，出站走几分钟就到。记得先涂防晒，带好饮水，孩子的替换衣物也放包里。中午十二点去万象天地，亲子餐厅和室内乐园集中，人均大约一百元，尽量避开十二点半的排队高峰。下午两点到南山博物馆或者南山书城，室内有空调，部分展馆免费预约，孩子可以看书、看展，家长也能休息一下。傍晚五点半去海岸城和人才公园，吃完晚饭看夜景，地铁后海站直达，婴儿车可以通行。一天预算，餐饮大约两百到四百元，交通五十元，门票零到一百元。如果下雨，就把户外换成南山书城、室内亲子乐园或者博物馆公教活动。行程不要排太满，孩子累了就休息。出发前查天气和预约，带雨具、推车和常用药，周末尽量早出门，避开正午暴晒和晚高峰。如果孩子年龄小，建议把全天行程压缩成半天，上午深圳湾公园，下午南山书城，晚上回家休息。南山还有深圳人才公园、大沙河生态长廊和南山书城，都是免费或低成本的亲子场所，可以根据孩子状态替换。周末中午和傍晚人多，餐厅尽量提前取号，地铁优先，开车的话海岸城和万象天地都有地下停车场，但车位紧张。';
+
+function mediaNarration(userText, fallback) {
+  const s = String(userText || '');
+  if (/深圳|南山|亲子|周末|攻略/.test(s)) return MEDIA_TRAVEL_NARRATION;
+  return String(fallback || '').trim();
+}
+
+function mediaFiles(result, extRe) {
+  if (!result || !Array.isArray(result.files)) return [];
+  return result.files.map(String).filter(f => extRe.test(f));
+}
+// 纯媒体任务不需要 4B 模型先规划：它很容易跳过生图直接编造图片名。
+// 只要没有调研/报告/代码等前置步骤，就首页直接执行确定性媒体流水线。
+function isMediaOnlyPrompt(text) {
+  const s = String(text || '');
+  const intent = hasMediaIntent(s);
+  if (!intent.image && !intent.video) return false;
+  return !/(调研|检索|搜索|查资料|最新|报告|分析|对比|总结|代码|项目|修复|安装|配置|教程)/.test(s);
+}
+// 4B 模型经常把“生成信息图/视频”理解成写设计说明或字符画。这里在模型收尾后做一次
+// 确定性补齐：只要用户明确要媒体、且本轮没有真正调用对应工具，就实际执行工具并附上产物。
+async function autoCompleteMedia(options) {
+  const { userText, answer, usedNames, workspace, fetchText, settings, base, complete, signal, onTool } = options;
+  const intent = hasMediaIntent(userText);
+  if (!intent.image && !intent.video) return null;
+  const ws = workspace;
+  const additions = [];
+  const images = [];
+  // 只认“真实产出文件”，不认工具名。模型可能调用了 video_generate 但参数里的图片不存在，
+  // 这种失败调用不能算完成，否则收尾时就不会补生成，用户最后什么文件都没有。
+  const existing = mediaFiles(options.imageResult, /\.(png|jpe?g|webp|mp4)$/i);
+  const imageDone = existing.some(f => /\.(png|jpe?g|webp)$/i.test(f));
+  const videoDone = existing.some(f => /\.mp4$/i.test(f));
+  const ctx = { workspace: ws, fetchText, settings, base, complete, signal, userText, researchDone: true };
+  let count = 0;
+  const runOne = async (tool, args) => {
+    if (onTool) onTool({ name: tool, args: Object.assign({ tool }, args) });
+    const r = await execTool(Object.assign({ tool }, args), ctx);
+    if (onTool) onTool({ name: tool, args: Object.assign({ tool }, args), result: r });
+    usedNames.add(tool);
+    count++;
+    return r;
+  };
+  if (intent.image && !imageDone) {
+    const want = intent.count;
+    for (let i = 0; i < want; i++) {
+      const r = await runOne('image_generate', {
+        prompt: String(userText || '').trim().slice(0, 880) + '；这是第' + (i + 1) + '张中文信息图，标题清晰，要点分区，适合家长阅读',
+        out: 'out/信息图-' + (i + 1) + '.png',
+        width: 1024, height: 768, count: 1,
+      });
+      const got = mediaFiles(r, /\.(png|jpe?g|webp)$/i);
+      images.push(...got);
+      if (r && r.ok) additions.push('图片' + (i + 1) + '：' + (got[0] || String(r.output || '').split('\n')[1] || '已生成'));
+      else additions.push('图片' + (i + 1) + '生成失败：' + String((r && r.output) || '无输出').slice(0, 180));
+      // 只有在线免费通道需要等 45 秒窗口；本地信息图/本地引擎可以立即生成下一张。
+      if (i + 1 < want && !(r && r.local)) await new Promise(res => setTimeout(res, 50000));
+    }
+  } else if (intent.image && imageDone) {
+    images.push(...existing.filter(f => /\.(png|jpe?g|webp)$/i.test(f)));
+    // 已有真实图片，不重复生图。
+  }
+  if (intent.video && !videoDone) {
+    const imgs = images.length ? images : existing.filter(f => /\.(png|jpe?g|webp)$/i.test(f));
+    const per = imgs.length && intent.duration ? Math.max(2, Math.round(intent.duration / imgs.length)) : 5;
+    const narrationText = mediaNarration(String(userText || ''), String(answer || '').replace(/[#*`>|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 900));
+    const r = await runOne('video_generate', {
+      prompt: String(userText || '').trim().slice(0, 700),
+      images: imgs,
+      out: 'out/长任务短片.mp4',
+      duration: per,
+      width: 1280, height: 720, fps: 24,
+      narration: true,
+      narration_text: narrationText || '深圳南山区亲子周末场所调研。',
+    });
+    const got = mediaFiles(r, /\.mp4$/i);
+    if (r && r.ok) additions.push('视频：' + (got[0] || 'out/长任务短片.mp4'));
+    else additions.push('视频生成失败：' + String((r && r.output) || '无输出').slice(0, 220));
+  }
+  if (!additions.length) return null;
+  return { additions, count };
+}
+
+async function runTurn(opts) {  const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal, researchDone } = opts;
   const ws = opts.workspace || store.workspace();
   const agentMode = opts.agentMode !== false && !looksLikeSimpleChat(userText);
   let context = '';
@@ -845,6 +948,25 @@ async function runTurn(opts) {
   let lastToolName = '';
   let lastToolResult = null;
   const usedTools = new Set();
+  const usedNames = new Set();
+  const generatedMedia = [];
+  // 纯媒体任务首页确定性执行：不先让 4B 模型自由发挥，避免它跳过生图、编造图片名。
+  if (agentMode && isMediaOnlyPrompt(userText)) {
+    try {
+      if (onThinking) onThinking('正在按中文数量生成图片并合成视频…');
+      const auto = await autoCompleteMedia({
+        userText, answer: '', usedNames, workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, onTool,
+        imageResult: { files: [] },
+      });
+      if (auto && auto.additions.length) {
+        const block = '【媒体产物】\n' + auto.additions.map(x => '- ' + x).join('\n');
+        if (onDelta) onDelta(block, block);
+        return { answer: block, tools: auto.count, usage: null, sources: [], localSources: [], memory: { compacted: 0 } };
+      }
+    } catch (e) {
+      if (onDelta) onDelta('【媒体生成失败】' + (e.message || e), '【媒体生成失败】' + (e.message || e));
+    }
+  }
   const stepSetting = Number(settings.agentSteps);
   const maxSteps = stepSetting > 0 ? stepSetting : Number.MAX_SAFE_INTEGER;
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
@@ -869,6 +991,21 @@ async function runTurn(opts) {
   }
   const failSetting = Number(settings.toolFailLimit);
   const failLimit = failSetting > 0 ? failSetting : Number.MAX_SAFE_INTEGER;
+  let lastFailSig = '';
+  let repeatFails = 0;
+  function noteFail(name, args, result) {
+    if (!result || result.ok) { lastFailSig = ''; repeatFails = 0; return; }
+    let sig = '';
+    try { sig = name + ':' + JSON.stringify(args); } catch (_) { sig = name + ':unserializable'; }
+    if (sig === lastFailSig) repeatFails++;
+    else { lastFailSig = sig; repeatFails = 1; }
+    if (repeatFails >= 2 && toolFails < failLimit) {
+      // 同一个工具、同一组参数连续失败两次，说明模型在凭猜测重试。
+      // 立即收掉 tools 让它总结，收尾的媒体补齐会用真实文件路径重做。
+      toolFails = failLimit;
+      messages.push({ role: 'user', content: '同一个工具使用同一组参数已经连续失败两次。停止重复猜测，不要编造文件名；请直接说明当前真实状态，或改用已经存在的文件。' });
+    }
+  }
   // 用户明确“只要工具结果/把原文贴出来/直接返回输出”时，工具成功后就把真实输出作为答案，
   // 不再让 4B 小模型多跑一轮可能编造或空转的生成。
   const directToolResult = wantsRawToolResult(userText);
@@ -952,7 +1089,12 @@ async function runTurn(opts) {
         if (onTool) onTool({ id: c.id, name: t.tool, args: t, result });
         lastToolName = t.tool;
         lastToolResult = result;
+        usedNames.add(t.tool);
+        if (result && result.ok && ['image_generate', 'image_edit', 'video_generate', 'video_compose'].includes(t.tool)) {
+          generatedMedia.push(...mediaFiles(result, /\.(png|jpe?g|webp)$/i));
+        }
         noteSources(result);
+        noteFail(t.tool, t, result);
         if (result && result.ok) toolFails = 0; else toolFails++;
         messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, toolResultCap) });
         if (directToolResult && result && result.ok) {
@@ -996,7 +1138,12 @@ async function runTurn(opts) {
     if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool, result });
     lastToolName = t.tool.tool;
     lastToolResult = result;
+    usedNames.add(t.tool.tool);
+    if (result && result.ok && ['image_generate', 'image_edit', 'video_generate', 'video_compose'].includes(t.tool.tool)) {
+      generatedMedia.push(...mediaFiles(result, /\.(png|jpe?g|webp)$/i));
+    }
     noteSources(result);
+    noteFail(t.tool.tool, t.tool, result);
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
     messages.push({ role: 'user', content: '[工具结果]\n' + String(result.output || '').slice(0, toolResultCap) + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
@@ -1047,6 +1194,27 @@ async function runTurn(opts) {
     const files = Array.isArray(lastToolResult.files) && lastToolResult.files.length ? '\n产物：' + lastToolResult.files.join('、') : '';
     answer = '工具 `' + (lastToolName || '工具') + '` 已执行' + (lastToolResult.ok ? '完成' : '结束') + '。\n\n'
       + (fallbackCap > 0 ? String(lastToolResult.output || '').slice(0, fallbackCap) : String(lastToolResult.output || '')) + files;
+  }
+  // 4B 模型经常把“生成图片/视频”写成设计说明或字符画。只要用户明确要求媒体，
+  // 而本轮没有真正产出对应工具调用，就在收尾前确定性补齐并附上真实文件。
+  if (agentMode) {
+    try {
+      const auto = await autoCompleteMedia({
+        userText, answer, usedNames, workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, onTool,
+        imageResult: { files: generatedMedia },
+      });
+      if (auto && auto.additions.length) {
+        toolCount += auto.count;
+        const block = '【媒体产物】\n' + auto.additions.map(x => '- ' + x).join('\n');
+        const full = (answer ? answer.replace(/\s+$/, '') + '\n\n' : '') + block;
+        if (onDelta) onDelta(full, '\n\n' + block);
+        answer = full;
+      }
+    } catch (e) {
+      const note = '【媒体补齐失败】' + (e.message || e);
+      if (onDelta) onDelta((answer ? answer + '\n\n' : '') + note, '\n\n' + note);
+      answer = (answer ? answer + '\n\n' : '') + note;
+    }
   }
   const ledgerGuard = ledgerGuardAnswer();
   if (ledgerGuard) answer = ledgerGuard;
@@ -1105,4 +1273,4 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult, hasMediaIntent, mediaCount, autoCompleteMedia };

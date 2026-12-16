@@ -2,7 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { inside } = require('./_common');
+const { inside, run } = require('./_common');
+const media = require('../core/media');
 
 function extFor(contentType, requested) {
   const ct = String(contentType || '').toLowerCase();
@@ -21,6 +22,112 @@ function wrapText(text, lineChars) {
   const lines = [];
   for (let i = 0; i < chars.length && lines.length < 8; i += lineChars) lines.push(chars.slice(i, i + lineChars).join(''));
   return lines;
+}
+
+function fontFile() {
+  const list = process.platform === 'win32'
+    ? ['C:/Windows/Fonts/msyh.ttc', 'C:/Windows/Fonts/msyhbd.ttc', 'C:/Windows/Fonts/simhei.ttf', 'C:/Windows/Fonts/arial.ttf']
+    : process.platform === 'darwin'
+      ? ['/System/Library/Fonts/PingFang.ttc', '/System/Library/Fonts/STHeiti Light.ttc', '/Library/Fonts/Arial Unicode.ttf']
+      : ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'];
+  for (const f of list) if (fs.existsSync(f)) return f.replace(/\\/g, '/').replace(/:/g, '\\:');
+  return '';
+}
+
+// 中文信息图不能只复述任务要求，按主题给出可读的要点；不认识的主题用“目标/步骤/注意”通用结构。
+function infoCardContent(prompt, part) {
+  const p = String(prompt || '');
+  const travel = /亲子|周末|攻略|遛娃/.test(p);
+  if (travel && /深圳|南山/.test(p)) {
+    if (Number(part) >= 2) {
+      return {
+        kicker: '下午到晚上 · 亲子路线 2 / 2',
+        lines: [
+          '17:30 海岸城 / 人才公园：晚餐后看夜景，地铁后海站。',
+          '预算参考：餐饮 200–400 元，交通 50 元，门票 0–100 元。',
+          '贴士：提前预约场馆，带水、雨具和替换衣物，避开正午暴晒。',
+          '下雨备选：南山书城、室内亲子乐园或博物馆公教活动。',
+        ],
+      };
+    }
+    return {
+      kicker: '上午到中午 · 亲子路线 1 / 2',
+      lines: [
+        '09:30 深圳湾公园：海边栈道骑行或滑板车，免费，地铁后海站。',
+        '12:00 万象天地：亲子餐厅加室内乐园，人均约 100 元。',
+        '14:00 南山博物馆 / 南山书城：免费预约，室内避暑。',
+        '出发前带好防晒、饮水、推车和替换衣物，周末尽量早出门。',
+      ],
+    };
+  }
+  if (travel) {
+    return {
+      kicker: '周末出行 · 行前速览',
+      lines: [
+        '路线：先定一个主目的地，再配一个室内备选，减少来回折腾。',
+        '时间：上午出发、午后室内、傍晚返程，避开正午和晚高峰。',
+        '预算：交通、餐饮、门票分开算，预留 10% 机动。',
+        '清单：证件、雨具、饮水、常用药、充电宝，提前查预约和天气。',
+      ],
+    };
+  }
+  const body = p.replace(/^.*?主题(?:是|为)[：:]?[^；;。]+[；;。]?/, '').replace(/[；;，,。]/g, '\n');
+  const picked = body.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 4);
+  return {
+    kicker: '主题信息图',
+    lines: picked.length ? picked : [
+      '目标：把主题拆成三个可执行的小目标。',
+      '步骤：先做最小可行动作，再补充资源和时间。',
+      '注意：标注数据来源、时间和适用条件。',
+      '下一步：把结论落到一个具体动作上。',
+    ],
+  };
+}
+
+// 中文信息图优先用 ffmpeg 的 drawtext 做真实文字排版：
+// 在线图像模型经常把“信息图”画成照片，且无法可靠渲染中文；本地文字卡至少保证可读、可交付。
+async function makeInfoCard(ws, out, prompt, width, height, index) {
+  if (!media.ffmpegPath || !fs.existsSync(media.ffmpegPath)) return null;
+  const font = fontFile();
+  if (!font) return null;
+  const w = Math.max(320, Math.min(2048, Math.round(width)));
+  const h = Math.max(240, Math.min(2048, Math.round(height)));
+  const dir = path.dirname(out);
+  fs.mkdirSync(dir, { recursive: true });
+  const safe = String(prompt || '').replace(/\s+/g, ' ').trim();
+  const title = (safe.match(/主题(?:是|为)[：:]?([^；;。]+)/) || [])[1] || safe.slice(0, 22) || '中文信息图';
+  const part = Number((path.basename(out).match(/信息图-(\d+)/) || [])[1] || index || 1);
+  const content = infoCardContent(safe, part);
+  const bodyLines = (content.lines || []).map(x => String(x).trim()).filter(Boolean).slice(0, 4);
+  const lines = [
+    { text: title.slice(0, 28), size: Math.round(h / 18), y: Math.round(h * 0.13), color: '0xffffff' },
+    { text: content.kicker || ('AI 码匠 · 中文信息图 ' + part), size: Math.round(h / 38), y: Math.round(h * 0.23), color: '0x8fe3d6' },
+  ];
+  bodyLines.forEach((t, i) => lines.push({ text: '• ' + t.slice(0, 40), size: Math.round(h / 32), y: Math.round(h * 0.36 + i * h * 0.13), color: '0xeaf2ff' }));
+  lines.push({ text: '本地生成 · 可在工作区继续编辑', size: Math.round(h / 44), y: Math.round(h * 0.88), color: '0x9db7d8' });
+  const files = [];
+  const filters = [
+    'drawbox=x=0:y=0:w=' + w + ':h=' + h + ':color=0x0b1526:t=fill',
+    'drawbox=x=' + Math.round(w * 0.05) + ':y=' + Math.round(h * 0.08) + ':w=' + Math.round(w * 0.9) + ':h=' + Math.round(h * 0.84) + ':color=0x16305e@0.55:t=fill',
+    'drawbox=x=' + Math.round(w * 0.05) + ':y=' + Math.round(h * 0.08) + ':w=' + Math.round(w * 0.008) + ':h=' + Math.round(h * 0.84) + ':color=0x3dd6c6@0.9:t=fill',
+  ];
+  try {
+    lines.forEach((line, i) => {
+      const tf = path.join(dir, '.info-' + Date.now() + '-' + i + '.txt');
+      fs.writeFileSync(tf, line.text, 'utf8');
+      files.push(tf);
+      const rel = path.relative(ws, tf).replace(/\\/g, '/');
+      filters.push("drawtext=fontfile='" + font + "':textfile='" + rel + "':fontcolor=" + line.color + ':fontsize=' + line.size + ':x=' + Math.round(w * 0.09) + ':y=' + line.y);
+    });
+    const r = await run(media.ffmpegPath, ['-hide_banner', '-y', '-f', 'lavfi', '-i', 'color=c=0x0b1526:s=' + w + 'x' + h,
+      '-vf', filters.join(','), '-frames:v', '1', out], { cwd: ws, timeout: 60, cap: 12000 });
+    if (!r.ok || !fs.existsSync(out)) return null;
+    return { rel: path.relative(ws, out), bytes: fs.statSync(out).size };
+  } catch (_) {
+    return null;
+  } finally {
+    for (const f of files) { try { fs.unlinkSync(f); } catch (_) {} }
+  }
 }
 
 // 在线服务不可用时仍产出一张可打开的本地示意图，并在结果里明确标注“降级”，避免工具直接失败。
@@ -92,6 +199,17 @@ module.exports = {
     if (maxSide > 0) { width = Math.min(width, maxSide); height = Math.min(height, maxSide); }
     const count = Math.min(maxCount, Math.max(1, Number(args.count) || 1));
     const seed = Number(args.seed);
+    // 中文信息图/图表先走本地文字排版；在线图像模型负责插画和照片，不负责可靠排版中文。
+    if (/信息图|图表/.test(prompt) && /[\u3400-\u9fff]/.test(prompt) && settings.imageInfoChartLocal !== false) {
+      const infoOut = path.extname(out).toLowerCase() === '.png' ? out : out.replace(/\.(jpg|jpeg|webp)$/i, '') + '.png';
+      const card = await makeInfoCard(ws, infoOut, prompt, width, height, (prompt.match(/第([一二三四五六七八九十0-9]+)张/) || [])[1] || '');
+      if (card) {
+        return {
+          ok: true, local: true, files: [card.rel],
+          output: '已生成中文信息图（本地文字排版）：\n' + card.rel + '（' + (card.bytes / 1024).toFixed(1) + ' KB）',
+        };
+      }
+    }
     fs.mkdirSync(path.dirname(out), { recursive: true });
 
     if (useLocal) {

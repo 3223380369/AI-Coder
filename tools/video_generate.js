@@ -107,6 +107,8 @@ module.exports = {
     const imageAbs = [];
     const supplied = (Array.isArray(args.images) ? args.images : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, maxScenes);
     if (supplied.length) {
+      const svg = supplied.find(p => /\.svg$/i.test(p));
+      if (svg) return { ok: false, output: '图片格式不支持：' + svg + '。视频合成只接受 PNG/JPG/WEBP，请先转成 PNG 或 JPG。' };
       for (const p of supplied) {
         const abs = inside(ws, p);
         if (!fs.existsSync(abs)) return { ok: false, output: '图片不存在：' + p };
