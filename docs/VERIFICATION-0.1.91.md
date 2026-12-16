@@ -120,3 +120,38 @@ node D:\codeagent\tmp\mcp-thirdparty-client.mjs
 - IPC 契约 85 handler / 77 调用 / 4 事件。
 - 最终包 `D:\codeagent\pc\dist\AI码匠-0.1.98-win-x64.exe` 339078590 字节，`AI-Coder-0.1.98.exe` 同大小硬链接。
 
+
+## 10. 0.1.98 全 40 工具真实回归（2026-12-16）
+
+本轮把“40 个内置工具全量真实回归”的欠账补齐。所有结果来自工具真实执行，不是只跑单元测试；证据文件保存在 `D:\codeagent\tmp\tool-regression-0185`、`tool-regression-0199`、`tool-regression-0200`。
+
+| 批次 | 工具数 | 检查数 | 覆盖工具 | 结果 |
+|---|---:|---:|---|---|
+| 基线 harness | 20 | 27 | audio_edit、binary_inspect、code_outline、dependency_audit、document_extract、edit_file、file_info、glob_files、grep_files、http_audit、http_request、kb_add、kb_list、kb_search、kb_remove、mcp_list、mcp_call、multi_edit、music_analyze、security_audit | 27/27 通过 |
+| 扩展 harness | 13 | 18 | project_index、sandbox_doctor、tts_file、audio_transcribe、media_probe、image_edit、video_compose、video_edit、download_file、run_code、run_project、run_tests、task_ledger | 18/18 通过 |
+| 生成/模型 harness | 5 | 10 | image_generate、video_generate、music_generate、translate_text、code_task | 10/10 通过 |
+| APK 真实构建 | 1 | 1 | apk_build | 通过，产物 `D:\codeagent\build\out\AI-Coder-debug.apk` 29.45 MB |
+| 研究前台复测 | 1 | 1 | deep_research | 0.1.98 前台已完成，486690ms，7 条来源，引用校验通过 |
+
+关键实测细节：
+
+- `audio_transcribe`：Windows 离线 TTS 生成 4.8 秒中文音频，内置 sherpa-onnx Paraformer 离线转写为“这是一段本地语音回归测试编号七三九一”，耗时 1813ms。没有调用云端语音服务。
+- `image_edit` → `video_compose` → `video_edit` → `media_probe` 串联：真实生成 64×64 PNG、320×240 H.264 4 秒视频、1 秒裁剪视频，`media_probe` 读出 `width=320 height=240`。
+- `download_file`：用本机 127.0.0.1 临时 HTTP 服务返回 64KB 固定内容，落盘大小逐字节核对一致。
+- `run_code` / `run_project` / `run_tests`：真实在沙盒执行 Node 代码和 `npm test`，均返回 `TEST-OK-7391`，退出码 0。
+- `task_ledger`：完整走完建账 → 检查点 → `node accept.js` 真实验收 → 关闭 → 列表；验收证据绑定真实命令，不是模型自述。
+- `image_generate`：首次被 Pollinations 免费通道 402 限流（每网络 45 秒 1 张），等待窗口后真实返回 13.7KB JPG；失败时会降级为本地示意图并明确说明，不冒充 AI 生图。
+- `video_generate`：用已有两张图生成 2 画面、无旁白 mp4，真实落盘 4356 字节。
+- `music_generate`：本机没有安装 MusicGen/ACE-Step，本轮用本地 mock 服务验证完整 HTTP POST 契约、音频落盘和 15.7KB WAV 产物；真实音乐模型仍需要用户配置服务地址，未伪造音频。
+- `translate_text`：真实启动 Qwen3.5-4B Q8 主模型，英译中返回“构建已通过。保持 API 不变。”；写文件入口也通过。
+- `code_task` 基础链路：真实模型输出 planner/coder/reviewer 结果，默认 `apply=false` 不改盘。另做完整闭环：`force=true` 写入 `sum.js` + `test.js`，reviewer 复审 pass，`npm test` 退出码 0，输出 `TEST-SUM-OK`；证据 `D:\codeagent\tmp\code-task-full-0201\evidence.txt`。
+- `apk_build`：真实调用 `D:\codeagent\build.ps1`，JDK `E:\android-toolchain\jdk-17.0.21.1+2`、SDK `D:\codeagent\sdk`，签名后产出 29.45MB debug APK。
+
+新增可重复执行的脚本：
+
+- `npm run tools:regression`：基线 20 工具。
+- `npm run tools:regression:extended`：扩展 13 工具。
+- `npm run tools:regression:generative`：生成/模型 5 工具（会临时启动本地 llama.cpp，跑完停止）。
+- `npm run tools:regression:all`：依次跑三批。
+
+仍未随包开箱即用的外部依赖：SearXNG、reranker、MusicGen/ACE-Step、Docker/WSL。它们不是“代码没写”，而是需要用户自建服务或安装运行时；工具在未配置时会明确报错，不会伪造结果。

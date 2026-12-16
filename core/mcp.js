@@ -3,8 +3,19 @@
 // 最小但可用的 MCP stdio 客户端：连接用户配置的 MCP 服务器，列出工具并真实调用。
 // 不强行内置任何服务器；配置为空时完全不起进程。协议按 MCP 的换行分隔 JSON-RPC 处理。
 const { spawn } = require('child_process');
+const path = require('path');
 
 const sessions = new Map();
+
+// Windows 上 shell:true 会把带空格的绝对路径拆成多段（C:\Users\...\Doubao\User）。
+// 绝对 .exe 直接 CreateProcess 最稳；只有 .cmd/.bat 或 PATH 里的裸命令才需要 shell。
+function needsShell(command) {
+  if (process.platform !== 'win32') return false;
+  const cmd = String(command || '').trim();
+  if (/\.(cmd|bat)$/i.test(cmd)) return true;
+  if (path.isAbsolute(cmd)) return false;
+  return true;
+}
 
 function parseServers(raw) {
   const s = String(raw || '').trim();
@@ -40,7 +51,7 @@ function createSession(server, timeoutSec) {
         cwd: server.cwd || undefined,
         env: Object.assign({}, process.env, server.env),
         windowsHide: true,
-        shell: process.platform === 'win32',
+        shell: needsShell(server.command),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch (e) { reject(e); return; }

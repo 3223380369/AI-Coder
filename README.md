@@ -1,5 +1,13 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.99 更新（MCP 路径空格修复 + 40 工具全量回归）
+
+- 修复 Windows 上 MCP 服务器命令含空格时启动失败：`shell:true` 会把 `C:\Users\...\Doubao\User` 截断成 `C:\Users\Administrator\AppData\Local\Doubao\User` 并报“不是内部或外部命令”。现在绝对 `.exe` 直接 `CreateProcess`，只有 `.cmd/.bat` 或 PATH 裸命令才走 shell。
+- 新增 `tools:regression:extended`：13 个本地/沙盒工具真实执行，覆盖项目地图、沙盒体检、TTS、离线转写、媒体探测、图片编辑、视频合成/裁剪、下载、代码执行、项目测试、长任务台账。
+- 新增 `tools:regression:generative`：在线文生图、分镜视频、音乐服务契约、翻译、代码子智能体真实模型链；会临时启动本地 llama.cpp，跑完停止。
+- 新增 `tools:regression:all`：三批依次执行，对应 40 个内置工具的全量回归。
+- 本轮真实回归：基线 27/27、扩展 18/18、生成/模型 10/10、APK 构建 1/1、深度研究前台 1/1；40 个工具全部有当日实机证据。
+
 ## 0.1.98 更新（GitHub 一手正文进入研究证据）
 
 - 前台研究暴露出真实问题：问“llama.cpp 在 Windows 上编译需要哪些工具”，6 条来源全是仓库标题/简介，模型只能回答“证据不足”。
