@@ -292,9 +292,11 @@
                 <div class="card-head">
                   <h3>专用子模型 <span class="muted" style="font-size:11px;font-weight:400">每个角色独立选择 · 留空自动复用</span></h3>
                   <button id="btnSpecialAdvice" class="small-btn">按本机自动推荐</button>
+                  <button id="btnSpecialAddFile" class="small-btn">添加模型文件</button>
+                  <button id="btnSpecialAddDir" class="small-btn">添加模型目录</button>
                   <button id="btnSpecialTest" class="small-btn">自检专用模型</button>
                 </div>
-                <div class="muted" style="line-height:1.65;margin-bottom:8px">视觉读取、语音转写、翻译、音乐理解、音乐生成、语音合成、图片生成各自独立路由。上下文填 0 时按模型原生上下文和可用内存自动推导；端口/超时都可由你调整，没有写死上限。专用模型只在对应能力被调用时启动。</div>
+                <div class="muted" style="line-height:1.65;margin-bottom:8px">视觉读取、语音转写、翻译、音乐理解、音乐生成、语音合成、图片生成各自独立路由。上下文填 0 时按模型原生上下文与可用内存自动推导；端口、超时、最大输出都可由你调整，没有写死上限。模型下拉只显示已扫描到的文件；没有你的文件时，先用上面的「添加模型文件」或「添加模型目录」接入。</div>
                 <div class="model-plan" id="specialPlan"></div>
                 <div class="muted hidden" id="specialTestOut" style="white-space:pre-wrap;line-height:1.7;margin:8px 0"></div>
 
@@ -308,6 +310,7 @@
                     <div class="row"><label>端口</label><input id="setVisionPort" type="number" min="1024" step="1" /></div>
                     <div class="row"><label>加载超时（秒）</label><input id="setVisionLoadTimeout" type="number" min="1" step="30" /></div>
                     <div class="row"><label>请求超时（秒）</label><input id="setVisionTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setVisionMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
                   </div>
                 </div>
 
@@ -321,6 +324,7 @@
                     <div class="row"><label>端口</label><input id="setAsrPort" type="number" min="1024" step="1" /></div>
                     <div class="row"><label>加载超时（秒）</label><input id="setAsrLoadTimeout" type="number" min="1" step="30" /></div>
                     <div class="row"><label>请求超时（秒）</label><input id="setAsrTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setAsrMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
                   </div>
                 </div>
 
@@ -334,6 +338,7 @@
                     <div class="row"><label>端口</label><input id="setTranslatePort" type="number" min="1024" step="1" /></div>
                     <div class="row"><label>加载超时（秒）</label><input id="setTranslateLoadTimeout" type="number" min="1" step="30" /></div>
                     <div class="row"><label>请求超时（秒）</label><input id="setTranslateTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setTranslateMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
                   </div>
                 </div>
 
@@ -347,6 +352,7 @@
                     <div class="row"><label>端口</label><input id="setMusicPort" type="number" min="1024" step="1" /></div>
                     <div class="row"><label>加载超时（秒）</label><input id="setMusicLoadTimeout" type="number" min="1" step="30" /></div>
                     <div class="row"><label>请求超时（秒）</label><input id="setMusicTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setMusicMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
                   </div>
                 </div>
 

@@ -28,22 +28,22 @@ const ROLE_SPEC = {
   },
   vision: {
     modelKey: 'visionModel', mmprojKey: 'visionMmproj', ctxKey: 'visionCtx', portKey: 'visionPort',
-    timeoutKey: 'visionTimeoutSec', loadKey: 'visionLoadTimeoutSec', defaultCtx: 0, defaultPort: 18083,
+    timeoutKey: 'visionTimeoutSec', loadKey: 'visionLoadTimeoutSec', maxKey: 'visionMaxTokens', defaultCtx: 0, defaultPort: 18083,
     label: '视觉读取模型',
   },
   asr: {
     modelKey: 'asrModel', mmprojKey: 'asrMmproj', ctxKey: 'asrCtx', portKey: 'asrPort',
-    timeoutKey: 'asrTimeoutSec', loadKey: 'asrLoadTimeoutSec', defaultCtx: 0, defaultPort: 18084,
+    timeoutKey: 'asrTimeoutSec', loadKey: 'asrLoadTimeoutSec', maxKey: 'asrMaxTokens', defaultCtx: 0, defaultPort: 18084,
     label: '语音转写模型',
   },
   translate: {
     modelKey: 'translateModel', mmprojKey: 'translateMmproj', ctxKey: 'translateCtx', portKey: 'translatePort',
-    timeoutKey: 'translateTimeoutSec', loadKey: 'translateLoadTimeoutSec', defaultCtx: 0, defaultPort: 18085,
+    timeoutKey: 'translateTimeoutSec', loadKey: 'translateLoadTimeoutSec', maxKey: 'translateMaxTokens', defaultCtx: 0, defaultPort: 18085,
     label: '翻译模型',
   },
   music: {
     modelKey: 'musicModel', mmprojKey: 'musicMmproj', ctxKey: 'musicCtx', portKey: 'musicPort',
-    timeoutKey: 'musicTimeoutSec', loadKey: 'musicLoadTimeoutSec', defaultCtx: 0, defaultPort: 18086,
+    timeoutKey: 'musicTimeoutSec', loadKey: 'musicLoadTimeoutSec', maxKey: 'musicMaxTokens', defaultCtx: 0, defaultPort: 18086,
     label: '音乐理解模型',
   },
 };
@@ -109,6 +109,16 @@ function resolveCtx(settings, spec, model) {
   return spec.defaultCtx || 8192;
 }
 
+function roleMaxTokens(settings, role, fallback) {
+  const spec = ROLE_SPEC[role];
+  const v = spec && spec.maxKey ? Number(settings && settings[spec.maxKey]) : 0;
+  if (Number.isFinite(v)) {
+    if (v < 0) return -1;      // 用户显式选择“不限”，交给模型自己停在 EOS
+    if (v > 0) return v;
+  }
+  return fallback;             // 0 = 自动推荐
+}
+
 async function stop(role) {
   const roles = role ? [role] : Object.keys(slots);
   for (const r of roles) {
@@ -168,9 +178,11 @@ async function chat(role, parts, settings, opts) {
   const body = {
     model: 'local',
     messages,
-    temperature: 0,
-    max_tokens: Math.max(32, Number(opts && opts.maxTokens) || 512),
+    temperature: (opts && Number.isFinite(Number(opts.temperature))) ? Number(opts.temperature) : 0,
+    max_tokens: (Number(opts && opts.maxTokens) < 0) ? -1 : Math.max(32, Number(opts && opts.maxTokens) || 512),
   };
+  // 多模态在 CPU 上用贪心解码容易陷入重复 token；按调用方给的值加轻微重复惩罚。
+  if (opts && Number(opts.repeatPenalty) > 0) body.repeat_penalty = Number(opts.repeatPenalty);
   const j = await postJson(svc.base + '/v1/chat/completions', body, timeoutMs);
   const msg = j && j.choices && j.choices[0] && j.choices[0].message;
   return String((msg && (msg.content || msg.reasoning_content)) || '').trim();
@@ -183,7 +195,7 @@ async function describeImage(data, settings, prompt, role) {
   return chat(r, [
     { type: 'text', text },
     { type: 'image_url', image_url: { url: image } },
-  ], settings, { maxTokens: 700 });
+  ], settings, { maxTokens: roleMaxTokens(settings, r, 700), temperature: 0.2, repeatPenalty: 1.08 });
 }
 
 async function transcribeAudio(data, settings, mime, role) {
@@ -195,7 +207,7 @@ async function transcribeAudio(data, settings, mime, role) {
   return chat(r, [
     { type: 'text', text: prompt },
     { type: 'input_audio', input_audio: { data: stripPrefix(data), format } },
-  ], settings, { maxTokens: 900 });
+  ], settings, { maxTokens: roleMaxTokens(settings, r, 900), temperature: 0.1, repeatPenalty: 1.05 });
 }
 
 // 音乐理解：优先用专用 music 模型，留空则复用 media 多模态模型；只描述可听到的内容，不编造。
@@ -206,7 +218,7 @@ async function analyzeMusic(data, settings, mime, prompt, role) {
   return chat(r, [
     { type: 'text', text },
     { type: 'input_audio', input_audio: { data: stripPrefix(data), format } },
-  ], settings, { maxTokens: 700 });
+  ], settings, { maxTokens: roleMaxTokens(settings, r, 700), temperature: 0.3, repeatPenalty: 1.05 });
 }
 
 // 翻译专用：留空由调用方回退主模型；这里只负责真正启动 translate 槽位。
@@ -215,7 +227,7 @@ async function translateText(text, target, settings) {
   const sys = '你是专业翻译。只输出译文，不要解释、不要加引号；保留代码、URL、数字、专有名词和 Markdown 结构；不确定的术语保留原文。';
   return chat('translate', [
     { type: 'text', text: '把下面的内容翻译成' + targetLang + '：\n\n' + String(text || '') },
-  ], settings, { system: sys, maxTokens: Math.max(256, Math.min(4096, String(text || '').length * 2)) });
+  ], settings, { system: sys, maxTokens: roleMaxTokens(settings, 'translate', Math.max(256, Math.min(4096, String(text || '').length * 2))) });
 }
 
 function configured(role, settings) {

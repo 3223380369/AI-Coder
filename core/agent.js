@@ -431,16 +431,20 @@ function toolKey(tool) {
 
 // 核心工具始终保留；扩展工具按当前问题路由，schemaLimit 表示“扩展工具”的条数。
 // 这样默认 6 条时不会只灌 6 个核心工具，导致 image/video/kb/code_task 等扩展工具在原生 tool_calls 里完全不可见。
-function selectToolSchemas(settings, query, history) {
+function selectToolSchemas(settings, query, history, content) {
   const core = TOOL_SCHEMAS;
   const extras = toolbox.schemas();
   const limit = Math.max(0, Number(settings && settings.toolSchemaLimit) || 0);
   const allExtra = limit === 0;
+  const imageOnly = Array.isArray(content)
+    && content.some(p => String((p && p.text) || '').startsWith('[图片内容'))
+    && !content.some(p => String((p && p.text) || '').startsWith('[语音转写'));
   const text = [query || '', ...(history || [])
     .filter(m => m.role !== 'system')
     .slice(-3)
     .map(m => String(m.content || ''))]
     .join(' ')
+    .concat(imageOnly ? ' [本轮只有图片附件，视觉识别已完成]' : '')
     .slice(0, 2400);
   // 明确要转写音视频时，不把 read_file 交给模型：它看到路径会先去读二进制，白白浪费一轮。
   const mediaTask = ((/\.(wav|mp3|m4a|aac|flac|ogg|opus|wma|amr|mp4|mkv|mov|avi|webm|flv|m4v|ts)\b/i.test(text)
@@ -449,6 +453,8 @@ function selectToolSchemas(settings, query, history) {
   const wanted = new Set();
   for (const route of TOOL_ROUTES) {
     if (!route.re.test(text)) continue;
+    // 只有图片附件且视觉已识别时，用户说“转写图中的文字”不是音频任务；不要再把 ASR/TTS 工具交给模型。
+    if (imageOnly && route.names.some(n => ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'].includes(n))) continue;
     for (const name of route.names) wanted.add(name);
   }
   const available = new Map(extras.map(s => [s.function.name, s]));
@@ -460,6 +466,7 @@ function selectToolSchemas(settings, query, history) {
   if (!allExtra) {
     for (const name of EXTRA_TOOL_PRIORITY) {
       if (picked.length >= limit) break;
+      if (imageOnly && ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'].includes(name)) continue;
       const s = available.get(name);
       if (s && !picked.includes(s)) picked.push(s);
     }
@@ -797,16 +804,20 @@ async function runTurn(opts) {
   if (opts.context) context += opts.context;
   const hist = normMessages(history);
   // 只把本轮路由到的扩展工具写进 system prompt；避免每次把 28 个工具说明全塞进上下文。
-  const initialSchemas = agentMode ? selectToolSchemas(settings, userText, hist)
+  const initialSchemas = agentMode ? selectToolSchemas(settings, userText, hist, userContent)
     .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name)) : [];
   const coreNames = new Set(TOOL_SCHEMAS.map(s => s.function.name));
   const extraNames = new Set(initialSchemas.map(s => s.function.name).filter(n => !coreNames.has(n)));
   const extraPrompt = agentMode ? toolbox.prompt(settings, extraNames) : '';
   const ledgerBlock = agentMode ? ledger.promptBlock(settings, ws) : '';
-  const system = (settings.systemPrompt || '')
+  const hasVisionText = Array.isArray(userContent) && userContent.some(p => String((p && p.text) || '').startsWith('[图片内容'));
+  let system = (settings.systemPrompt || '')
     + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
     + (ledgerBlock ? '\n\n' + ledgerBlock : '')
     + (context ? '\n\n' + context : '');
+  if (hasVisionText) {
+    system += '\n\n本轮图片附件已经由本地视觉模型完成识别，结果就在用户消息的「[图片内容]」段落里。直接依据这段文字回答；禁止调用 audio_transcribe、vision 或任何工具重复识别同一张图，禁止编造图片中不存在的文字。';
+  }
   const messages = [{ role: 'system', content: system }];
   // 前端历史里已经包含刚发出的这条用户消息，避免重复投喂
   if (hist.length && hist[hist.length - 1].role === 'user') {
@@ -863,7 +874,7 @@ async function runTurn(opts) {
     try {
       fitMessages(messages, settings);
       const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit) ? 'none' : 'auto') : 'none';
-      const schemas = selectToolSchemas(settings, userText, messages.slice(-4))
+      const schemas = selectToolSchemas(settings, userText, messages.slice(-4), userContent)
         .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name));
       // 媒体转写是单一路径：只允许本轮 schema 里的工具，防止模型绕到 video_edit/read_file/run_command。
       const names = schemas.map(s => s.function.name);

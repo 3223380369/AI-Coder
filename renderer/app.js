@@ -1298,22 +1298,26 @@ function fillSettings() {
   $('#setVisionCtx').value = s.visionCtx == null ? 0 : s.visionCtx;
   $('#setVisionPort').value = s.visionPort || 18083;
   $('#setVisionLoadTimeout').value = s.visionLoadTimeoutSec == null ? 300 : s.visionLoadTimeoutSec;
-  $('#setVisionTimeout').value = s.visionTimeoutSec == null ? 180 : s.visionTimeoutSec;
+  $('#setVisionTimeout').value = s.visionTimeoutSec == null ? 600 : s.visionTimeoutSec;
+  $('#setVisionMaxTokens').value = s.visionMaxTokens == null ? 0 : s.visionMaxTokens;
   $('#setAsrEngine').value = s.asrEngine || 'auto';
   $('#setAsrCtx').value = s.asrCtx == null ? 0 : s.asrCtx;
   $('#setAsrPort').value = s.asrPort || 18084;
   $('#setAsrLoadTimeout').value = s.asrLoadTimeoutSec == null ? 300 : s.asrLoadTimeoutSec;
-  $('#setAsrTimeout').value = s.asrTimeoutSec == null ? 180 : s.asrTimeoutSec;
+  $('#setAsrTimeout').value = s.asrTimeoutSec == null ? 600 : s.asrTimeoutSec;
+  $('#setAsrMaxTokens').value = s.asrMaxTokens == null ? 0 : s.asrMaxTokens;
   $('#setTranslateEngine').value = s.translateEngine || 'auto';
   $('#setTranslateCtx').value = s.translateCtx == null ? 0 : s.translateCtx;
   $('#setTranslatePort').value = s.translatePort || 18085;
   $('#setTranslateLoadTimeout').value = s.translateLoadTimeoutSec == null ? 300 : s.translateLoadTimeoutSec;
-  $('#setTranslateTimeout').value = s.translateTimeoutSec == null ? 180 : s.translateTimeoutSec;
+  $('#setTranslateTimeout').value = s.translateTimeoutSec == null ? 300 : s.translateTimeoutSec;
+  $('#setTranslateMaxTokens').value = s.translateMaxTokens == null ? 0 : s.translateMaxTokens;
   $('#setMusicEngine').value = s.musicEngine || 'auto';
   $('#setMusicCtx').value = s.musicCtx == null ? 0 : s.musicCtx;
   $('#setMusicPort').value = s.musicPort || 18086;
   $('#setMusicLoadTimeout').value = s.musicLoadTimeoutSec == null ? 300 : s.musicLoadTimeoutSec;
-  $('#setMusicTimeout').value = s.musicTimeoutSec == null ? 180 : s.musicTimeoutSec;
+  $('#setMusicTimeout').value = s.musicTimeoutSec == null ? 600 : s.musicTimeoutSec;
+  $('#setMusicMaxTokens').value = s.musicMaxTokens == null ? 0 : s.musicMaxTokens;
   $('#setMusicGenUrl').value = s.musicGenUrl || '';
   $('#setMusicGenKey').value = s.musicGenKey || '';
   $('#setMusicGenModel').value = s.musicGenModel || '';
@@ -1684,6 +1688,25 @@ function renderModelPlan(r) {
   renderSpecialPlan(r.special);
 }
 
+function specialActual(title) {
+  const s = S.settings || {};
+  const map = {
+    '视觉读取': ['visionEngine', 'visionModel', 'visionMmproj', 'vision'],
+    '语音转写': ['asrEngine', 'asrModel', 'asrMmproj', 'asr'],
+    '翻译': ['translateEngine', 'translateModel', 'translateMmproj', 'translate'],
+    '音乐理解': ['musicEngine', 'musicModel', 'musicMmproj', 'music'],
+  };
+  const keys = map[title];
+  if (!keys) return null;
+  const [engineKey, modelKey, mmprojKey, role] = keys;
+  const model = String(s[modelKey] || '').trim();
+  if (!model) return null;
+  const engine = String(s[engineKey] || 'auto');
+  // auto 时只要有专用模型就走专用槽位；显式 main/aux 则不算已配置。
+  if (engine !== 'auto' && engine !== role) return null;
+  return { role, model: model.split(/[\\/]/).pop(), mmproj: s[mmprojKey] ? String(s[mmprojKey]).split(/[\\/]/).pop() : '' };
+}
+
 function renderSpecialPlan(list) {
   const box = $('#specialPlan');
   if (!box) return;
@@ -1691,13 +1714,18 @@ function renderSpecialPlan(list) {
   const state = { installed: ['已安装/可用', 'on'], missing: ['待配置', 'miss'], reuse: ['复用', ''], external: ['外部服务', 'ext'], builtin: ['系统内置', 'on'] };
   const engineText = { auto: '自动', main: '主模型', aux: '辅助多模态', vision: '专用视觉', asr: '专用语音', translate: '专用翻译', music: '专用音乐', api: '外部 API', sapi: '系统语音' };
   for (const x of list || []) {
-    const [label, cls] = state[x.status] || ['—', ''];
+    const act = specialActual(x.title);
+    const [label, cls] = act ? ['已配置/可用', 'on'] : (state[x.status] || ['—', '']);
+    const route = act
+      ? `已配置：${engineText[act.role] || '专用模型'} · ${act.model}`
+      : `建议：${engineText[x.engine] || x.engine || '自动'}${x.model ? ' · ' + x.model : ''}`;
+    const near = act ? act.mmproj : x.mmproj;
     const card = document.createElement('div');
     card.className = 'plan-card';
     card.innerHTML = `<div class="pc-head"><span class="pc-role">${esc(x.title)}</span><span class="pc-state ${cls}">${label}</span></div>
-      <div class="pc-model">路由：${esc(engineText[x.engine] || x.engine || '自动')}${x.model ? ' · ' + esc(x.model) : ''}</div>
-      ${x.mmproj ? `<div class="pc-near">投影：${esc(x.mmproj)}</div>` : ''}
-      <div class="pc-why">${esc(x.reason || '')}</div>
+      <div class="pc-model">${esc(route)}</div>
+      ${near ? `<div class="pc-near">投影：${esc(near)}</div>` : ''}
+      <div class="pc-why">${esc(act ? '当前设置会真实启动这个独立槽位；改路由/模型后按新设置生效。' : (x.reason || ''))}</div>
       ${x.downloadUrl ? `<a class="pc-link" href="${esc(x.downloadUrl)}" target="_blank" rel="noreferrer">查看模型</a>` : ''}`;
     box.appendChild(card);
   }
@@ -1842,28 +1870,32 @@ function collectSettings() {
     visionCtx: Number($('#setVisionCtx').value) || 0,
     visionPort: Number($('#setVisionPort').value) || 18083,
     visionLoadTimeoutSec: Number($('#setVisionLoadTimeout').value) || 300,
-    visionTimeoutSec: Number($('#setVisionTimeout').value) || 180,
+    visionTimeoutSec: Number($('#setVisionTimeout').value) || 600,
+    visionMaxTokens: Number($('#setVisionMaxTokens').value) || 0,
     asrEngine: $('#setAsrEngine').value || 'auto',
     asrModel: $('#setAsrModel').value,
     asrMmproj: $('#setAsrMmproj').value,
     asrCtx: Number($('#setAsrCtx').value) || 0,
     asrPort: Number($('#setAsrPort').value) || 18084,
     asrLoadTimeoutSec: Number($('#setAsrLoadTimeout').value) || 300,
-    asrTimeoutSec: Number($('#setAsrTimeout').value) || 180,
+    asrTimeoutSec: Number($('#setAsrTimeout').value) || 600,
+    asrMaxTokens: Number($('#setAsrMaxTokens').value) || 0,
     translateEngine: $('#setTranslateEngine').value || 'auto',
     translateModel: $('#setTranslateModel').value,
     translateMmproj: $('#setTranslateMmproj').value,
     translateCtx: Number($('#setTranslateCtx').value) || 0,
     translatePort: Number($('#setTranslatePort').value) || 18085,
     translateLoadTimeoutSec: Number($('#setTranslateLoadTimeout').value) || 300,
-    translateTimeoutSec: Number($('#setTranslateTimeout').value) || 180,
+    translateTimeoutSec: Number($('#setTranslateTimeout').value) || 300,
+    translateMaxTokens: Number($('#setTranslateMaxTokens').value) || 0,
     musicEngine: $('#setMusicEngine').value || 'auto',
     musicModel: $('#setMusicModel').value,
     musicMmproj: $('#setMusicMmproj').value,
     musicCtx: Number($('#setMusicCtx').value) || 0,
     musicPort: Number($('#setMusicPort').value) || 18086,
     musicLoadTimeoutSec: Number($('#setMusicLoadTimeout').value) || 300,
-    musicTimeoutSec: Number($('#setMusicTimeout').value) || 180,
+    musicTimeoutSec: Number($('#setMusicTimeout').value) || 600,
+    musicMaxTokens: Number($('#setMusicMaxTokens').value) || 0,
     musicGenUrl: $('#setMusicGenUrl').value.trim(),
     musicGenKey: $('#setMusicGenKey').value.trim(),
     musicGenModel: $('#setMusicGenModel').value.trim(),
@@ -2176,6 +2208,17 @@ $('#btnAddModelFile').addEventListener('click', async () => {
   S.settings = await api.invoke('models:addFile');
   renderModelDirs(); await refreshModels();
   toast((S.settings.modelDirs || []).length > before ? '已添加模型文件' : '未选择文件');
+});
+$('#btnSpecialAddFile').addEventListener('click', async () => {
+  const before = (S.settings.modelDirs || []).length;
+  S.settings = await api.invoke('models:addFile');
+  renderModelDirs(); await refreshModels();
+  toast((S.settings.modelDirs || []).length > before ? '已添加模型文件，可在下拉中选择' : '未选择文件');
+});
+$('#btnSpecialAddDir').addEventListener('click', async () => {
+  S.settings = await api.invoke('models:addDir');
+  renderModelDirs(); await refreshModels();
+  toast(S.settings.modelDirs && S.settings.modelDirs.length ? '已添加模型目录' : '未选择目录');
 });
 $('#btnLoadModel').addEventListener('click', async () => {
   const patch = collectSettings();
