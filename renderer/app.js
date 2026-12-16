@@ -252,7 +252,7 @@ function md(text) {
     return '\u0000B' + (blocks.length - 1) + '\u0000';
   });
   src = esc(src);
-  src = src.replace(/^### (.+)$/gm, '<h3>$1</h3>').replace(/^## (.+)$/gm, '<h2>$1</h2>').replace(/^# (.+)$/gm, '<h1>$1</h1>');
+  src = src.replace(/^#### (.+)$/gm, '<h4>$1</h4>').replace(/^### (.+)$/gm, '<h3>$1</h3>').replace(/^## (.+)$/gm, '<h2>$1</h2>').replace(/^# (.+)$/gm, '<h1>$1</h1>');
   src = src.replace(/^\s*[-*] (.+)$/gm, '<li>$1</li>');
   src = src.replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>').replace(/<\/ul>\s*<ul>/g, '');
   src = src.replace(/^\s*(\d+)\. (.+)$/gm, '<li>$2</li>');
@@ -435,10 +435,16 @@ function nearBottom() {
 // 流式回答跟随开关：新回答开始时强制跟随；用户向上滚动后停止跟随，
 // 滚回底部或发送新消息时恢复。避免长回答只显示开头几行、看起来像被截断。
 S.followStream = true;
+// 只有用户真正用滚轮/触摸/键盘翻页才算“主动离开底部”；程序化 scrollTop 不置位，
+// 否则长研究在追加来源时会被误判为用户上翻，结束后停在工具轨迹看不到结论。
+S.userScrolled = false;
+$('#messages').addEventListener('wheel', () => { S.userScrolled = true; }, { passive: true });
+$('#messages').addEventListener('touchmove', () => { S.userScrolled = true; }, { passive: true });
+$('#messages').addEventListener('keydown', () => { S.userScrolled = true; });
 $('#messages').addEventListener('scroll', () => {
   S.followStream = nearBottom();
 }, { passive: true });
-function followStreamOn() { S.followStream = true; }
+function followStreamOn() { S.followStream = true; S.userScrolled = false; }
 
 function appendStreamCursor(body) {
   const c = document.createElement('span');
@@ -539,18 +545,20 @@ async function loadSession(id) {
   clearChat();
   if (!msgs || !msgs.length) { renderWelcome(); $('#chatTitle').textContent = '新对话'; refreshSessionSidebar(); return; }
   let lastWrap = null;
+  let lastBody = null;
   let lastRole = '';
   for (const m of msgs) {
     if (m.role === 'system') continue;
     const el = addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], noStore: true });
     lastWrap = el.wrap;
+    lastBody = el.body;
     lastRole = m.role;
     S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [], tools: m.tools || [] });
   }
   const first = msgs.find(m => m.role === 'user');
   $('#chatTitle').textContent = (first && (first.text || first.content) || '对话').slice(0, 48);
   // 打开历史会话时，长回答同样先显示结论开头；短会话仍贴底。
-  if (lastRole === 'assistant' && lastWrap && lastWrap.scrollHeight > $('#messages').clientHeight * 0.5) lastWrap.scrollIntoView({ block: 'start' });
+  if (lastRole === 'assistant' && lastBody && lastBody.scrollHeight > $('#messages').clientHeight * 0.5) lastBody.scrollIntoView({ block: 'start' });
   else $('#messages').scrollTop = $('#messages').scrollHeight;
   refreshSessionSidebar();
 }
@@ -1002,12 +1010,33 @@ api.on('chat:event', ev => {
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
     // 长回答/研究轨迹完成后，若仍停在底部，用户只能看到末尾的工具记录，看不到结论。
-    // 超过可视区高度一半时把回答开头滚进视野；短回答仍保持贴底。
+    // 直接在正文块上加锚点：研究轨迹和来源都在正文前后，滚正文开头才能看到结论；
+    // 用户主动用滚轮/触摸翻过页时不打断阅读。
     const msgs = $('#messages');
-    if (S.followStream || nearBottom()) {
-      if (a.el.wrap.scrollHeight > msgs.clientHeight * 0.5) a.el.wrap.scrollIntoView({ block: 'start' });
+    if (a.el.body && a.el.body.scrollHeight > msgs.clientHeight * 0.5) {
+      if (!S.userScrolled) a.el.body.scrollIntoView({ block: 'start' });
       else scrollBottom();
+    } else {
+      scrollBottom();
     }
+    // 深研的最终结论由后端落盘，SSE 的 done.text 偶尔为空/只有过程占位，屏幕会停在轨迹。
+    // 以已保存的会话正文为准回填一次，保证“完成”后正文和结论真实可见，而不是只看到来源列表。
+    setTimeout(async () => {
+      try {
+        const rows = await api.invoke('sessions:get', S.sessionId);
+        const stored = (Array.isArray(rows) ? rows : []).slice().reverse().find(m => m && m.role === 'assistant');
+        const text = String((stored && stored.text) || '');
+        if (text.length > 200 && a.el.body && !a.el.body.textContent.includes(text.slice(0, 40))) {
+          a.content = text;
+          a.msg.text = text;
+          a.el.body.innerHTML = md(text);
+          a.lastRendered = text;
+        }
+        if (!S.userScrolled && a.el.body && a.el.body.scrollHeight > msgs.clientHeight * 0.5) {
+          a.el.body.scrollIntoView({ block: 'start' });
+        }
+      } catch (_) {}
+    }, 600);
   } else if (ev.type === 'error') {
     a.el.body.innerHTML = '<span style="color:#ff9b9b">' + esc(ev.error || '出错了') + '</span>';
     a.msg.text = ev.error || '出错了';

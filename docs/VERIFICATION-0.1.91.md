@@ -92,3 +92,31 @@ node D:\codeagent\tmp\mcp-thirdparty-client.mjs
 - Docker / WSL 容器隔离：本机均未安装，未实现，也未在 UI 假装可用。
 - APK 与 PC 功能对齐：尚未完成，最新 APK 仍是旧版本。
 - 手机文件夹 GGUF 扫描：用户此前明确说“先不管手机链接”，本次未做。
+
+## 8. GitHub-only 研究整治（0.1.94–0.1.98）
+
+真实失败（0.1.94 前台）：只启用 `github` 来源，提问“llama.cpp 在 Windows 上编译用什么工具”，planner 3 个子问题里 2 个 0 来源，最终只有 2 条不相关仓库（`Helldez/BigMoeOnEdge`、`QwenAudio/Fun-ASR`），回答引用不存在的 `[3]`。
+
+已定位并修复：
+
+- GitHub 仓库搜索先搜整句会被“简介里提一句”的周边工具挤掉。改为先按项目名 `in:name` 精确搜，`llama.cpp MSVC` 稳定命中 `ggml-org/llama.cpp`；主仓库排第一。
+- README 只截前 5000 字，而回答每条来源只读前 1200 字，构建细节在后面。现在顺着 README 的 `docs/build.md` 抓正文，并把 Windows/MSVC/CMake 关键行前置为 `【关键摘录】`。
+- 无令牌时 GitHub API 60 次/小时，连续抓 README 会 403。设置里的 GitHub Token 同时用于搜索和正文抓取；本次已配置。
+- 4B 规划模型把 `llama.cpp` 写成 `llamma.cpp`，整条检索跑偏。`normalizePlan` 对带 `. _ -` 的技术名做 1 字符纠错，并以用户原问题写法为准。
+- SSE 的 done.text 为空时，界面会停留在轨迹。完成 600ms 后读取已落盘会话正文回填 `body`，再滚到正文开头；历史会话打开同样定位到结论。`####` 小标题也正常渲染。
+
+0.1.98 前台真实复测：
+
+- 窗口 v0.1.98，提问“深度研究：llama.cpp 在 Windows 上应该用 MSVC 还是 MinGW 编译？只回答三句话，并带来源引用。”
+- 19:33 发送，19:41:35 完成，耗时 486690ms；planner 检索词已全部是 `llama.cpp`，第 1 条来源 `ggml-org/llama.cpp · LLM inference in C/C++`。
+- 7 条来源；引用校验 `ok=true`，cited=[1,4]，invalid=[]，domains 仅 github.com×2，无 over-domains。
+- 界面完成瞬间直接停在“研究结论”，正文可见：同时支持 MSVC 与 MinGW，MSVC 走官方 CMake/Visual Studio，MinGW 需 mingw-w64；没有再出现“只看得到轨迹和来源”的情况。
+- 报告：`C:\Users\Administrator\AppData\Roaming\AICoder\research\20261216114135-深度研究-llama-cpp-在-Windows-上应该用-MSVC-还是-Mi.md`。
+
+## 9. 0.1.98 回归
+
+- `npm test` 全量通过，包含 `search-adapters` 的 `in:name`、README+构建文档、`【关键摘录】`、主仓库 120 优先级断言。
+- `node --check tools/deep_research.js core/research.js renderer/app.js` 通过。
+- IPC 契约 85 handler / 77 调用 / 4 事件。
+- 最终包 `D:\codeagent\pc\dist\AI码匠-0.1.98-win-x64.exe` 339078590 字节，`AI-Coder-0.1.98.exe` 同大小硬链接。
+

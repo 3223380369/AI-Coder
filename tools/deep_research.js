@@ -110,6 +110,31 @@ function gapSummary(plan, evidence) {
   return lines.join('\n');
 }
 
+function editDistance(a, b) {
+  a = String(a || ''); b = String(b || '');
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+// 4B 规划模型偶尔把专有名词拼错（llama.cpp → llamma.cpp），会把整个检索带偏。
+// 只对带 . _ - 的技术名做 1 字符纠错，并以用户原问题中的写法为准。
+function fixLatinTypos(text, question) {
+  const terms = String(question || '').match(/[A-Za-z][A-Za-z0-9]*(?:[.\-_][A-Za-z0-9]+)+/g) || [];
+  if (!terms.length) return String(text || '');
+  return String(text || '').replace(/[A-Za-z][A-Za-z0-9]*(?:[.\-_][A-Za-z0-9]+)+/g, tok => {
+    for (const term of terms) {
+      if (tok !== term && tok.length >= 5 && editDistance(tok.toLowerCase(), term.toLowerCase()) <= 1) return term;
+    }
+    return tok;
+  });
+}
+
 function normalizePlan(raw, question, depth) {
   const parsed = pickJson(raw);
   const obj = parsed && !Array.isArray(parsed) && typeof parsed === 'object' ? parsed : {};
@@ -122,20 +147,20 @@ function normalizePlan(raw, question, depth) {
       continue;
     }
     if (!item || typeof item !== 'object') continue;
-    const q = String(item.question || item.q || '').trim();
+    const q = fixLatinTypos(String(item.question || item.q || '').trim(), question);
     if (!q) continue;
     subs.push({
       question: q,
-      search_query: String(item.search_query || item.searchQuery || item.query || q).trim() || q,
-      purpose: String(item.purpose || item.why || '回答该子问题').trim(),
-      expected_evidence: String(item.expected_evidence || item.evidence || '至少一条可核对来源').trim(),
+      search_query: fixLatinTypos(String(item.search_query || item.searchQuery || item.query || q).trim() || q, question),
+      purpose: fixLatinTypos(String(item.purpose || item.why || '回答该子问题').trim(), question),
+      expected_evidence: fixLatinTypos(String(item.expected_evidence || item.evidence || '至少一条可核对来源').trim(), question),
     });
   }
   if (!subs.length) {
     subs.push({ question, purpose: '直接回答总问题', expected_evidence: '至少一条可核对来源' });
   }
   return {
-    goal: String(obj.goal || question).trim(),
+    goal: fixLatinTypos(String(obj.goal || question).trim(), question),
     scope: String(obj.scope || '').trim(),
     non_goals: asList(obj.non_goals || obj.nonGoals),
     subquestions: subs.slice(0, depth),
@@ -271,6 +296,7 @@ function reportMarkdown(r) {
 }
 
 module.exports = {
+  _fixLatinTypos: fixLatinTypos,
   name: 'deep_research',
   description: '自动跑一条子智能体研究链：planner 写清目标/范围/非目标与每个子问题所需证据 → 多路 reader 并行检索并保留真实编号来源 → 缺口分析补搜 → 主模型只基于证据汇总 → 引用编号校验。预算按机器/模型能力动态推导，也可由用户覆盖；适合需要多来源核对的事实/项目研究，不要用它代替简单问答。',
   parameters: {

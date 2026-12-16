@@ -377,16 +377,36 @@ async function searchGithub(q, page, opts) {
     .replace(/\b(?:latest|current|stable|release|releases|version|versions|official|notes|changelog|what|is|the|of|please|new)\b/gi, ' ')
     .replace(/\s+/g, ' ').trim();
   if (!query) query = targets[0] || q;
-  const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=stars&order=desc&per_page=10&page=${Math.max(1, page)}`;
-  const txt = await opts.fetchText(url, 18000, headers);
-  const j = JSON.parse(txt);
+  const searchUrl = (term) => `https://api.github.com/search/repositories?q=${encodeURIComponent(term)}&sort=stars&order=desc&per_page=10&page=${Math.max(1, page)}`;
+  // 自然语言问题通常带“Windows/MSVC/依赖”等词，GitHub 仓库搜索会命中大量只在简介里提一句的周边工具，
+  // 反而把真正的项目仓库挤掉。先按项目名精确搜（in:name），例如 llama.cpp 会稳定命中 ggml-org/llama.cpp。
+  const latin = query.replace(/[^\x00-\x7F]/g, ' ').replace(/[，,。:：;；?!（）()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const tokens = latin.split(/\s+/).filter(Boolean);
+  const primary = tokens.find(t => /[.\-_/]/.test(t)) || tokens.find(t => t.length >= 4 && !/^(windows|linux|macos|compiler|build|toolchain|tools?|dependencies|docs?|how|to|for|with|msvc|cmake|support|supports)$/i.test(t));
+  let txt;
+  let j;
+  if (primary && /\s/.test(query)) {
+    txt = await opts.fetchText(searchUrl(primary + ' in:name'), 18000, headers);
+    j = JSON.parse(txt);
+  }
+  if (!j || !(j.items || []).length) {
+    txt = await opts.fetchText(searchUrl(query), 18000, headers);
+    j = JSON.parse(txt);
+    // 长查询仍然 0 条时，用首个高信号词重试。
+    if (!(j.items || []).length && /\s/.test(query) && primary && primary !== query) {
+      txt = await opts.fetchText(searchUrl(primary), 18000, headers);
+      j = JSON.parse(txt);
+    }
+  }
   let releaseFetches = 0;
   for (const it of j.items || []) {
     out.push({
       title: it.full_name + (it.description ? ' · ' + it.description : ''),
       url: it.html_url,
       snippet: `${it.description || ''}\n★ ${it.stargazers_count || 0} · ${it.language || ''} · 更新 ${it.updated_at || ''}`,
-      source: 'github', official: true, points: 90, createdAt: it.updated_at || '',
+      source: 'github', official: true,
+      points: primary && String(it.full_name || '').split('/')[1] && String(it.full_name || '').split('/')[1].toLowerCase() === primary.toLowerCase() ? 120 : 90,
+      createdAt: it.updated_at || '',
     });
     if (releaseQuery(q) && releaseFetches < 3) {
       releaseFetches++;
@@ -761,6 +781,81 @@ async function weatherItems(q, fetchText) {
   }
 }
 
+const GH_EVIDENCE_CACHE = new Map();
+
+function parseGithubTarget(url) {
+  const m = String(url || '').match(/^https?:\/\/github\.com\/([^/]+)\/([^/?#]+)(?:\/(?:blob|tree)\/([^/]+)\/([^?#]+))?/i);
+  if (!m) return null;
+  return { owner: m[1], repo: m[2].replace(/\.git$/i, ''), branch: m[3] || '', file: m[4] || '' };
+}
+
+// GitHub 网页在无登录/高频访问时返回 403/429，但 API 的 readme/contents 接口可稳定拿到正文。
+// 之前直接跳过 GitHub 只用搜索摘要，导致“问编译工具”只拿到仓库简介；这里改为取真实 README/文件内容。
+async function githubEvidence(it, fetchText, settings, question) {
+  if (!fetchText) return null;
+  const t = parseGithubTarget(it.url);
+  if (!t) return null;
+  const key = t.owner + '/' + t.repo + '/' + (t.file || 'README') + '@' + (t.branch || 'HEAD') + '|' + String(question || '').slice(0, 80);
+  if (GH_EVIDENCE_CACHE.has(key)) return GH_EVIDENCE_CACHE.get(key);
+  const headers = { Accept: 'application/vnd.github.raw+json' };
+  if (settings && settings.githubToken) headers.Authorization = 'Bearer ' + settings.githubToken;
+  const urls = [];
+  if (t.file) {
+    urls.push(`https://api.github.com/repos/${t.owner}/${t.repo}/contents/${encodeURIComponent(t.file)}?ref=${encodeURIComponent(t.branch || 'HEAD')}`);
+  }
+  urls.push(`https://api.github.com/repos/${t.owner}/${t.repo}/readme`);
+  let lastErr = null;
+  for (const u of urls) {
+    try {
+      const body = await fetchText(u, 25000, headers);
+      if (body && body.length > 80 && !/^\s*\{/m.test(body.slice(0, 40))) {
+        let text = body;
+        let docsText = '';
+        // 很多项目的 README 只给出“构建说明见 docs/build.md”的链接，正文本身没有编译器/依赖细节。
+        // 把 README 里明确指向 build/install/compile 的文档也抓下来，否则“编译需要什么工具”仍会判定证据不足。
+        if (!t.file) {
+          const links = [...body.matchAll(/\]\(([^)]+)\)/g)].map(m => String(m[1] || '').trim())
+            .map(s => s.replace(/^\.\//, '').split('#')[0])
+            .filter(s => /\.md$/i.test(s) && !/^https?:/i.test(s) && /(build|compile|install|windows|cmake|toolchain|getting[-_ ]?started)/i.test(s));
+          const uniq = [...new Set(links)].slice(0, 2);
+          for (const p of uniq) {
+            try {
+              const cu = `https://api.github.com/repos/${t.owner}/${t.repo}/contents/${p.split('/').map(encodeURIComponent).join('/')}${t.branch ? '?ref=' + encodeURIComponent(t.branch) : ''}`;
+              const doc = await fetchText(cu, 22000, headers);
+              if (doc && doc.length > 100 && !/^\s*\{/m.test(doc.slice(0, 40))) {
+                docsText += '\n\n## ' + p + '\n' + doc;
+              }
+            } catch (_) {}
+          }
+        }
+        const all = body + docsText;
+        // 深研回答只读取每条来源的前 1200 字；README 开头往往是徽章和简介，构建细节在后面。
+        // 因此把与“编译/构建/依赖/Windows/CMake/MSVC”最相关的行提到最前面，保证模型真正看到一手细节。
+        const hint = /build|compiler|cmake|msvc|mingw|visual studio|toolchain|windows|install|dependenc|require|编译|构建|依赖|工具链|编译器|安装/i;
+        const wanted = /windows|msvc|mingw|visual studio|compiler|编译|编译器/i.test(String(question || ''));
+        const digestLines = String(docsText || body).split('\n').map((s, i) => {
+          const line = s.replace(/^[#>*\-\s]+/, '').trim();
+          if (line.length < 8 || line.length > 240 || !hint.test(line)) return null;
+          let score = 0;
+          if (/windows|msvc|mingw|visual studio/i.test(line)) score += wanted ? 30 : 12;
+          if (/compiler|toolchain|编译器|工具链/i.test(line)) score += 10;
+          if (/cmake|ninja|build tools/i.test(line)) score += 6;
+          if (/install|安装|依赖|dependenc/i.test(line)) score += 3;
+          return { line, i, score };
+        }).filter(Boolean).sort((a, b) => (b.score - a.score) || (a.i - b.i));
+        const digest = [...new Set(digestLines.map(x => x.line))].slice(0, 14).map(s => '- ' + s).join('\n').slice(0, 1150);
+        if (digest) text = '【关键摘录】\n' + digest + '\n\n' + text;
+        if (docsText) text += docsText.slice(0, 9000);
+        const out = { text, pageTitle: t.owner + '/' + t.repo + (t.file ? ' · ' + t.file : ' · README') };
+        GH_EVIDENCE_CACHE.set(key, out);
+        return out;
+      }
+    } catch (e) { lastErr = e; }
+  }
+  if (lastErr) throw lastErr;
+  return null;
+}
+
 async function officialDocsItems(q, gathered, fetchText, blacklist) {
   if (!fetchText) return [];
   const s = String(q || '');
@@ -939,8 +1034,18 @@ async function collect(question, opts) {
     let text = '';
     let pageTitle = '';
     const host = hostOf(it.url);
-    if (host === 'github.com' || host === 'api.github.com' || host === 'stackoverflow.com') {
-      // GitHub / Stack Overflow 网页对高频抓取返回 429/403；API 已经带回摘要，直接使用，避免误判抓取失败
+    if (host === 'github.com' || host === 'api.github.com') {
+      // 先取 GitHub API 的真实 README/文件正文；失败再退回搜索摘要，不再无条件跳过。
+      try {
+        const gh = await githubEvidence(it, opts.fetchText, settings, q);
+        if (gh && gh.text) return { it, text: gh.text, pageTitle: gh.pageTitle };
+      } catch (err) {
+        ledger.issues.push('GitHub 正文获取失败：' + (err.message || err));
+      }
+      return { it, text: it.snippet || it.title || '', pageTitle: '' };
+    }
+    if (host === 'stackoverflow.com') {
+      // Stack Overflow 页面同样反爬，正文已经由搜索/API 摘要给出，避免无效抓取。
       return { it, text: it.snippet || it.title || '', pageTitle: '' };
     }
     try {

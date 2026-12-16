@@ -57,6 +57,29 @@ function html(title, body) {
   const block = research.sourceBlock(r.items, { maxChars: 500 });
   assert.ok(!/可信度/.test(block), '来源块不能把排序分标成“可信度”');
   assert.ok(block.includes('[1]'), '来源块应保留引用编号');
+
+  // GitHub 网页抓取会被 403/429；必须走 API readme，把真实 README 正文带进证据，而不是只留仓库简介。
+  const ghSearchUrls = [];
+  const gh = await research.collect('llama.cpp windows build', {
+    settings: { searchSources: ['github'], researchPageChars: 2000, researchFetchChars: 8000 },
+    sources: ['github'], pages: 1, maxPages: 1, maxResults: 1,
+    fetchText: async (url) => {
+      if (/search\/repositories/.test(url)) {
+        ghSearchUrls.push(url);
+        return JSON.stringify({ items: [{ full_name: 'ggml-org/llama.cpp', html_url: 'https://github.com/ggml-org/llama.cpp', description: 'LLM inference in C/C++', stargazers_count: 90000, language: 'C++', updated_at: '2026-12-16' }] });
+      }
+      if (/contents\/docs\/build\.md/.test(url)) return '## Windows\n\n- Install Visual Studio 2022 with MSVC or clang as compilers\n- cmake -B build\n- cmake --build build --config Release';
+      if (/\/readme$/.test(url)) return '# llama.cpp\n\n[Build](docs/build.md)\n\n## Windows\n\nBuild instructions: cmake -B build -DGGML_CUDA=ON, then cmake --build build.';
+      throw new Error('unexpected url ' + url);
+    },
+  });
+  assert.strictEqual(gh.items.length, 1, 'GitHub 结果应保留 1 条');
+  assert.ok(/cmake -B build/.test(gh.items[0].text), 'GitHub 证据应包含 README 正文，不能只有仓库简介');
+  assert.ok(gh.items[0].text.length > 60, 'GitHub README 正文长度异常');
+  assert.ok(gh.items[0].text.startsWith('【关键摘录】'), 'GitHub 证据应把构建关键段前置，避免被 1200 字截断丢掉');
+  assert.ok(/Visual Studio 2022/.test(gh.items[0].text.slice(0, 1200)), '关键摘录应包含构建文档中的 Windows 编译器信息');
+  assert.strictEqual(gh.items[0].points, 120, '主仓库应获得最高优先级');
+  assert.ok(ghSearchUrls.length >= 1 && /in(%3A|:)name/i.test(ghSearchUrls[0]), 'GitHub 应先按项目名 in:name 精确搜索：' + ghSearchUrls[0]);
   server.close();
   console.log('search adapters checks passed');
 })().catch(e => { console.error(e); process.exit(1); });
