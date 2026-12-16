@@ -385,6 +385,20 @@
                 </div>
 
                 <div class="special-block">
+                  <h4>检索重排 <span>网页 / 知识库结果 → 相关性排序</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>本地重排模型</label><select id="setRerankModel"></select></div>
+                    <div class="row"><label>上下文</label><input id="setRerankCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setRerankPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setRerankLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setRerankTimeout" type="number" min="3" step="10" /></div>
+                    <div class="row"><label>外部地址（优先）</label><input id="setRerankUrl" type="url" placeholder="http://127.0.0.1:18090/rerank" /><span class="unit">留空用本地模型</span></div>
+                  </div>
+                  <div class="row"><label class="check"><input id="setRerankAutoStart" type="checkbox" /> 联网检索时自动启动本地重排（首次检索会等待加载）</label></div>
+                  <div class="row actions"><button id="btnRerankTest" class="small-btn">启动并自检</button><button id="btnRerankStop" class="small-btn">停止重排</button><span id="rerankHint" class="muted">没有配置模型时保持规则打分</span></div>
+                </div>
+
+                <div class="special-block">
                   <h4>图片生成 <span>与视觉读取完全分离</span></h4>
                   <div class="row"><label>引擎</label><select id="setImageEngine"><option value="auto">自动（本地 SD 优先，否则在线）</option><option value="sdwebui">本地 SD WebUI</option><option value="pollinations">Pollinations 在线</option></select><span class="unit">URL / 模型 / 步数在「执行与媒体」里调</span></div>
                 </div>
@@ -582,7 +596,6 @@
                   <label class="check"><input id="setSearchRss" type="checkbox" /> RSS 补量</label>
                 </div></div>
                 <div class="row"><label>SearXNG 地址</label><input id="setSearxngUrl" type="url" placeholder="http://127.0.0.1:8080" /><span class="unit">留空不启用；填实例根地址</span></div>
-                <div class="row"><label>Reranker 地址</label><input id="setRerankUrl" type="url" placeholder="http://127.0.0.1:18090/rerank" /><span class="unit">留空保持规则打分；失败自动回退</span></div>
                 <div class="row"><label>站点黑名单</label><textarea id="setBlacklist" rows="3" placeholder="每行一个域名或路径片段，例如 360doc.com"></textarea></div>
                 <div class="row"><label class="check"><input id="setAdblock" type="checkbox" /> 浏览器广告拦截（完整 EasyList China）</label></div>
                 <div class="row"><label class="check"><input id="setUseKb" type="checkbox" /> 对话自动使用知识库</label></div>

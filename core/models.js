@@ -374,17 +374,22 @@ class LlamaService extends EventEmitter {
     if (Number(batch) > 0) args.push('-b', String(Number(batch)), '-ub', String(Number(batch)));
     // Qwen3.5 的官方模板会给 assistant 预填 <think>，即使服务级 budget=0 也会先生成一大段思考。
     // 只在关闭深度思考时，用预闭合 </think> 的外置模板，让模型直接进入正文；其他模型/开启思考时不干预。
-    if (kind !== 'embed' && opts.deepThinking === false && /qwen3\.5/i.test(path.basename(model)) && fs.existsSync(template)) {
+    if (kind !== 'embed' && kind !== 'rerank' && opts.deepThinking === false && /qwen3\.5/i.test(path.basename(model)) && fs.existsSync(template)) {
       args.push('--chat-template-file', template);
     }
     if (mmproj && fs.existsSync(mmproj)) args.push('--mmproj', mmproj);
-    if (kind !== 'embed') {
+    if (kind !== 'embed' && kind !== 'rerank') {
       // 关闭深度思考时，4B Qwen 仍会先吐一大段 reasoning；用服务级预算把思考阶段压到 0。
       const rb = opts.deepThinking === false ? 0 : Number(opts.reasoningBudget);
       args.push('--reasoning-budget', String(Number.isFinite(rb) ? rb : -1));
     }
     if (kind === 'embed') {
       args.push('--embeddings', '--pooling', 'mean');
+      args.push('-c', String(Math.max(512, Number(ctx) || 512)));
+    }
+    if (kind === 'rerank') {
+      // llama.cpp 的重排走分类头，不是生成；必须显式开启 reranking 并用 rank pooling。
+      args.push('--reranking', '--pooling', 'rank');
       args.push('-c', String(Math.max(512, Number(ctx) || 512)));
     }
 

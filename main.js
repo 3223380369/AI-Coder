@@ -136,6 +136,7 @@ app.on('second-instance', () => {
 let win = null;
 let chatSvc = null;
 let embedSvc = null;
+let rerankSvc = null;
 const aborts = new Map();
 const outsideWriteApproved = new Set();
 let adblock = { rules: [], allow: [], count: 0, blocked: 0 };
@@ -340,6 +341,24 @@ async function startEmbed(patch) {
   });
 }
 
+async function startRerank(patch) {
+  const s = Object.assign(store.getSettings(), patch || {});
+  if (!s.rerankModel) throw new Error('还没有选择重排模型');
+  rerankSvc = rerankSvc || new models.LlamaService('rerank');
+  rerankSvc.removeAllListeners('status');
+  rerankSvc.on('status', st => win && win.webContents.send('model:status', st));
+  const effective = Object.assign({}, s, { ctx: Number(s.rerankCtx) || 0, chatModel: s.rerankModel });
+  return rerankSvc.start({
+    model: s.rerankModel,
+    ctx: models.effectiveCtx(effective, 8192),
+    gpuLayers: models.effectiveGpuLayers(s.gpuLayers), threads: s.threads,
+    batch: Number(s.batch) > 0 ? Number(s.batch) : undefined,
+    port: Number(s.rerankPort) > 0 ? Number(s.rerankPort) : 0, kind: 'rerank',
+    loadTimeoutSec: s.rerankLoadTimeoutSec || s.modelLoadTimeoutSec,
+    stopTimeoutSec: s.modelStopTimeoutSec,
+  });
+}
+
 function chatBase() {
   if (chatSvc && chatSvc.info().alive) return chatSvc.base;
   return '';
@@ -347,6 +366,11 @@ function chatBase() {
 
 function embedBase() {
   if (embedSvc && embedSvc.info().alive) return embedSvc.base;
+  return '';
+}
+
+function rerankBase() {
+  if (rerankSvc && rerankSvc.info().alive) return rerankSvc.base;
   return '';
 }
 
@@ -362,6 +386,20 @@ async function ensureChat() {
     })().finally(() => { ensureChatPromise = null; });
   }
   return ensureChatPromise;
+}
+
+let ensureRerankPromise = null;
+async function ensureRerank() {
+  if (rerankBase()) return rerankBase();
+  const s = store.getSettings();
+  if (!s.rerankModel || s.rerankAutoStart === false) return '';
+  if (!ensureRerankPromise) {
+    ensureRerankPromise = (async () => {
+      await startRerank();
+      return rerankBase();
+    })().finally(() => { ensureRerankPromise = null; });
+  }
+  return ensureRerankPromise;
 }
 
 // ---------------------------------------------------------------- IPC
@@ -645,7 +683,7 @@ function registerIpc() {
     catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('models:stop', async () => { if (chatSvc) await chatSvc.stop(); return true; });
-  ipcMain.handle('models:status', () => ({ chat: chatSvc ? chatSvc.info() : null, embed: embedSvc ? embedSvc.info() : null, hardware: models.hardware() }));
+  ipcMain.handle('models:status', () => ({ chat: chatSvc ? chatSvc.info() : null, embed: embedSvc ? embedSvc.info() : null, rerank: rerankSvc ? rerankSvc.info() : null, hardware: models.hardware() }));
   ipcMain.handle('aux:status', () => auxModel.status());
   ipcMain.handle('aux:stop', async () => { await auxModel.stop(); return true; });
   ipcMain.handle('aux:test', async (e, roles) => {
@@ -660,6 +698,29 @@ function registerIpc() {
     catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('models:embedStop', async () => { if (embedSvc) await embedSvc.stop(); return true; });
+  ipcMain.handle('models:rerankStart', async (e, patch) => {
+    try { return { ok: true, ...(await startRerank(patch)) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('models:rerankStop', async () => { if (rerankSvc) await rerankSvc.stop(); return true; });
+  ipcMain.handle('models:rerankTest', async () => {
+    try {
+      const base = await ensureRerank();
+      if (!base) return { ok: false, error: '本地重排未启用或没有配置模型' };
+      const res = await fetch(base + '/rerank', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: '本地模型工具调用',
+          documents: ['llama.cpp 在本地运行 GGUF 模型并支持工具调用。', '今天适合去公园散步。'],
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      return { ok: true, base, result: data };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
 
   ipcMain.handle('sessions:list', () => store.listSessions());
   ipcMain.handle('sessions:get', (e, id) => store.getSession(id));
@@ -727,6 +788,15 @@ function registerIpc() {
       // 否则会先花几分钟抓一堆泛化网页，再把 researchDone 置真，导致真正的 deep_research 被跳过。
       const explicitDeepInput = /\bdeep_research\b|深度研究|多源研究/i.test(payload.text);
       const wantResearch = !explicitDeepInput && (scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text))));
+      // 本地重排只在真正需要检索时启动，避免每次“你好”都加载 0.6B 重排模型。
+      if (wantResearch && !s.rerankUrl && s.rerankModel && s.rerankAutoStart !== false) {
+        try {
+          const base = await ensureRerank();
+          if (base) s.rerankUrl = base + '/rerank';
+        } catch (e) {
+          console.warn('[rerank]', e.message);
+        }
+      }
       if (wantResearch) {
         const ctxTokens = models.effectiveCtx(s, 16384);
         // 混合任务只把真正的网页检索部分交给检索器；不要把“扫描项目结构”整句当搜索词。
@@ -790,6 +860,14 @@ function registerIpc() {
       // 用户明确点名 deep_research/深度研究时，直接走研究子智能体链，不再让主模型自行选工具：
       // 小模型在“研究”这种长任务上容易误选 run_command/read_file，反复失败后正文为空。
       const explicitDeep = !researchDone && explicitDeepInput;
+      if (explicitDeep && !s.rerankUrl && s.rerankModel && s.rerankAutoStart !== false) {
+        try {
+          const base = await ensureRerank();
+          if (base) s.rerankUrl = base + '/rerank';
+        } catch (e) {
+          console.warn('[rerank]', e.message);
+        }
+      }
       let directResearch = null;
       if (explicitDeep) {
         if (win) win.webContents.send('chat:event', {
@@ -1425,6 +1503,7 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 app.on('before-quit', () => {
   if (chatSvc) chatSvc.stop();
   if (embedSvc) embedSvc.stop();
+  if (rerankSvc) rerankSvc.stop();
   auxModel.stop();
   mcp.stopAll();
   if (localApiServer) localApiServer.close();

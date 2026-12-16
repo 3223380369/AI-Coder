@@ -1,5 +1,16 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.2.9 更新（本地重排独立服务 + 模型库角色映射修复）
+
+- `LlamaService` 新增 `rerank` 形态：真实带 `--reranking --pooling rank` 启动分类头模型，不再把重排当成普通生成模型。
+- 新增 `rerankModel / rerankCtx / rerankPort / rerankLoadTimeoutSec / rerankTimeoutSec / rerankAutoStart` 设置；端口 0 由系统分配，上下文 0 按模型推导。
+- 联网检索或显式深度研究时按需启动本地重排，第一次检索自动加载；外部 `rerankUrl` 优先，失败自动回退规则打分。
+- 「专用模型」页新增“检索重排”槽位、自动启动开关、启动并自检按钮；真实调用 `/rerank` 显示相关性分数。
+- 修复模型库“填入设置”把重排写进 `embeddingModel`、把视觉写进 `chatModel` 的角色错位；现在按 main/vision/asr/rerank/embed 分别写入对应字段。
+- 修复 Windows 路径反斜杠与设置里正斜杠不一致导致下拉框显示空白：模型下拉按归一化路径匹配，主模型/视觉/语音/重排都能正确回显。
+- 重排块新增“停止重排”，可释放 0.6B 模型内存；嵌入/重排的加载状态不再覆盖主对话模型状态栏。
+- 当前设置已接入本机 `Qwen3-Reranker-0.6B-causal.Q8_0.gguf`；真实测试返回相关文档 0.9989、无关文档 0.000116。
+
 ## 0.2.8 更新（动态后端/上下文/媒体数量，去掉非必须硬编码）
 
 - 启动前真实询问 `llama-server --list-devices`：纯 CPU 运行时把 `gpuLayers=-1` 自动归零，不再假装“全部 offload”；模型评估页显示“运行时无 GPU 后端（CPU 模式）”。

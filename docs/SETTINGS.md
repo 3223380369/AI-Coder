@@ -7,6 +7,8 @@
 | 字段 | 默认 | 作用 |
 |---|---:|---|
 | `modelDirs` / `chatModel` / `mmproj` / `embeddingModel` | — | 模型目录与选择 |
+| `rerankModel` / `rerankCtx` / `rerankPort` / `rerankLoadTimeoutSec` / `rerankTimeoutSec` | 空 / 0 / 18090 / 300 / 20 | 本地重排模型；端口 0=系统分配，上下文 0=按模型推导；首次联网检索自动启动 |
+| `rerankAutoStart` / `rerankUrl` | true / 空 | 检索时自动启动本地重排；`rerankUrl` 填外部地址时优先用外部，留空用本地模型 |
 | `auxModel` / `auxMmproj` / `auxCtx` / `auxPort` / `auxLoadTimeoutSec` / `auxTimeoutSec` | 空 / 8192 / 18081 / 300 / 180 | 辅助多模态模型（图片、音频）；留空不启动 |
 | `mediaEngine` | auto | 图片理解路由：auto=主模型有 mmproj 用主模型，aux=强制辅助模型，main=强制主模型 |
 | `searchModel` / `searchMmproj` / `searchCtx` / `searchPort` / `searchLoadTimeoutSec` / `searchTimeoutSec` | 空 / 8192 / 18082 / 300 / 180 | 联网研究 planner 模型（Fathom-Search）；留空回退主模型 |

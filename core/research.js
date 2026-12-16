@@ -916,11 +916,12 @@ async function rerankItems(items, q, settings) {
   if (!url || items.length < 2) return items;
   try {
     const docs = items.slice(0, 60).map(it => (String(it.title || '') + '\n' + String(it.snippet || '')).slice(0, 700));
+    const timeoutMs = Math.max(3000, Number(settings.rerankTimeoutSec) > 0 ? Number(settings.rerankTimeoutSec) * 1000 : 20000);
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: q, documents: docs, model: String(settings.rerankModel || '') }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();

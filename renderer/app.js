@@ -1049,8 +1049,8 @@ api.on('chat:event', ev => {
 });
 
 api.on('model:status', st => {
-  // 嵌入模型和主模型共用 status 事件；嵌入模型的端口/上下文不能覆盖主模型状态栏。
-  if (st.kind === 'embed') return;
+  // 嵌入/重排是独立服务，不能覆盖主对话模型的状态栏。
+  if (st.kind === 'embed' || st.kind === 'rerank') return;
   const pill = $('#modelPillText');
   const dot = $('#modelDot');
   dot.className = 'dot';
@@ -1372,6 +1372,12 @@ function fillSettings() {
   $('#setTtsFormat').value = s.ttsFormat || 'mp3';
   $('#setTtsApiTimeout').value = s.ttsApiTimeoutSec == null ? 180 : s.ttsApiTimeoutSec;
   $('#setImageEngine').value = s.imageEngine || 'auto';
+  $('#setRerankCtx').value = s.rerankCtx == null ? 0 : s.rerankCtx;
+  $('#setRerankPort').value = s.rerankPort || 18090;
+  $('#setRerankLoadTimeout').value = s.rerankLoadTimeoutSec == null ? 300 : s.rerankLoadTimeoutSec;
+  $('#setRerankTimeout').value = s.rerankTimeoutSec == null ? 20 : s.rerankTimeoutSec;
+  $('#setRerankAutoStart').checked = s.rerankAutoStart !== false;
+  $('#setRerankUrl').value = s.rerankUrl || '';
   $('#setEmbedCtx').value = s.embedCtx == null ? 1024 : s.embedCtx;
   $('#setEmbedBatch').value = s.embedBatch == null ? 512 : s.embedBatch;
   $('#setProvider').value = s.provider === 'remote' ? 'remote' : 'local';
@@ -1590,20 +1596,30 @@ function bindModelLibrary() {
       const pack = (S.catalog || []).find(p => p.id === use.dataset.use);
       if (!pack) return;
       const files = (pack.files || []).filter(f => f.installed);
-      if (pack.role === 'embed' || pack.role === 'rerank') {
-        S.settings.embeddingModel = files[0].path;
-      } else if (pack.role === 'main' || pack.role === 'vision') {
-        const main = files.find(f => !f.mmproj);
-        const mm = files.find(f => f.mmproj);
+      if (!files.length) return;
+      const main = files.find(f => !f.mmproj);
+      const mm = files.find(f => f.mmproj);
+      if (pack.role === 'main') {
         if (main) S.settings.chatModel = main.path;
         if (mm) S.settings.mmproj = mm.path;
+      } else if (pack.role === 'vision') {
+        if (main) S.settings.visionModel = main.path;
+        if (mm) S.settings.visionMmproj = mm.path;
+      } else if (pack.role === 'asr') {
+        if (main) S.settings.asrModel = main.path;
+        if (mm) S.settings.asrMmproj = mm.path;
+      } else if (pack.role === 'rerank') {
+        S.settings.rerankModel = files[0].path;
+      } else if (pack.role === 'embed') {
+        S.settings.embeddingModel = files[0].path;
       } else {
-        toast('该模型属于「' + (pack.role || '其他') + '」角色，当前设置页只填主模型/嵌入模型', true);
+        toast('该模型属于「' + (pack.role || '其他') + '」角色，当前没有对应设置槽位', true);
         return;
       }
       S.settings = await api.invoke('settings:save', S.settings);
+      fillSettings();
       refreshModels();
-      toast('已填入设置，可在上方模型方案里核对');
+      toast('已填入对应角色设置，可在「专用模型」里核对');
       return;
     }
     const dl = e.target.closest('[data-download]');
@@ -1613,15 +1629,23 @@ function bindModelLibrary() {
       const pack = (S.catalog || []).find(p => p.id === nb.dataset.useNearby);
       if (!pack || !pack.nearby || !pack.nearby.length) return;
       const near = pack.nearby[0];
-      if (pack.role === 'main' || pack.role === 'vision') {
-        S.settings.chatModel = near.path;
-      } else if (pack.role === 'embed' || pack.role === 'rerank') {
+      const isMm = !!near.mmproj;
+      if (pack.role === 'main') {
+        if (isMm) S.settings.mmproj = near.path; else S.settings.chatModel = near.path;
+      } else if (pack.role === 'vision') {
+        if (isMm) S.settings.visionMmproj = near.path; else S.settings.visionModel = near.path;
+      } else if (pack.role === 'asr') {
+        if (isMm) S.settings.asrMmproj = near.path; else S.settings.asrModel = near.path;
+      } else if (pack.role === 'rerank') {
+        S.settings.rerankModel = near.path;
+      } else if (pack.role === 'embed') {
         S.settings.embeddingModel = near.path;
       } else {
-        toast('同族文件属于代码/其他角色，暂不填入主模型', true);
+        toast('同族文件属于代码/其他角色，暂不填入设置', true);
         return;
       }
       S.settings = await api.invoke('settings:save', S.settings);
+      fillSettings();
       refreshModels();
       toast('已填入本机同族模型：' + near.name);
       return;
@@ -1650,6 +1674,13 @@ function bindModelLibrary() {
   });
 }
 
+function selectPath(sel, value) {
+  if (!sel || !value) return;
+  const norm = x => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const hit = Array.from(sel.options || []).find(o => norm(o.value) === norm(value));
+  if (hit) sel.value = hit.value;
+}
+
 async function refreshModels() {
   const dirs = (S.settings && S.settings.modelDirs) || [];
   const r = await api.invoke('models:scan', dirs);
@@ -1661,7 +1692,8 @@ async function refreshModels() {
   const asr = $('#setAsrModel'), asrMm = $('#setAsrMmproj');
   const translate = $('#setTranslateModel'), translateMm = $('#setTranslateMmproj');
   const music = $('#setMusicModel'), musicMm = $('#setMusicMmproj');
-  const textSelects = [aux, search, vision, asr, translate, music];
+  const rerank = $('#setRerankModel');
+  const textSelects = [aux, search, vision, asr, translate, music, rerank];
   const mmSelects = [auxMm, searchMm, visionMm, asrMm, translateMm, musicMm];
   chat.innerHTML = '<option value="">选择对话模型…</option>';
   mm.innerHTML = '<option value="">不使用视觉投影</option>';
@@ -1678,6 +1710,7 @@ async function refreshModels() {
   translateMm.innerHTML = '<option value="">不使用翻译 mmproj</option>';
   music.innerHTML = '<option value="">不使用专用音乐理解模型</option>';
   musicMm.innerHTML = '<option value="">不使用音乐 mmproj</option>';
+  rerank.innerHTML = '<option value="">不使用本地重排模型</option>';
   list.innerHTML = '';
   if (!S.models.length) {
     list.innerHTML = '<div class="muted" style="padding:10px">没有扫描到 .gguf。点「添加模型目录」，选你存放模型的文件夹。</div>';
@@ -1705,21 +1738,22 @@ async function refreshModels() {
     });
     list.appendChild(item);
   }
-  if (S.settings.chatModel) chat.value = S.settings.chatModel;
-  if (S.settings.mmproj) mm.value = S.settings.mmproj;
-  if (S.settings.auxModel) aux.value = S.settings.auxModel;
-  if (S.settings.auxMmproj) auxMm.value = S.settings.auxMmproj;
-  if (S.settings.searchModel) search.value = S.settings.searchModel;
-  if (S.settings.searchMmproj) searchMm.value = S.settings.searchMmproj;
-  if (S.settings.visionModel) vision.value = S.settings.visionModel;
-  if (S.settings.visionMmproj) visionMm.value = S.settings.visionMmproj;
-  if (S.settings.asrModel) asr.value = S.settings.asrModel;
-  if (S.settings.asrMmproj) asrMm.value = S.settings.asrMmproj;
-  if (S.settings.translateModel) translate.value = S.settings.translateModel;
-  if (S.settings.translateMmproj) translateMm.value = S.settings.translateMmproj;
-  if (S.settings.musicModel) music.value = S.settings.musicModel;
-  if (S.settings.musicMmproj) musicMm.value = S.settings.musicMmproj;
-  if (S.settings.embeddingModel) em.value = S.settings.embeddingModel;
+  if (S.settings.chatModel) selectPath(chat, S.settings.chatModel);
+  if (S.settings.mmproj) selectPath(mm, S.settings.mmproj);
+  if (S.settings.auxModel) selectPath(aux, S.settings.auxModel);
+  if (S.settings.auxMmproj) selectPath(auxMm, S.settings.auxMmproj);
+  if (S.settings.searchModel) selectPath(search, S.settings.searchModel);
+  if (S.settings.searchMmproj) selectPath(searchMm, S.settings.searchMmproj);
+  if (S.settings.visionModel) selectPath(vision, S.settings.visionModel);
+  if (S.settings.visionMmproj) selectPath(visionMm, S.settings.visionMmproj);
+  if (S.settings.asrModel) selectPath(asr, S.settings.asrModel);
+  if (S.settings.asrMmproj) selectPath(asrMm, S.settings.asrMmproj);
+  if (S.settings.translateModel) selectPath(translate, S.settings.translateModel);
+  if (S.settings.translateMmproj) selectPath(translateMm, S.settings.translateMmproj);
+  if (S.settings.musicModel) selectPath(music, S.settings.musicModel);
+  if (S.settings.musicMmproj) selectPath(musicMm, S.settings.musicMmproj);
+  if (S.settings.rerankModel) selectPath(rerank, S.settings.rerankModel);
+  if (S.settings.embeddingModel) selectPath(em, S.settings.embeddingModel);
   if (chat.value) refreshModelProfile();
   refreshAdvice();
   refreshModelLibrary();
@@ -1748,6 +1782,11 @@ function renderModelPlan(r) {
 
 function specialActual(title) {
   const s = S.settings || {};
+  if (title === '检索重排') {
+    const model = String(s.rerankModel || '').trim();
+    if (!model) return null;
+    return { role: 'rerank', model: model.split(/[\\/]/).pop(), mmproj: '' };
+  }
   const map = {
     '视觉读取': ['visionEngine', 'visionModel', 'visionMmproj', 'vision'],
     '语音转写': ['asrEngine', 'asrModel', 'asrMmproj', 'asr'],
@@ -1770,7 +1809,7 @@ function renderSpecialPlan(list) {
   if (!box) return;
   box.innerHTML = '';
   const state = { installed: ['已安装/可用', 'on'], missing: ['待配置', 'miss'], reuse: ['复用', ''], external: ['外部服务', 'ext'], builtin: ['系统内置', 'on'] };
-  const engineText = { auto: '自动', main: '主模型', aux: '辅助多模态', vision: '专用视觉', asr: '专用语音', translate: '专用翻译', music: '专用音乐', api: '外部 API', sapi: '系统语音' };
+  const engineText = { auto: '自动', main: '主模型', aux: '辅助多模态', vision: '专用视觉', asr: '专用语音', translate: '专用翻译', music: '专用音乐', api: '外部 API', sapi: '系统语音', rerank: '本地重排', rules: '规则打分' };
   for (const x of list || []) {
     const act = specialActual(x.title);
     const [label, cls] = act ? ['已配置/可用', 'on'] : (state[x.status] || ['—', '']);
@@ -1823,7 +1862,7 @@ async function refreshAdvice() {
   }
   if (r.warnings && r.warnings.length) lines.push('注意：' + r.warnings.join('；'));
   const patchKeys = Object.keys(r.patch || {});
-  const patchLabel = { chatModel: '主模型', mmproj: '视觉投影', auxModel: '辅助多模态模型', auxMmproj: '辅助视觉投影', searchModel: '联网研究模型', searchMmproj: '搜索模型投影', embeddingModel: '嵌入模型' };
+  const patchLabel = { chatModel: '主模型', mmproj: '视觉投影', auxModel: '辅助多模态模型', auxMmproj: '辅助视觉投影', searchModel: '联网研究模型', searchMmproj: '搜索模型投影', embeddingModel: '嵌入模型', rerankModel: '本地重排模型' };
   lines.push(patchKeys.length
     ? '可选：把本机已存在的同名推荐文件填入设置（' + patchKeys.map(k => patchLabel[k] || k).join(' / ') + '），不改变上面的推荐组合。'
     : '上面的推荐文件本机还没有；先按“下载”项获取，再扫描模型。');
@@ -1855,6 +1894,11 @@ function applySpecialAdvice() {
   };
   for (const x of a.special) {
     const m = map[x.key];
+    if (x.key === 'rerank') {
+      const el = $('#setRerankModel');
+      if (el && x.found && x.found.path && Array.from(el.options).some(o => o.value === x.found.path)) el.value = x.found.path;
+      continue;
+    }
     if (!m) continue;
     if (x.key === 'musicgen') {
       if (!$('#setMusicGenModel').value && x.model && !/服务/.test(x.model)) $('#setMusicGenModel').value = x.model;
@@ -1969,6 +2013,12 @@ function collectSettings() {
     ttsFormat: $('#setTtsFormat').value.trim() || 'mp3',
     ttsApiTimeoutSec: Number($('#setTtsApiTimeout').value) || 180,
     imageEngine: $('#setImageEngine').value || 'auto',
+    rerankModel: $('#setRerankModel').value,
+    rerankCtx: Number($('#setRerankCtx').value) || 0,
+    rerankPort: Number($('#setRerankPort').value) || 18090,
+    rerankLoadTimeoutSec: Number($('#setRerankLoadTimeout').value) || 300,
+    rerankTimeoutSec: Number($('#setRerankTimeout').value) || 20,
+    rerankAutoStart: $('#setRerankAutoStart').checked,
     searchPlanner: $('#setSearchPlanner').value || 'auto',
     embeddingModel: $('#setEmbedModel').value,
     ctx: Number($('#setCtx').value) || 0,
@@ -2207,6 +2257,34 @@ $('#btnSpecialTest').addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
   }
+});
+$('#btnRerankTest').addEventListener('click', async () => {
+  const btn = $('#btnRerankTest');
+  const hint = $('#rerankHint');
+  if (!btn) return;
+  btn.disabled = true;
+  if (hint) hint.textContent = '正在加载本地重排模型并调用 /rerank…';
+  try {
+    S.settings = await api.invoke('settings:save', collectSettings());
+    const r = await api.invoke('models:rerankTest');
+    if (r && r.ok) {
+      const data = r.result || {};
+      const scores = Array.isArray(data.results) ? data.results.map(x => String(x.relevance_score ?? x.score ?? '')).join(' / ') : '';
+      if (hint) hint.textContent = '重排可用 · ' + r.base + (scores ? ' · 分数 ' + scores : ' · 已返回结果');
+    } else if (hint) {
+      hint.textContent = '重排不可用：' + ((r && r.error) || '未知错误');
+    }
+  } catch (e) {
+    if (hint) hint.textContent = '重排不可用：' + ((e && e.message) || e);
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('#btnRerankStop').addEventListener('click', async () => {
+  await api.invoke('models:rerankStop');
+  const hint = $('#rerankHint');
+  if (hint) hint.textContent = '本地重排服务已停止，检索会回退规则打分';
+  toast('已停止本地重排服务');
 });
 $('#setModelProfile').addEventListener('change', refreshAdvice);
 $('#setRemotePreset').addEventListener('change', e => {

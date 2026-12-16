@@ -442,6 +442,24 @@ function advise(opts) {
   if (auxFound) patch.auxModel = auxFound.path;
   if (auxMm) patch.auxMmproj = auxMm.path;
 
+  // 本地重排独立一档：0.6B 带分类头，适合网页/知识库结果相关性排序；
+  // 不用 8B 常驻，避免在 16GB 机器上为了重排挤掉主模型。
+  const rerankFound = hasModel(models, ['qwen3-reranker-0.6b', 'qwen3_reranker_0.6b'], 'Qwen3-Reranker-0.6B Q8_0');
+  roles.push({
+    key: 'rerank',
+    title: '检索重排',
+    label: 'Qwen3-Reranker-0.6B Q8_0',
+    why: '带分类头的 0.6B 重排模型，CPU 可直接跑；网页结果先规则召回，再由它按相关性重排，失败自动回退。',
+    alt: '不想多占内存时留空，保持规则打分；高配机可换 4B/8B 重排。',
+    cloud: 'Cohere Rerank 3.5 / Jina Reranker v3',
+    download: 'Qwen/Qwen3-Reranker-0.6B-GGUF · Q8_0（带分类头）',
+    downloadUrl: 'https://hf-mirror.com/zhiqian99/Qwen3-Reranker-0.6B-GGUF-llama_cpp',
+    status: rerankFound ? 'installed' : 'missing',
+    found: rerankFound ? { path: rerankFound.path, name: rerankFound.name, size: rerankFound.size, mmproj: false } : null,
+    shown: modelText(rerankFound, 'Qwen3-Reranker-0.6B Q8_0'),
+  });
+  if (rerankFound) patch.rerankModel = rerankFound.path;
+
   // 专用子模型建议：能复用主模型/辅助模型时优先复用，避免 16GB 机器同时常驻多份权重；
   // 用户仍可在「设置 → 专用模型」里给每个角色单独指定模型和端口。
   const omni = auxFound;
@@ -462,6 +480,12 @@ function advise(opts) {
       key: 'translate', title: '翻译', engine: 'main', model: mainFound ? (mainFound.name || '') : '主模型',
       status: 'reuse', reason: '翻译不需要单独常驻大模型；auto 复用主模型。要求术语稳定时可在专用模型里指定独立翻译模型。',
       downloadUrl: 'https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF',
+    },
+    {
+      key: 'rerank', title: '检索重排', engine: rerankFound ? 'rerank' : 'rules', model: rerankFound ? rerankFound.name : '规则打分',
+      status: rerankFound ? 'installed' : 'builtin', reason: rerankFound ? '已检测到 0.6B 重排模型；联网检索首次使用时会自动启动独立端口。' : '没有本地重排模型时保持规则打分，不会阻塞检索。',
+      downloadUrl: 'https://hf-mirror.com/zhiqian99/Qwen3-Reranker-0.6B-GGUF-llama_cpp',
+      found: rerankFound ? { path: rerankFound.path, name: rerankFound.name } : null,
     },
     {
       key: 'music', title: '音乐理解', engine: omni ? 'aux' : 'unset', model: omni ? omni.name : '',
