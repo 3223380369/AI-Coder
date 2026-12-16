@@ -12,9 +12,11 @@ function json(obj) {
 async function runWithAnswer(answer, repair, repairAttempts) {
   let collectCalls = 0;
   const queries = [];
-  research.collect = async (query) => {
+  const academicFlags = [];
+  research.collect = async (query, opts) => {
     collectCalls++;
     queries.push(query);
+    academicFlags.push(Boolean(opts && opts.academic));
     return {
       items: [
         {
@@ -54,6 +56,7 @@ async function runWithAnswer(answer, repair, repairAttempts) {
   };
   const result = await deepResearch.run({ question: '核实事实', depth: 2, max_sources: 2 }, ctx);
   result.queries = queries;
+  result.academicFlags = academicFlags;
   return result;
 }
 
@@ -64,6 +67,7 @@ async function runWithAnswer(answer, repair, repairAttempts) {
     assert.ok(ok.output.includes('planner 目标：核实一个事实'));
     assert.ok(ok.output.includes('支撑结论 A'));
     assert.deepStrictEqual(ok.queries, ['fact A official', 'fact B independent']);
+    assert.ok(ok.academicFlags.every(v => v === false), '查事实/文档类问题不应默认打开学术源');
     assert.ok(ok.output.includes('引用校验：通过'));
     assert.strictEqual(ok.sources.length, 2, '研究结果必须返回可点击的来源清单，不能只返回正文');
     assert.strictEqual(ok.sources[0].n, 1);

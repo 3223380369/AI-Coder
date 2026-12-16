@@ -4,6 +4,13 @@ const research = require('../core/research');
 const auxModel = require('../core/auxmodel');
 const researchProfile = require('../core/research-profile');
 
+// 只有问题本身在找论文/文献时才开学术源；文档、API、产品类问题不应被 arXiv/OpenAlex 论文凑数。
+const ACADEMIC_INTENT = /论文|文献|学术|预印本|研究综述|文献综述|引用分析|文献计量|paper|papers|preprint|arxiv|semantic scholar|citation|literature|survey|benchmark|research paper/i;
+
+function wantsAcademic(...parts) {
+  return ACADEMIC_INTENT.test(parts.filter(Boolean).join(' '));
+}
+
 function mapLimit(items, limit, fn) {
   const list = Array.isArray(items) ? items : [];
   const results = new Array(list.length);
@@ -173,6 +180,7 @@ module.exports = {
     const trace = [
       '研究档位：' + profile.reason,
       '研究预算：深度 ' + depth + ' · 每子问题来源 ' + maxSources + ' · 并发 ' + profile.concurrency + ' · 缺口轮 ' + profile.gapRounds + ' · 每轮补搜 ' + profile.gapQueries,
+      '学术源：按子问题意图过滤（找论文才开，查文档/产品不开）',
       'planner 引擎：' + plannerEngine,
       'planner 目标：' + plan.goal,
       'planner 范围：' + (plan.scope || '未单独声明'),
@@ -196,7 +204,7 @@ module.exports = {
           pages: profile.pages,
           maxResults: maxSources,
           budget: profile.budget,
-          academic: true,
+          academic: wantsAcademic(s.question, s.search_query, s.expected_evidence),
         });
         return { i, s, items: (r.items || []).slice(0, maxSources), error: '' };
       } catch (e) {
@@ -260,6 +268,7 @@ module.exports = {
             pages: profile.pages,
             maxResults: maxSources,
             budget: profile.budget,
+            academic: wantsAcademic(g.question, g.search_query, g.reason),
           });
           return { i, g, items: (r.items || []).slice(0, maxSources), error: '' };
         } catch (e) {

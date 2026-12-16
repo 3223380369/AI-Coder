@@ -16,6 +16,33 @@ const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', '
 const financeCache = new Map();
 const weatherCache = new Map();
 
+// 文档/API 类查询的实体词：用来防止 SEO 站、内容农场和无关论文靠“官方/文档/API”这种通用词蹭到前排。
+const ENTITY_STOP = new Set([
+  'api', 'apis', 'official', 'documentation', 'document', 'docs', 'doc', 'reference', 'references',
+  'guide', 'guides', 'help', 'center', 'latest', 'version', 'versions', 'stable', 'release', 'releases',
+  'changelog', 'what', 'how', 'to', 'use', 'using', 'with', 'from', 'for', 'and', 'the', 'of', 'in', 'on',
+  'is', 'are', 'source', 'sources', 'open', 'data', 'type', 'types', 'core', 'feature', 'features',
+  'information', 'info', 'public', 'only', 'address', 'url', 'support', 'supports', 'capability', 'capabilities',
+]);
+const CONTENT_FARM = /(?:^|\.)(aiproducthub|moriapi|dwo|10100|csdn|wenku\.csdn|image\.so|baidu|so|360|zhihu|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
+
+function queryEntities(q) {
+  const m = String(q || '').match(/[A-Za-z][A-Za-z0-9.+#_-]{2,}/g) || [];
+  return m.map(x => x.toLowerCase()).filter(x => !ENTITY_STOP.has(x)).slice(0, 3);
+}
+
+function hasPrimaryEntity(it, q) {
+  const ents = queryEntities(q);
+  if (!ents.length) return true;
+  const text = (String(it.title || '') + ' ' + String(it.url || '') + ' ' + String(it.snippet || '')).toLowerCase();
+  return ents.some(e => text.includes(e));
+}
+
+function isContentFarm(url) {
+  return CONTENT_FARM.test(hostOf(url));
+}
+
+
 function decode(s) {
   return String(s || '')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
@@ -543,7 +570,11 @@ function scoreItem(it, rank, settings, q) {
   const irrelevantPenalty = rel < 0.12 ? 45 : 0;
   // 明确问项目/仓库/开源时，GitHub API 返回的真实仓库应压过“GitHub 入门文档”这类泛页。
   const projectBoost = it.source === 'github' && /项目|仓库|开源|repo|代码库|llama|gguf|模型|sdk|框架/i.test(String(q || '')) ? 26 : 0;
-  return base + pointsBonus + projectBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency + relevanceBonus - irrelevantPenalty;
+  const docsIntent = /api|documentation|docs?|官方|文档|手册|接口说明|开发者指南/i.test(String(q || ''));
+  const officialBoost = docsIntent && (it.source === 'official-docs' || (it.official && /^docs\./i.test(hostOf(it.url)))) ? 42 : 0;
+  const farmPenalty = docsIntent && isContentFarm(it.url) ? 55 : 0;
+  const entityPenalty = hasPrimaryEntity(it, q) ? 0 : 45;
+  return base + pointsBonus + projectBoost + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty;
 }
 
 async function searchSource(source, q, page, opts) {
@@ -609,7 +640,7 @@ function sourceAllowedForQuery(source, q, opts) {
     return /代码|编程|技术|开发|bug|错误|异常|算法|接口|api\b|python|java|javascript|node|react|sql|docker|linux|安卓|android/i.test(s);
   }
   if (source === 'arxiv' || source === 'semantic' || source === 'openalex') {
-    return /论文|文献|学术|预印本|研究综述|paper|papers|preprint|arxiv|semantic scholar|openalex|citation|literature|survey|benchmark/i.test(s);
+    return /论文|文献|学术|预印本|研究综述|文献综述|引用分析|文献计量|paper|papers|preprint|citation|literature|survey|benchmark|research paper/i.test(s);
   }
   if (source === 'pubmed') {
     return /医学|医疗|临床|疾病|药物|治疗|患者|病例|诊断|pubmed|medical|clinical|medicine|drug|patient|diagnosis/i.test(s);
@@ -735,7 +766,8 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
   const s = String(q || '');
   // 只有“官方文档/API/文档/手册”这类问题才探测 docs 站；普通资讯研究不额外打站点。
   if (!/official\s*(docs?|documentation)?|documentation|api\s*(docs?|reference)?|文档|官方|手册|接口说明|开发者指南/i.test(s)) return [];
-  const farms = /^(baidu|so|qq|360|zhihu|csdn|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
+  const farms = /^(baidu|so|qq|360|zhihu|csdn|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools|aiproducthub|moriapi|dwo|10100)\./i;
+  const ents = queryEntities(s);
   const roots = [];
   for (const it of gathered.slice(0, 12)) {
     const h = hostOf(it.url);
@@ -743,6 +775,9 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
     const parts = h.split('.');
     if (parts.length < 2) continue;
     const root = parts.slice(-2).join('.');
+    // 只探测“根域主标签与问题实体同名/包含实体”的站点；aiproducthub.cn 这种第三方站即使标题提到实体，也不能冒充官方文档。
+    const rootLabel = root.split('.')[0].toLowerCase();
+    if (ents.length && !ents.some(e => rootLabel.includes(e) || e.includes(rootLabel))) continue;
     if (!roots.includes(root)) roots.push(root);
     if (roots.length >= 4) break;
   }
@@ -958,7 +993,8 @@ function appendLedger(dir, record) {
 module.exports = {
   UA, ALL_SOURCES, DEFAULT_SOURCES, SOURCE_NAMES,
   normalizeQuery,
-  search, searchUrl, collect, searchHealth, searchSource, sourceBlock,
+  search, searchUrl, collect, searchHealth, searchSource, sourceBlock, sourceAllowedForQuery,
+  queryEntities, hasPrimaryEntity, isContentFarm, scoreItem,
   stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
   validateAnswer, appendLedger,
 };

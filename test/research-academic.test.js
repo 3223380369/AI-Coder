@@ -45,6 +45,30 @@ const fetchText = async (url) => {
   assert.ok(bingUrl.includes('setlang=en') && bingUrl.includes('cc=us'));
   assert.ok(!bingUrl.includes('setlang=zh-Hans') && !bingUrl.includes('cc=cn'));
 
+  // 文档/API 类问题不能因为出现 OpenAlex/arXiv 这类实体名就放开学术源；只有明确找论文/文献时才开。
+  assert.strictEqual(research.sourceAllowedForQuery('openalex', 'OpenAlex API official documentation', {}), false);
+  assert.strictEqual(research.sourceAllowedForQuery('arxiv', 'retrieval augmented generation', {}), false);
+  assert.strictEqual(research.sourceAllowedForQuery('openalex', 'OpenAlex 上的论文和文献综述', {}), true);
+  assert.strictEqual(research.sourceAllowedForQuery('openalex', 'OpenAlex API official documentation', { academic: true }), true);
+
+  // 第三方站不能靠标题里的“官方文档”或子域名冒充官方文档；官方 Help Center 必须排在内容农场前面。
+  assert.deepStrictEqual(research.queryEntities('OpenAlex API official documentation'), ['openalex']);
+  assert.ok(research.isContentFarm('https://openalex.aiproducthub.cn/'));
+  assert.ok(!research.isContentFarm('https://docs.openalex.org/'));
+  const farm = { title: 'docs-sync：OpenAI 官方文档同步神器 - AIProductHub', url: 'https://aiproducthub.cn/docs', source: 'official-docs', snippet: 'OpenAI 文档同步' };
+  const official = { title: 'OpenAlex Help Center', url: 'https://docs.openalex.org', source: 'official-docs', snippet: 'API reference documents the REST API' };
+  assert.ok(
+    research.scoreItem(official, 1, {}, 'OpenAlex API official documentation')
+      > research.scoreItem(farm, 0, {}, 'OpenAlex API official documentation'),
+    '官方文档应排在第三方内容农场前面'
+  );
+  const thirdParty = { title: 'OpenAlex 第三方介绍', url: 'https://www.ai4editor.org.cn/tools/openalex', source: 'bing', snippet: 'OpenAlex 工具介绍' };
+  assert.ok(
+    research.scoreItem(official, 3, {}, 'OpenAlex API 的官方文档地址和核心能力')
+      > research.scoreItem(thirdParty, 0, {}, 'OpenAlex API 的官方文档地址和核心能力'),
+    '官方文档应压过标题里带实体名的第三方介绍'
+  );
+
   // 远程/高配自动推荐到 ultra；用户显式覆盖不得被截断。
   const auto = profile.resolve({ provider: 'remote', remoteBase: 'https://api.example.com', ctx: 65536 });
   assert.strictEqual(auto.preset, 'ultra');
