@@ -576,8 +576,11 @@
                   <label class="check"><input id="srcSemantic" type="checkbox" /> Semantic Scholar</label>
                   <label class="check"><input id="srcOpenalex" type="checkbox" /> OpenAlex</label>
                   <label class="check"><input id="srcPubmed" type="checkbox" /> PubMed</label>
+                  <label class="check"><input id="srcSearxng" type="checkbox" /> SearXNG（本地元搜索，优先）</label>
                   <label class="check"><input id="setSearchRss" type="checkbox" /> RSS 补量</label>
                 </div></div>
+                <div class="row"><label>SearXNG 地址</label><input id="setSearxngUrl" type="url" placeholder="http://127.0.0.1:8080" /><span class="unit">留空不启用；填实例根地址</span></div>
+                <div class="row"><label>Reranker 地址</label><input id="setRerankUrl" type="url" placeholder="http://127.0.0.1:18090/rerank" /><span class="unit">留空保持规则打分；失败自动回退</span></div>
                 <div class="row"><label>站点黑名单</label><textarea id="setBlacklist" rows="3" placeholder="每行一个域名或路径片段，例如 360doc.com"></textarea></div>
                 <div class="row"><label class="check"><input id="setAdblock" type="checkbox" /> 浏览器广告拦截（完整 EasyList China）</label></div>
                 <div class="row"><label class="check"><input id="setUseKb" type="checkbox" /> 对话自动使用知识库</label></div>

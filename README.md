@@ -1,5 +1,15 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.85 更新（研究链 P2：SearXNG 优先源、可选 reranker、来源关系、MCP Server）
+
+- 新增可选的 SearXNG 优先源：设置里勾选并填实例地址后，本轮优先走 `/<search?format=json>`，同轮不再重复打 Bing/360/DDG；实例返回空结果或报错时自动回退 Bing + DuckDuckGo，并在检索台账里记录回退原因。
+- 新增可选的本地 reranker：填 `rerankUrl`（如自建 `/rerank` 服务）后，候选来源按 `relevance_score` 重排；超时、非 JSON 或解析失败都保持规则打分，不影响研究主流程。
+- 来源关系：每条证据记录它支撑的子问题，报告新增“来源关系”表（编号 → 子问题），JSON 报告的 `sources[].sub` 同步带出。
+- 新增 stdio MCP Server `scripts/mcp-server.js`（`npm run mcp`）：向外部 Agent 暴露 `deep_research` 工具，参数含 question/depth/max_sources/critic_rounds/kb_results，复用桌面版的检索链、报告落盘与设置；模型地址默认 `http://127.0.0.1:<modelPort>`，可用 `AICODER_MODEL_BASE` 覆盖。
+- 设置页新增 SearXNG 地址、Reranker 地址；全量设置默认字段 194 → 196。
+- 新增 `test/search-adapters.test.js`（假 SearXNG/reranker 服务，验证优先源与重排真实生效）与 `test/mcp-server.test.js`（initialize/tools.list/tools.call 契约）。
+- 全量测试、审计通过；版本号 0.1.84 → 0.1.85。
+
 ## 0.1.84 更新（研究链 P1：本地知识库证据、报告落盘、批判复核）
 
 - 深度研究开始接入本地知识库：命中片段作为 `[L1]..` 本地证据，与网页 `[n]` 一起进入汇总和引用校验；默认只在本机推理时启用，远程模型不发送本地资料（可在设置里显式打开）。

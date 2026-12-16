@@ -55,7 +55,14 @@
   2. `deep_research` 只返回正文，不返回 `sources`，UI 来源列表为空。
 - 0.1.78 已把“深度研究先于预取判定”写进主进程路由，并给 `deep_research` 增加 `sources`/`ledger` 返回、智能体来源收集和主进程来源回传。
 
-## 6. 排查
+## 6. 可选加速：SearXNG、Reranker、MCP
+
+- **SearXNG**：设置 → 联网搜索里填实例地址（例如自建的 `http://127.0.0.1:8888`），并勾选 SearXNG 来源。实例需要开启 `json` 输出格式；它返回空或报错时自动回退 Bing + DuckDuckGo，台账会写“已回退”。适合自建聚合搜索、避免单一引擎限流。
+- **本地 Reranker**：填 `rerankUrl`（例如 `http://127.0.0.1:9997/rerank`），请求体 `{query, documents, model}`，响应需含 `results[].index` 与 `relevance_score`（兼容 `score`）。没有服务或解析失败时按规则分排序，不会中断研究。
+- **MCP Server**：`npm run mcp`（或 `node scripts/mcp-server.js`）以 stdio 暴露 `deep_research` 给 Claude Desktop、其他 Agent 或自研客户端。模型默认连 `http://127.0.0.1:<设置里的模型端口>`，可用环境变量 `AICODER_MODEL_BASE`、`AICODER_DATA`、`AICODER_REPORT_DIR`、`AICODER_TIMEOUT_MS` 覆盖。调用前需保证本机模型已加载。
+- **来源关系**：报告“来源关系”表列出每个 `[n]` 支撑的子问题；JSON 的 `sources[].sub` 可直接被下游做证据图。
+
+## 7. 排查
 
 - 显示 `deep_research · 执行中` 但长时间无来源：先看是否有网络出口限制；深度研究不依赖「联网」按钮，但依赖系统能访问搜索引擎/学术 API。
 - 来源全是泛化网页、正文答非所问：检查是否误走了普通预取；输入里明确写“深度研究”，并确认版本 ≥ 0.1.78。

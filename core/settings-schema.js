@@ -163,6 +163,8 @@ const DEFAULTS = {
   systemPrompt: DEFAULT_SYSTEM,
   searchEngine: 'bing',
   searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'],
+  searxngUrl: '',
+  rerankUrl: '',
   searchPages: 2,
   searchMaxPages: 5,
   searchRss: true,

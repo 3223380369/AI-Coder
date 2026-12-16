@@ -6,7 +6,7 @@ const path = require('path');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const SOURCE_NAMES = {
-  bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo',
+  bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo', searxng: 'SearXNG',
   hn: 'Hacker News', stackoverflow: 'Stack Overflow', github: 'GitHub',
   arxiv: 'arXiv', semantic: 'Semantic Scholar', pubmed: 'PubMed', openalex: 'OpenAlex',
   api: '实时数据接口',
@@ -488,7 +488,7 @@ async function searchPubmed(q, page, opts) {
   }).filter(x => x.title && x.url);
 }
 
-const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
+const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
 
 function authority(url, source) {
   if (source === 'api') return 140;
@@ -803,6 +803,51 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
   return hit.slice(0, 2);
 }
 
+async function searchSearxng(q, page, opts) {
+  const base = String((opts.settings && opts.settings.searxngUrl) || '').trim();
+  if (!base) throw new Error('未配置 SearXNG 地址');
+  const url = base.replace(/\/+$/, '') + '/search?q=' + encodeURIComponent(q) + '&format=json&pageno=' + Math.max(1, Number(page) || 1) + '&categories=general';
+  const raw = await opts.fetchText(url, 20000, { Accept: 'application/json' });
+  let data;
+  try { data = JSON.parse(raw); } catch (_) { throw new Error('SearXNG 返回不是 JSON（实例可能关闭了 json 格式）'); }
+  return (data.results || []).slice(0, 20).map(r => ({
+    title: String(r.title || ''), url: String(r.url || ''), snippet: String(r.content || '').slice(0, 500),
+    source: 'searxng', points: 0, createdAt: String(r.publishedDate || ''),
+  }));
+}
+
+async function rerankItems(items, q, settings) {
+  const url = String((settings && settings.rerankUrl) || '').trim();
+  if (!url || items.length < 2) return items;
+  try {
+    const docs = items.slice(0, 60).map(it => (String(it.title || '') + '\n' + String(it.snippet || '')).slice(0, 700));
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: q, documents: docs, model: String(settings.rerankModel || '') }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const rows = Array.isArray(data) ? data : (Array.isArray(data.results) ? data.results : []);
+    if (!rows.length) throw new Error('空响应');
+    const scoreOf = new Map();
+    for (const r of rows) {
+      const idx = Number(r.index);
+      const s = Number(r.relevance_score != null ? r.relevance_score : r.score);
+      if (Number.isInteger(idx) && Number.isFinite(s)) scoreOf.set(idx, s);
+    }
+    if (!scoreOf.size) throw new Error('无法解析 relevance_score');
+    const reranked = items.map((it, i) => {
+      const rel = scoreOf.has(i) ? scoreOf.get(i) : 0;
+      return Object.assign({}, it, { rerankScore: rel, score: rel * 100 + (Number(it.score) || 0) / 10 });
+    }).sort((a, b) => (b.rerankScore - a.rerankScore) || (b.score - a.score));
+    return reranked;
+  } catch (e) {
+    return Object.assign(items, { rerankError: e.message });
+  }
+}
+
 async function collect(question, opts) {
   const rawQuestion = String(question || '').trim();
   const q = normalizeQuery(rawQuestion);
@@ -813,6 +858,10 @@ async function collect(question, opts) {
     .filter(s => ALL_SOURCES.includes(s));
   let sources = configured.filter(s => sourceAllowedForQuery(s, q, opts));
   if (!sources.length) sources = configured;
+  // SearXNG 配了地址且被选中时优先走它，避免同一问题重复打 Bing/360/DDG；它失败再回退。
+  const searxngReady = sources.includes('searxng') && String(settings.searxngUrl || '').trim();
+  if (!searxngReady) sources = sources.filter(s => s !== 'searxng');
+  if (searxngReady) sources = sources.filter(s => !['bing', 'so', 'ddg'].includes(s));
   const pages = Math.max(1, Number(opts.pages || settings.searchPages) || 2);
   const maxPages = Math.max(1, Number(opts.maxPages) || 6);
   const budget = Number(opts.budget) || 180000;
@@ -843,7 +892,22 @@ async function collect(question, opts) {
     weatherItems(q, opts.fetchText),
   ]);
   const apiItems = (finance || []).concat(weather || []);
-  const gathered = dedupe((apiItems || []).concat(lists.flat())
+  let webLists = lists.flat();
+  // SearXNG 返回 0 条或报错时回退到常规引擎，避免一个本地实例故障让整轮研究空手而归。
+  if (searxngReady && !webLists.length) {
+    const fallback = ['bing', 'ddg'];
+    const fb = await Promise.all(fallback.map(async s => {
+      try {
+        const list = await searchSource(s, q, 1, { fetchText: opts.fetchText, settings });
+        ledger.sources[s] = ledger.sources[s] || { ok: true, count: 0, ms: 0, error: '' };
+        ledger.sources[s].ok = true; ledger.sources[s].count += list.length;
+        ledger.issues.push('SearXNG 无结果，已回退 ' + SOURCE_NAMES[s]);
+        return list.map((it, i) => Object.assign(cleanItem(it), { source: s, page: 1, rank: i }));
+      } catch (_) { return []; }
+    }));
+    webLists = fb.flat();
+  }
+  const gathered = dedupe((apiItems || []).concat(webLists)
     .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q)));
   // 搜索页常把“官方文档”挤到第二页或被 SEO 站占满；对明确的 API/文档问题直接探测 docs 站，
   // 并把它作为高权威来源加入候选。找不到就跳过，不影响原有结果。
@@ -861,8 +925,10 @@ async function collect(question, opts) {
   const notFarm = it => !isContentFarm(it.url) || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
   const cleanOfFarms = entityFiltered.filter(notFarm);
   const ranked = cleanOfFarms.length >= Math.min(4, maxResults) ? cleanOfFarms : (entityFiltered.length ? entityFiltered : scored);
+  // 可选的本地 reranker：有地址就重排；超时/格式不符直接保持规则打分，不影响主流程。
+  const reranked = await rerankItems(ranked, q, settings);
   const perSourceCap = Math.max(2, Math.ceil(maxResults / Math.max(2, sources.length)));
-  const candidates = pickDiverse(ranked, Math.max(maxResults, maxPages), perSourceCap);
+  const candidates = pickDiverse(reranked, Math.max(maxResults, maxPages), perSourceCap);
 
   const items = [];
   let chars = 0;

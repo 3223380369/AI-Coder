@@ -226,6 +226,12 @@ function reportMarkdown(r) {
   lines.push('| 编号 | 标题 | 来源 | 分数 | URL |');
   lines.push('|---|---|---|---|---|');
   for (const s of r.sources) lines.push('| [' + s.n + '] | ' + String(s.title).replace(/\|/g, '\\|') + ' | ' + s.source + ' | ' + (Math.round(s.score * 10) / 10) + ' | ' + s.url + ' |');
+  if (r.sources.some(s => s.sub)) {
+    lines.push('', '## 来源关系', '');
+    lines.push('| 编号 | 支撑的子问题 |');
+    lines.push('|---|---|');
+    r.sources.forEach(s => { if (s.sub) lines.push('| [' + s.n + '] | ' + String(s.sub).replace(/\|/g, '\\|') + ' |'); });
+  }
   if (r.localSources.length) {
     lines.push('', '## 本地知识库证据', '');
     lines.push('| 编号 | 标题 | 文件 | 分数 |');
@@ -437,7 +443,7 @@ module.exports = {
         const key = String(it.url || '') || (String(it.title || '') + '|' + String(it.snippet || '').slice(0, 80));
         if (seen.has(key)) continue;
         seen.add(key);
-        allItems.push(it);
+        allItems.push(Object.assign({}, it, { sub: String((e.sub && e.sub.question) || '') }));
       }
     }
     const sourceText = research.sourceBlock(allItems, {
@@ -558,6 +564,7 @@ module.exports = {
       snippet: String(it.snippet || '').slice(0, 400),
       score: Number(it.score) || 0,
       domain: String(it.domain || ''),
+      sub: String(it.sub || ''),
       createdAt: String(it.createdAt || ''),
     }));
     const localSources = kbItems.map((it, i) => ({

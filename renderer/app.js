@@ -1445,6 +1445,9 @@ function fillSettings() {
   $('#srcSemantic').checked = sources.includes('semantic');
   $('#srcOpenalex').checked = sources.includes('openalex');
   $('#srcPubmed').checked = sources.includes('pubmed');
+  $('#srcSearxng').checked = sources.includes('searxng');
+  $('#setSearxngUrl').value = s.searxngUrl || '';
+  $('#setRerankUrl').value = s.rerankUrl || '';
   $('#setAdblock').checked = !!s.adblock;
   $('#setUseKb').checked = !!s.useKb;
   $('#setTts').checked = !!s.tts;
@@ -2031,12 +2034,14 @@ function collectSettings() {
     showThinking: $('#setShowThinking').checked,
     systemPrompt: $('#setSystem').value,
     searchEngine: $('#setEngine').value,
-    searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'semantic', 'openalex', 'pubmed'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github', arxiv: 'Arxiv', semantic: 'Semantic', openalex: 'Openalex', pubmed: 'Pubmed' })[k]).checked),
+    searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'semantic', 'openalex', 'pubmed', 'searxng'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github', arxiv: 'Arxiv', semantic: 'Semantic', openalex: 'Openalex', pubmed: 'Pubmed', searxng: 'Searxng' })[k]).checked),
     searchPages: Number($('#setSearchPages').value) || 2,
     searchMaxPages: Number($('#setSearchMaxPages').value) || 5,
     searchRss: $('#setSearchRss').checked,
     siteBlacklist: $('#setBlacklist').value.split(/[\n,，]+/).map(x => x.trim()).filter(Boolean),
     githubToken: $('#setGithubToken').value.trim(),
+    searxngUrl: $('#setSearxngUrl').value.trim(),
+    rerankUrl: $('#setRerankUrl').value.trim(),
     semanticScholarApiKey: $('#setSemanticKey').value.trim(),
     proxy: $('#setProxy').value.trim(),
     adblock: $('#setAdblock').checked,
