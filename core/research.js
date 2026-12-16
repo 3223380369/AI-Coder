@@ -850,10 +850,19 @@ async function collect(question, opts) {
   const officialDocs = await officialDocsItems(q, gathered, opts.fetchText, blacklist);
   const scored = dedupe(gathered.concat(officialDocs)).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
     .sort((a, b) => b.score - a.score);
+  // 文档类问题里，标题/URL/摘要都不含问题实体的结果（例如查 OpenAlex 却返回飞书开放平台）直接剔除；没有实体可判时保持原样。
+  const docsQuery = /api|documentation|docs?|官方|文档|手册|接口说明|开发者指南/i.test(q);
+  const entityFiltered = docsQuery ? scored.filter(it => hasPrimaryEntity(it, q)) : scored;
   // 抓取页数和最终入选条数是两件事：以前 finalItems 被 maxPages 截断，maxResults=10 也只能拿到 5 条。
   const maxResults = Math.max(1, Number(opts.maxResults) || Math.max(maxPages, Number(settings.searchMaxPages) || 8));
+  // 内容农场降权不够：只要还有足够正规来源，就不让 CSDN/聚合站/问答站混进证据清单。
+  // 用户明确要搜某个站点时（如“CSDN 上的某篇文章”）保留，否则直接剔除。
+  const queryLower = q.toLowerCase();
+  const notFarm = it => !isContentFarm(it.url) || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
+  const cleanOfFarms = entityFiltered.filter(notFarm);
+  const ranked = cleanOfFarms.length >= Math.min(4, maxResults) ? cleanOfFarms : (entityFiltered.length ? entityFiltered : scored);
   const perSourceCap = Math.max(2, Math.ceil(maxResults / Math.max(2, sources.length)));
-  const candidates = pickDiverse(scored, Math.max(maxResults, maxPages), perSourceCap);
+  const candidates = pickDiverse(ranked, Math.max(maxResults, maxPages), perSourceCap);
 
   const items = [];
   let chars = 0;
@@ -934,7 +943,8 @@ function validateAnswer(answer, items, ledger) {
   const text = String(answer || '');
   const cited = Array.from(new Set((text.match(/\[(\d{1,2})\]/g) || []).map(x => Number(x.slice(1, -1)))));
   const invalid = cited.filter(n => n < 1 || n > (items || []).length);
-  const emptyItems = (items || []).map((x, i) => (!x.text && !x.snippet ? i + 1 : 0)).filter(Boolean);
+  // 只有“被引用且完全没抓到正文/摘要”的资料才算问题；没被引用的空条目不该否决整篇回答。
+  const emptyItems = (items || []).map((x, i) => (cited.includes(i + 1) && !x.text && !x.snippet ? i + 1 : 0)).filter(Boolean);
   const domains = {};
   for (const n of cited) {
     const it = items[n - 1];
@@ -952,8 +962,13 @@ function validateAnswer(answer, items, ledger) {
   // 数字比较前统一分隔符；不要求出现在被引用的第 n 条，但必须能在本轮证据中找到。
   const evidence = (items || []).map(it => [it.title, it.snippet, it.text, it.url].filter(Boolean).join(' ')).join('\n');
   const unsupported = [];
-  const versions = Array.from(new Set((text.match(/(?:^|[^0-9A-Za-z])v?[0-9]+(?:\.[0-9]+){1,3}(?![0-9A-Za-z])/g) || [])
-    .map(s => s.replace(/^[^0-9A-Za-z]*[vV]?/i, '').replace(/[^0-9.]/g, '').replace(/\.$/, ''))));
+  // 只检查真正的“版本号”：带 v/V/版本 前缀，或至少三段数字（如 28.0.0）。
+  // 同时剥掉 Markdown 标题行，避免章节编号“2.1 / 2.2”被误当成版本号，造成整篇回答被判失败。
+  const prose = text.replace(/^[ \t]{0,3}#{1,6}[ \t].*$/gm, '').replace(/^\s{0,3}(?:[-*+]|\d+[.)])[ \t]+(?=\S)/gm, m => m);
+  const versions = Array.from(new Set((prose.match(/(?:^|[^0-9A-Za-z])(?:v|V|版本[ \t]?)[0-9]+(?:\.[0-9]+){1,3}(?![0-9A-Za-z])|(?:^|[^0-9A-Za-z.])[0-9]+(?:\.[0-9]+){2,3}(?![0-9A-Za-z.])/g) || [])
+    .map(s => s.match(/[0-9]+(?:\.[0-9]+){1,3}/))
+    .filter(Boolean)
+    .map(m => m[0].replace(/\.$/, ''))));
   for (const v of versions) {
     if (!v || versions.length > 20) continue;
     if (evidence.includes(v) || evidence.includes('v' + v) || evidence.includes('V' + v)) continue;
