@@ -59,7 +59,16 @@ function getSettings() {
     s.version = 3;
     writeJson(settingsPath(), s);
   }
-  return Object.assign({}, DEFAULTS, s);
+  const merged = Object.assign({}, DEFAULTS, s);
+  // 旧字段 deepThinking 是布尔；新字段 thinkingMode 支持 auto/on/off。旧用户只在未显式写过新字段时迁移，
+  // 避免覆盖后来主动选择的 auto/on/off。
+  if (raw.thinkingMode === undefined) {
+    merged.thinkingMode = raw.deepThinking === true ? 'on' : raw.deepThinking === false ? 'off' : 'auto';
+  }
+  if (raw.thinkingBudgetPreset === undefined) {
+    merged.thinkingBudgetPreset = (raw.reasoningBudget !== undefined && Number(raw.reasoningBudget) !== -1) ? 'custom' : 'auto';
+  }
+  return merged;
 }
 
 function saveSettings(patch) {

@@ -18,7 +18,9 @@
 | `embedCtx` / `embedBatch` | 1024 / 512 | 嵌入模型上下文与批大小 |
 | `modelScanDepth` / `modelScanLimit` | 12 / 2000 | 模型扫描深度与数量 |
 | `modelLoadTimeoutSec` / `modelStopTimeoutSec` | 600 / 5 | 加载超时、旧进程等待退出 |
-| `reasoningBudget` | -1 | 思考 token 预算；-1=不限，0=关闭。Qwen3.5 关闭深度思考时还会自动加载预闭合 `</think>` 的外置模板，避免先生成整段思考 |
+| `reasoningBudget` | -1 | 自定义思考 token 预算；仅在 `thinkingBudgetPreset=custom` 时使用，-1=不限，0=关闭 |
+| `thinkingMode` / `thinkingBudgetPreset` | auto / auto | 思考模式（auto/on/off）与预算预设（auto/off/minimal/low/medium/high/xhigh/max/custom）；auto 按模型和硬件推荐 |
+| `reasoningEffort` / `reasoningFormat` / `reasoningPreserve` | default / deepseek / true | 推理强度（只有模板支持时生效）、思考内容格式、跨轮是否保留思考 |
 | `provider` / `remoteBase` / `remoteKey` / `remoteModel` | local / 空 | 本地或 OpenAI 兼容远程通道 |
 | `autoStart` | false | 启动时自动加载本地模型 |
 
@@ -28,7 +30,7 @@
 |---|---:|---|
 | `temperature` / `topP` / `topK` / `repeatPenalty` | 0.7 / 0.9 / 40 / 1.05 | 采样参数 |
 | `maxTokens` / `minAnswerTokens` | 0 / 768 | 最大生成；空回答重试预算取两者较小值 |
-| `deepThinking` / `showThinking` | false / true | 思考开关与展示 |
+| `deepThinking` / `showThinking` | false / true | 旧版布尔开关（会自动迁移到 `thinkingMode`）与是否显示思考过程 |
 | `agentSteps` / `toolFailLimit` | 8 / 2 | 智能体步数与连续失败收尾阈值 |
 | `contextFill` / `promptReserve` / `singleMessageRatio` | 0.9 / 1800 / 0.45 | 上下文预算、系统/工具保留、单条消息占比 |
 | `systemPrompt` | 内置提示 | 系统提示词 |

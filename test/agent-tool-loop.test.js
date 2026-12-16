@@ -13,6 +13,10 @@ assert.strictEqual(agent.wantsRawToolResult('不要编造命令结果，必须�
 assert.strictEqual(agent.wantsRawToolResult('只要工具结果，不要解释'), true);
 assert.strictEqual(agent.wantsRawToolResult('把原文贴出来'), true);
 assert.strictEqual(agent.wantsRawToolResult('真实长任务：修改 src/math.js 并跑测试'), false);
+assert.strictEqual(agent.looksLikeSimpleChat('用两句话说明二分查找是什么。'), true);
+assert.strictEqual(agent.looksLikeSimpleChat('什么是闭包？'), true);
+assert.strictEqual(agent.looksLikeSimpleChat('请解释一下这个报错。'), false, '带“报错”的请求仍应走工具/代码链路');
+assert.strictEqual(agent.looksLikeSimpleChat('把 src/math.js 里的 add 改成减法。'), false);
 
 function sse(res, chunk) {
   res.write('data: ' + JSON.stringify(chunk) + '\n\n');

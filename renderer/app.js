@@ -1471,7 +1471,13 @@ function fillSettings() {
   $('#setImageModel').value = s.imageApiModel || '';
   $('#setImageSampler').value = s.imageSampler || 'Euler a';
   $('#setAgentSteps').value = s.agentSteps == null ? 8 : s.agentSteps;
-  $('#setDeepThinking').checked = !!s.deepThinking;
+  const legacyThinking = s.deepThinking === true ? 'on' : s.deepThinking === false ? 'off' : 'auto';
+  $('#setThinkingMode').value = ['auto', 'on', 'off'].includes(s.thinkingMode) ? s.thinkingMode : legacyThinking;
+  $('#setThinkingBudgetPreset').value = ['auto','off','minimal','low','medium','high','xhigh','max','custom'].includes(s.thinkingBudgetPreset) ? s.thinkingBudgetPreset : 'auto';
+  $('#setReasoningBudget').value = s.reasoningBudget == null ? -1 : s.reasoningBudget;
+  $('#setReasoningEffort').value = s.reasoningEffort || 'default';
+  $('#setReasoningPreserve').checked = s.reasoningPreserve !== false;
+  updateThinkingControls();
   $('#setShowThinking').checked = s.showThinking !== false;
   $('#setSystem').value = s.systemPrompt || '';
   $('#setEngine').value = ['bing', 'so', 'ddg'].includes(s.searchEngine) ? s.searchEngine : 'bing';
@@ -1728,7 +1734,7 @@ async function refreshModels() {
     const eo = document.createElement('option'); eo.value = m.path; eo.textContent = m.name; em.appendChild(eo);
     const item = document.createElement('div');
     item.className = 'model-item' + (m.path === S.settings.chatModel ? ' sel' : '');
-    item.innerHTML = `<span class="mi-name">${esc(m.name)}</span>${m.mmproj ? '<span class="badge">mmproj</span>' : ''}<span class="mi-meta">${esc(m.arch || '')} ${m.quant || ''} ${m.context ? Math.round(m.context / 1024) + 'K' : ''} · ${sizeText(m.size)}</span>`;
+    item.innerHTML = `<span class="mi-name">${esc(m.name)}</span>${m.mmproj ? '<span class="badge">mmproj</span>' : ''}${m.thinking && m.thinking.kind && m.thinking.kind !== 'none' ? `<span class="badge" title="${esc(m.thinking.note || '')}">思考:${m.thinking.kind === 'always' ? '始终' : '混合'}</span>` : ''}<span class="mi-meta">${esc(m.arch || '')} ${m.quant || ''} ${m.context ? Math.round(m.context / 1024) + 'K' : ''} · ${sizeText(m.size)}</span>`;
     item.addEventListener('click', () => {
       S.settings.chatModel = m.path;
       $('#setChatModel').value = m.path;
@@ -1917,6 +1923,47 @@ function sizeText(n) {
   return (n / 1024 / 1024).toFixed(1) + ' MB';
 }
 
+const THINKING_EFFORT_LABELS = { default: '模型默认', minimal: '极简', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最大' };
+
+function updateThinkingControls(profile, rec) {
+  const preset = ($('#setThinkingBudgetPreset') && $('#setThinkingBudgetPreset').value) || 'auto';
+  const custom = $('#reasoningBudgetCustomRow');
+  if (custom) custom.style.display = preset === 'custom' ? '' : 'none';
+  const hint = $('#thinkingBudgetHint');
+  if (hint) {
+    const labels = { off: '0（关闭）', minimal: '256', low: '1024', medium: '2048', high: '4096', xhigh: '8192', max: '-1（不限）', custom: '使用右侧数值' };
+    hint.textContent = preset === 'auto'
+      ? (rec && Number(rec.budget) >= 0 ? '自动推荐 ' + rec.budget + ' tokens；简单问答自动 0' : '选择主模型后显示推荐值')
+      : (labels[preset] || preset);
+  }
+  const effort = $('#setReasoningEffort');
+  const effortHint = $('#thinkingEffortHint');
+  if (effort) {
+    const levels = profile && profile.supportsEffort ? (profile.effortLevels || ['default']) : ['default'];
+    const cur = effort.value || 'default';
+    effort.innerHTML = '';
+    for (const l of levels) {
+      const o = document.createElement('option');
+      o.value = l; o.textContent = THINKING_EFFORT_LABELS[l] || l;
+      effort.appendChild(o);
+    }
+    effort.value = levels.includes(cur) ? cur : (levels[0] || 'default');
+    effort.disabled = !(profile && profile.supportsEffort);
+    if (effortHint) effortHint.textContent = profile && profile.supportsEffort ? '模板支持 reasoning_effort' : '该模型模板没有推理强度参数';
+  }
+  const out = $('#thinkingProfileOut');
+  if (out && profile) {
+    const kind = profile.kind === 'none' ? '不支持思考' : profile.kind === 'always' ? '始终思考，不能关闭' : '混合思考，可开关';
+    out.textContent = '思考能力：' + (profile.family || '未知模型') + ' · ' + kind
+      + (profile.supportsEnableThinking ? ' · 支持 enable_thinking' : '')
+      + (profile.supportsSoftSwitch ? ' · 支持 /think' : '')
+      + (rec && rec.budget ? ' · 自动推荐 ' + rec.budget + ' tokens' : '')
+      + (profile.note ? '。' + profile.note : '');
+  } else if (out) {
+    out.textContent = '思考能力：选择主模型后自动识别。';
+  }
+}
+
 async function refreshModelProfile() {
   const p = $('#setChatModel').value || (S.settings && S.settings.chatModel) || '';
   const out = $('#modelEvalOut');
@@ -1933,6 +1980,9 @@ async function refreshModelProfile() {
     `建议上下文 ${x.recommendedCtx} · 建议线程 ${x.threads}`,
     x.warnings.length ? '提示：' + x.warnings.join('；') : '未发现明显风险。',
   ].join('\n');
+  S.thinkingProfile = x.thinking || null;
+  S.thinkingRecommendation = x.thinkingRecommendation || null;
+  updateThinkingControls(S.thinkingProfile, S.thinkingRecommendation);
   // 0 是“智能/模型原生”，不要用建议值覆盖；建议值只在状态栏展示。
 }
 
@@ -2125,7 +2175,12 @@ function collectSettings() {
     videoMaxDuration: Number($('#setVideoMaxDuration').value) || 0,
     videoMaxScenes: Number($('#setVideoMaxScenes').value) || 1,
     agentSteps: Number($('#setAgentSteps').value),
-    deepThinking: $('#setDeepThinking').checked,
+    thinkingMode: $('#setThinkingMode').value || 'auto',
+    thinkingBudgetPreset: $('#setThinkingBudgetPreset').value || 'auto',
+    reasoningBudget: Number($('#setReasoningBudget').value),
+    reasoningEffort: $('#setReasoningEffort').value || 'default',
+    reasoningFormat: S.settings.reasoningFormat || 'deepseek',
+    reasoningPreserve: $('#setReasoningPreserve').checked,
     showThinking: $('#setShowThinking').checked,
     systemPrompt: $('#setSystem').value,
     searchEngine: $('#setEngine').value,
@@ -2287,6 +2342,10 @@ $('#btnRerankStop').addEventListener('click', async () => {
   toast('已停止本地重排服务');
 });
 $('#setModelProfile').addEventListener('change', refreshAdvice);
+$('#setThinkingMode').addEventListener('change', () => updateThinkingControls(S.thinkingProfile, S.thinkingRecommendation));
+$('#setThinkingBudgetPreset').addEventListener('change', () => updateThinkingControls(S.thinkingProfile, S.thinkingRecommendation));
+$('#setReasoningBudget').addEventListener('input', () => updateThinkingControls(S.thinkingProfile, S.thinkingRecommendation));
+$('#setChatModel').addEventListener('change', refreshModelProfile);
 $('#setRemotePreset').addEventListener('change', e => {
   const v = e.target.value;
   if (!v) return;

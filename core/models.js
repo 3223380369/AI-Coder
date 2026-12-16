@@ -10,6 +10,7 @@ const { EventEmitter } = require('events');
 
 const resources = require('./resources');
 const winproc = require('./winproc');
+const thinking = require('./thinking');
 const RUNTIME_DIR = path.join(__dirname, '..', 'runtime', 'llama');
 const SERVER_EXE = path.join(RUNTIME_DIR, 'llama-server.exe');
 const NO_THINK_TEMPLATE = path.join(RUNTIME_DIR, '..', 'prompts', 'qwen-no-think.jinja');
@@ -97,6 +98,36 @@ function readHead(file, bytes) {
 
 const metaCache = new Map();
 
+// 有些 GGUF 不写 general.parameter_count；按文件大小和量化位宽估算参数量，
+// 只用于思考预算/内存建议，不是硬编码某个模型。未知量化按 8 bit 估算。
+function estimateParams(file, fileType, sizeHint) {
+  const bits = {
+    0: 32, 1: 16, 2: 4.5, 3: 5, 7: 8.5, 8: 5.5, 9: 6, 10: 2.6, 11: 3.4,
+    12: 3.9, 13: 4.3, 14: 4.5, 15: 4.8, 16: 5.5, 17: 5.7, 18: 6.6,
+  }[Number(fileType)];
+  let b = bits;
+  if (!b) {
+    const n = String(file || '').toLowerCase();
+    if (/q8_0/.test(n)) b = 8.5;
+    else if (/q6_k/.test(n)) b = 6.6;
+    else if (/q5_k_m/.test(n)) b = 5.7;
+    else if (/q5_k_s/.test(n)) b = 5.5;
+    else if (/q4_k_m/.test(n)) b = 4.8;
+    else if (/q4_k_s|q4_0/.test(n)) b = 4.5;
+    else if (/q3_k_l/.test(n)) b = 4.3;
+    else if (/q3_k_m/.test(n)) b = 3.9;
+    else if (/q3_k_s/.test(n)) b = 3.4;
+    else if (/q2_k/.test(n)) b = 2.6;
+    else if (/f16|bf16/.test(n)) b = 16;
+    else if (/f32/.test(n)) b = 32;
+    else b = 8;
+  }
+  let size = Number(sizeHint) || 0;
+  if (!size) { try { size = fs.statSync(file).size; } catch (_) {} }
+  if (!size) return 0;
+  return Math.round((size * 8 / b) / 1e8) * 1e8;
+}
+
 function ggufMeta(file) {
   let cacheKey = '';
   try {
@@ -125,6 +156,7 @@ function ggufMeta(file) {
     const tensorCount = u64();
     const kvCount = Number(b.readBigUInt64LE(p)); p += 8;
     const kv = {};
+    let chatTemplate = '';
     const sizes = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 };
     for (let i = 0; i < kvCount; i++) {
       const key = str();
@@ -163,6 +195,7 @@ function ggufMeta(file) {
       if (key === 'general.architecture') out.arch = String(val);
       if (key === 'general.parameter_count') out.params = Number(val) || 0;
       if (key === 'general.file_type') out.fileType = Number(val) || 0;
+      if (key === 'tokenizer.chat_template') chatTemplate = String(val || '');
     }
     const arch = out.arch;
     if (arch) {
@@ -179,6 +212,7 @@ function ggufMeta(file) {
       if (!out.kvHeads) out.kvHeads = out.heads;
     }
     if (!out.nativeCtx && out.context) out.nativeCtx = out.context;
+    out.thinking = thinking.classify({ file, name: out.name, arch: out.arch, template: chatTemplate });
     const ft = out.fileType;
     const quants = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 7: 'Q8_0', 8: 'Q5_0', 9: 'Q5_1', 10: 'Q2_K', 11: 'Q3_K_S', 12: 'Q3_K_M', 13: 'Q3_K_L', 14: 'Q4_K_S', 15: 'Q4_K_M', 16: 'Q5_K_S', 17: 'Q5_K_M', 18: 'Q6_K', 19: 'Q8_K' };
     out.quant = quants[ft] || '';
@@ -186,6 +220,7 @@ function ggufMeta(file) {
       const m = path.basename(file).match(/\.(I?Q[0-9][A-Z0-9_]*|F16|F32|BF16)/i);
       if (m) out.quant = m[1].toUpperCase();
     }
+    if (!out.params) out.params = estimateParams(file, ft);
   } catch (err) {
     out.error = err.message;
   }
@@ -234,6 +269,10 @@ function modelProfile(file, hw) {
     nativeCtx, layers, heads: meta.heads, kvHeads: meta.kvHeads, keyLen: meta.keyLen, valueLen: meta.valueLen,
     experts: meta.experts, kvPerToken, byMem, recommendedCtx, threads, stars, canLoad,
     freeGB, totalGB, warnings, metaError: meta.error || '',
+    thinking: meta.thinking,
+    thinkingRecommendation: thinking.recommend(meta.thinking, {
+      params: meta.params, ctx: recommendedCtx, backend: backendInfo(),
+    }),
   };
 }
 
@@ -339,6 +378,7 @@ class LlamaService extends EventEmitter {
     this.startedAt = 0;
     this.lastLog = '';
     this.logFile = '';
+    this.thinking = null;
     this.stopTimeoutMs = 5000;
   }
 
@@ -372,16 +412,31 @@ class LlamaService extends EventEmitter {
     if (nThreads > os.cpus().length) throw new Error('CPU 线程数超过逻辑核：' + nThreads + ' > ' + os.cpus().length);
     args.push('-t', String(nThreads));
     if (Number(batch) > 0) args.push('-b', String(Number(batch)), '-ub', String(Number(batch)));
-    // Qwen3.5 的官方模板会给 assistant 预填 <think>，即使服务级 budget=0 也会先生成一大段思考。
-    // 只在关闭深度思考时，用预闭合 </think> 的外置模板，让模型直接进入正文；其他模型/开启思考时不干预。
-    if (kind !== 'embed' && kind !== 'rerank' && opts.deepThinking === false && /qwen3\.5/i.test(path.basename(model)) && fs.existsSync(template)) {
-      args.push('--chat-template-file', template);
-    }
     if (mmproj && fs.existsSync(mmproj)) args.push('--mmproj', mmproj);
+    // 生成型服务按模型模板自动识别思考类型；嵌入/重排不发送思考参数。
     if (kind !== 'embed' && kind !== 'rerank') {
-      // 关闭深度思考时，4B Qwen 仍会先吐一大段 reasoning；用服务级预算把思考阶段压到 0。
-      const rb = opts.deepThinking === false ? 0 : Number(opts.reasoningBudget);
-      args.push('--reasoning-budget', String(Number.isFinite(rb) ? rb : -1));
+      const meta = ggufMeta(model);
+      const profile = meta.thinking || thinking.classify({ file: model, name: path.basename(model), arch: meta.arch, template: '' });
+      const serviceSettings = Object.assign({}, opts.settings || opts, { chatParams: meta.params });
+      const th = thinking.resolve(serviceSettings, profile, {
+        params: meta.params, ctx: Number(ctx) || meta.nativeCtx, backend: backendInfo(),
+      });
+      this.thinking = th;
+      if (profile.kind !== 'none') {
+        args.push('--reasoning', th.reasoningMode);
+        args.push('--reasoning-format', th.format || 'deepseek');
+        if (profile.supportsEffort && th.effort && th.effort !== 'default') {
+          args.push('--reasoning-effort', th.effort);
+        }
+        args.push('--reasoning-budget', String(th.budget));
+        if (th.budget >= 0) args.push('--reasoning-budget-message', '思考预算已用完，请立即结束思考并直接给出最终答案。');
+        if (!th.preserve) args.push('--no-reasoning-preserve');
+        if (th.useNoThinkTemplate && fs.existsSync(template)) {
+          args.push('--chat-template-file', template);
+        } else if (th.requestKwargs) {
+          args.push('--chat-template-kwargs', JSON.stringify(th.requestKwargs));
+        }
+      }
     }
     if (kind === 'embed') {
       args.push('--embeddings', '--pooling', 'mean');
@@ -470,6 +525,15 @@ class LlamaService extends EventEmitter {
       nCtx: this.nCtx || 0,
       uptime: this.startedAt ? Date.now() - this.startedAt : 0,
       logFile: this.logFile,
+      thinking: this.thinking ? {
+        family: this.thinking.profile.family,
+        mode: this.thinking.mode,
+        enabled: this.thinking.enabled,
+        budget: this.thinking.budget,
+        budgetPreset: this.thinking.budgetPreset,
+        effort: this.thinking.effort,
+        note: this.thinking.note,
+      } : null,
     };
   }
 }
@@ -489,4 +553,9 @@ function hardware() {
   };
 }
 
-module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson, autoThreads, resolveThreads, backendInfo, effectiveGpuLayers, effectiveCtx };
+function thinkingFor(file) {
+  if (!file) return thinking.classify({});
+  try { return ggufMeta(file).thinking || thinking.classify({ file }); } catch (_) { return thinking.classify({ file }); }
+}
+
+module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson, autoThreads, resolveThreads, backendInfo, effectiveGpuLayers, effectiveCtx, thinkingFor, thinking };

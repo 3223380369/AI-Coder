@@ -12,6 +12,7 @@ const memory = require('./memory');
 const intent = require('./intent');
 const ledger = require('./task-ledger');
 const models = require('./models');
+const thinking = require('./thinking');
 
 const TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；长文件用 offset 分页，返回页脚给出下一次 offset。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' }, offset: { type: 'integer', description: '从第几行开始读，1 起；默认 1' } }, required: ['path'] } } },
@@ -661,9 +662,51 @@ function visibleStreamText(text) {
   return s;
 }
 
+function thinkingProfileFor(settings) {
+  const s = settings || {};
+  if (s.provider === 'remote') return thinking.classify({ name: s.remoteModel || '' });
+  return models.thinkingFor(s.chatModel);
+}
+
+function thinkingResolution(settings) {
+  const s = settings || {};
+  let params = Number(s.chatParams) || 0;
+  if (!params && s.provider !== 'remote' && s.chatModel) {
+    try { params = Number(models.ggufMeta(s.chatModel).params) || 0; } catch (_) {}
+  }
+  return thinking.resolve(s, thinkingProfileFor(s), {
+    ctx: s.ctx, params, backend: models.backendInfo(),
+  });
+}
+
+function applyThinkingBody(body, settings, opts) {
+  const th = thinkingResolution(settings);
+  const o = opts || {};
+  // llama.cpp 新版支持按请求 thinking_budget_tokens；改预算/简单问答关思考
+  // 不需要重启模型。旧版不认识该字段会忽略，仍由启动参数兜底。
+  const simpleAuto = !!o.simple && th.mode === 'auto';
+  if (th.profile.kind !== 'none' && (!settings || settings.provider !== 'remote')) {
+    body.thinking_budget_tokens = simpleAuto ? 0 : th.budget;
+    if (th.profile.supportsEffort && th.effort && th.effort !== 'default') {
+      body.reasoning_effort = th.effort;
+    }
+  }
+  if (th.requestKwargs && !body.chat_template_kwargs) body.chat_template_kwargs = th.requestKwargs;
+  if (settings && settings.provider === 'remote' && th.profile.supportsEffort && th.effort !== 'default') {
+    body.reasoning_effort = th.effort;
+  }
+  return th;
+}
+
+function visibleThinking(text) {
+  const t = String(text || '');
+  // 预算提示可能是流式分片（“预算已”“思考预算已”…），只出现这段时不建思考框。
+  if (/^\s*(思考)?预算/.test(t)) return '';
+  return t.replace(/预算已用完[^\n]*/g, '').trim();
+}
+
 async function streamChat(opts) {
-  const { base, messages, settings, onDelta, onThinking, signal } = opts;
-  const body = {
+  const { base, messages, settings, onDelta, onThinking, signal } = opts;  const body = {
     model: settings.provider === 'remote' && settings.remoteModel ? settings.remoteModel : 'local',
     messages,
     stream: true,
@@ -680,9 +723,8 @@ async function streamChat(opts) {
   }
   // 部分 GGUF（如 MiMo 蒸馏版）在该 llama.cpp 模板下不主动吐 EOS，必须给停止符，否则会一直生成到 max_tokens
   body.stop = ['<|im_end|>', '<|endoftext|>', '</s>', '<eos>', '</text>'];
-  // llama-server 会把这些参数交给 Jinja 模板；关闭思考时 MiMo/Qwen3.5 才不会只吐 <think> 不出正文
-  if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
-  else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
+  // 思考开关由模型模板能力决定：enable_thinking、/think、reasoning_effort 不能一刀切。
+  applyThinkingBody(body, settings, { simple: !!opts.simple });
   const headers = { 'Content-Type': 'application/json' };
   if (settings.provider === 'remote' && settings.remoteKey) headers.Authorization = 'Bearer ' + String(settings.remoteKey).trim();
   const chatUrl = /\/chat\/completions$/i.test(base) ? base : (/\/v1$/i.test(base) ? base + '/chat/completions' : base + '/v1/chat/completions');
@@ -731,7 +773,8 @@ async function streamChat(opts) {
         const d = ch.delta || {};
         if (d.reasoning_content) {
           thinking += d.reasoning_content;
-          if (opts.onThinking) opts.onThinking(thinking);
+          const shown = visibleThinking(thinking);
+          if (shown && opts.onThinking) opts.onThinking(shown);
         }
         if (d.content) {
           full += d.content;
@@ -767,14 +810,19 @@ async function streamChat(opts) {
       break;
     }
   }
-  return { text: full, thinking, finish, usage, toolCalls: toolAcc.filter(Boolean) };
+  return { text: full, thinking: visibleThinking(thinking), finish, usage, toolCalls: toolAcc.filter(Boolean) };
 }
 
 function looksLikeSimpleChat(text) {
   const s = String(text || '').trim();
   if (!s || s.length > 80) return false;
-  if (/^(你好|您好|hi|hello|谢谢|收到|在吗|只回复|回复|测试|连接测试|随便聊聊|讲个笑话)/i.test(s)) return true;
+  if (/^(你好|您好|hi|hello|谢谢|收到|在吗|只回复|只回答|直接回答|简短回答|一句话回答|回复|测试|连接测试|随便聊聊|讲个笑话)/i.test(s)) return true;
+  if (/[\d一二三四五六七八九十]+\s*(加|减|乘|除|乘以|除以|\+|-|\*|\/)\s*[\d一二三四五六七八九十]+/i.test(s)) return true;
   if (/代码|文件|目录|项目|搜索|联网|查一下|查询|下载|运行|命令|终端|测试|安装|修复|报错|生成|图片|视频|音频|转写|分析|审计|优化|实现|写|改|删除|apk|github|网页|接口|工具/i.test(s)) return false;
+  // 纯知识/解释类问题不需要工具；走完整智能体会把 3 千多 token 的工具提示塞进上下文，
+  // 在 CPU 上光预填充就要几十秒，还会让模型先做无关的工具规划。
+  if (/^(请)?(用.{0,10})?(说明|解释|介绍|简述|概述|回答|告诉我|讲讲|说说|什么是|为什么|如何理解|怎么理解|区别|优缺点|原理|含义)/i.test(s)) return true;
+  if (/[？?]\s*$/.test(s)) return true;
   return false;
 }
 
@@ -1049,7 +1097,7 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
       if (agentMode && ((names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) || localRestricted)) {
         allowedTools = new Set(names);
       }
-      r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
+      r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, simple: !agentMode, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
     } catch (e) {
       // 上下文超限时只丢最早的非 system 消息重试，不写死上限
       if (e.status === 400 && /context|too long|exceed|n_ctx|tokens/i.test(e.body || '') && messages.length > 2) {
@@ -1174,8 +1222,7 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   if (!answer && retryTokens > 0) {
     try {
       const retrySettings = Object.assign({}, settings, {
-        deepThinking: false,
-        maxTokens: retryTokens,
+        thinkingMode: 'off', thinkingBudgetPreset: 'off', maxTokens: retryTokens,
       });
       const r = await streamChat({
         base,
@@ -1243,19 +1290,19 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
     if (/<\/think>/i.test(out)) out = out.split(/<\/think>/i).pop().trim();
     return out;
   }
-  async function request(overrides, extraMessages) {
+  async function request(overrides, extraMessages, useSettings) {
+    const cfg = useSettings || settings;
     const body = Object.assign({
       model: 'local', messages: messages.concat(extraMessages || []), stream: false,
-      temperature: Number(settings.temperature) || 0,
-      top_p: Number(settings.topP) || 1,
-      top_k: Number(settings.topK) || 40,
-      repeat_penalty: Number(settings.repeatPenalty) || 1,
+      temperature: Number(cfg.temperature) || 0,
+      top_p: Number(cfg.topP) || 1,
+      top_k: Number(cfg.topK) || 40,
+      repeat_penalty: Number(cfg.repeatPenalty) || 1,
     }, overrides || {});
-    if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
-    else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
+    applyThinkingBody(body, cfg);
     if (overrides && overrides.chat_template_kwargs) body.chat_template_kwargs = overrides.chat_template_kwargs;
     if (overrides && overrides.max_tokens !== undefined) body.max_tokens = overrides.max_tokens;
-    else if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
+    else if (Number(cfg.maxTokens) > 0) body.max_tokens = Number(cfg.maxTokens);
     if (body.max_tokens === 0) delete body.max_tokens;
     const res = await fetch(base + '/v1/chat/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
@@ -1265,14 +1312,14 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
     return cleanAnswer(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
   }
   let content = await request();
-  const retryTokens = retryBudget(settings);
+  const retryTokens = retryBudget(cfg);
   if (!content && retryTokens > 0) {
+    const retrySettings = Object.assign({}, settings, { thinkingMode: 'off', thinkingBudgetPreset: 'off' });
     content = await request({
       max_tokens: retryTokens,
-      chat_template_kwargs: { enable_thinking: false },
-    }, [{ role: 'user', content: '只输出最终结果，不要输出分析过程。' }]);
+    }, [{ role: 'user', content: '只输出最终结果，不要输出分析过程。' }], retrySettings);
   }
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult, hasMediaIntent, mediaCount, autoCompleteMedia };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult, hasMediaIntent, mediaCount, autoCompleteMedia, looksLikeSimpleChat };

@@ -1,5 +1,22 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.3.0 更新（模型思考类型识别 + 思考预算/强度 + 正文收敛）
+
+- 新增 `core/thinking.js`：从 GGUF 的 `tokenizer.chat_template`、模型名和架构识别思考能力，而不是只看“深度思考”一个布尔值。区分混合思考、始终思考、无思考三类，识别 `enable_thinking`、`/think` 软开关、`reasoning_effort` 和“只能靠外置预闭合模板关闭”的 Qwen3.5。
+- 新增设置：`thinkingMode`（自动/强开/关闭）、`thinkingBudgetPreset`（自动/关闭/256/1024/2048/4096/8192/不限/自定义）、`reasoningEffort`（模型默认/低/中/高/极高等）、`reasoningFormat`、`reasoningPreserve`。全部有 UI，不再只有后端字段；旧 `deepThinking` 自动迁移。
+- 自动预算按模型参数量、上下文和 CPU/GPU 后端推荐，不用一个固定值锁死所有模型；用户手动值优先。纯 CPU 9B 推荐 512、4B 推荐 1024，GPU 可更高；始终思考模型会提示“无法真正关闭”。
+- 生成上限有限时自动给正文留至少 30% 预算：例如 `maxTokens=96` 时 2048 思考预算被压到 68，避免思考吃掉全部 token 后正文为空。该钳制只限制本次思考预算，不改变用户设置的上限。
+- 使用 llama.cpp 新版按请求字段 `thinking_budget_tokens`：改预算或让简单问答临时关思考不需要重启模型；实测同一个已加载服务先 `baseline` 只出思考（64 token 被预算截断），再 `thinking_budget_tokens=0` 立即返回“你好。”，`reasoning_content` 降到 23 字。
+- 简单知识/解释类问题（如“用两句话说明二分查找”）不再误走完整智能体：不注入 3 千多 token 的工具提示，预填充从 3463 token 降到约 200 token；自动模式对该轮请求使用 0 思考预算，实测同一句从 90 秒仍无正文缩短到约 10 秒内给出正确正文，且不显示内部“预算已用完”提示。
+- 模型参数量缺失时按文件大小和量化位宽动态估算（Qwen3.5-4B Q8 → 4.20B，MiMo Q5 → 9.70B），自动推荐预算不再因 `parameter_count=0` 错算成 2048。
+- 模型库显示“思考:混合/始终”徽标；模型评估输出思考家族、默认状态、支持的开关和自动推荐值；下拉里每个模型独立判断，不再全局套 Qwen 无思考模板。
+- 真实前台/服务验证（MiMo Q5、Qwen3.5-4B Q8、Spark X2.6-4B Q8）：
+  - MiMo 关闭思考：短问候 4 token 返回“你好。”，`reasoning_content` 为空；但同一文件回答二分查找出现 “对子对子…” 重复退化，判定该 9B Q5 文件在本机不适合作为默认主模型。
+  - Qwen3.5-4B 关闭思考：69 token 正常解释二分查找；自动+低预算：127 字思考 + 34 字正文，正文正常收尾。
+  - Spark 关闭思考：77 token 正常；自动+中预算在 96 总 token 上限下按 68 思考预算收尾，正文正常出现。
+- 新增 `test/thinking-profile.test.js`，覆盖模板识别、自动推荐、关闭、max=-1、始终思考、`maxTokens` 钳制和极小上限直接关思考；`npm test` 29 组全部通过。
+- 该版本默认主模型按实测改为 Qwen3.5-4B Q8；MiMo/Spark 仍可在模型库手动选择。
+
 ## 0.2.9 更新（本地重排独立服务 + 模型库角色映射修复）
 
 - `LlamaService` 新增 `rerank` 形态：真实带 `--reranking --pooling rank` 启动分类头模型，不再把重排当成普通生成模型。

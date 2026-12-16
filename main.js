@@ -9,6 +9,7 @@ const { spawn, execFileSync } = require('child_process');
 
 const store = require('./core/store');
 const models = require('./core/models');
+const thinking = require('./core/thinking');
 const auxModel = require('./core/auxmodel');
 const mcp = require('./core/mcp');
 const research = require('./core/research');
@@ -320,7 +321,7 @@ async function startChat(patch) {
     model: s.chatModel, ctx: models.effectiveCtx(s, 16384), gpuLayers: models.effectiveGpuLayers(s.gpuLayers), threads: s.threads,
     batch: s.batch, mmproj: s.mmproj, port: s.port, kind: 'chat',
     loadTimeoutSec: s.modelLoadTimeoutSec, stopTimeoutSec: s.modelStopTimeoutSec,
-    deepThinking: s.deepThinking, reasoningBudget: s.reasoningBudget,
+    settings: s,
   });
   return Object.assign({}, r, { hardware: models.hardware() });
 }
@@ -1014,7 +1015,7 @@ function registerIpc() {
           + '\n\n' + extra
           + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号；来源机构名必须与资料标题/正文一致，不能把 Frankfurter 写成中国人民银行，也不能编造机构。';
         const directSettings = Object.assign({}, s, {
-          temperature: 0.2, topP: 0.9, deepThinking: false,
+          temperature: 0.2, topP: 0.9, thinkingMode: 'off', thinkingBudgetPreset: 'off',
           maxTokens: Math.max(1024, Number(s.minAnswerTokens) || 768),
         });
         const rr = await agent.streamChat({
@@ -1360,8 +1361,13 @@ function registerIpc() {
             stream: !!body.stream,
             max_tokens: Number(body.max_tokens) > 0 ? Number(body.max_tokens) : undefined,
           });
-          if (store.getSettings().deepThinking === false && !upstream.chat_template_kwargs) upstream.chat_template_kwargs = { enable_thinking: false };
-          if (store.getSettings().deepThinking === true && !upstream.chat_template_kwargs) upstream.chat_template_kwargs = { enable_thinking: true };
+          if (!upstream.chat_template_kwargs) {
+            const th = thinking.resolve(st, remote ? thinking.classify({ name: st.remoteModel }) : models.thinkingFor(st.chatModel), {
+              ctx: st.ctx, backend: models.backendInfo(),
+            });
+            if (th.requestKwargs) upstream.chat_template_kwargs = th.requestKwargs;
+            if (remote && th.profile.supportsEffort && th.effort !== 'default') upstream.reasoning_effort = th.effort;
+          }
           if (!upstream.max_tokens) delete upstream.max_tokens;
           const headers = { 'Content-Type': 'application/json' };
           if (remote && st.remoteKey) headers.Authorization = 'Bearer ' + String(st.remoteKey).trim();
@@ -1417,8 +1423,9 @@ function registerIpc() {
 async function remoteChat({ base, key, model, messages, settings, signal, onDelta }) {
   const url = /\/chat\/completions$/i.test(base) ? base : (/\/v1$/i.test(base) ? base + '/chat/completions' : base + '/v1/chat/completions');
   const body = { model, messages, stream: true, temperature: Number(settings.temperature) || 0.7 };
-  if (settings.deepThinking === true) body.chat_template_kwargs = { enable_thinking: true };
-  else if (settings.deepThinking === false) body.chat_template_kwargs = { enable_thinking: false };
+  const th = thinking.resolve(settings, thinking.classify({ name: model }), { ctx: settings.ctx, backend: models.backendInfo() });
+  if (th.requestKwargs) body.chat_template_kwargs = th.requestKwargs;
+  if (th.profile.supportsEffort && th.effort !== 'default') body.reasoning_effort = th.effort;
   if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
   const res = await fetch(url, {
     method: 'POST',
