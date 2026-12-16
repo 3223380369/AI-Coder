@@ -24,4 +24,7 @@ assert.strictEqual(both.count, 3);
 assert.strictEqual(agent.mediaCount('两张图'), 2);
 assert.strictEqual(agent.mediaCount('四幅'), 4);
 assert.strictEqual(agent.mediaCount('一张'), 1);
+assert.strictEqual(agent.mediaCount('六张图', { imageMaxCount: 8 }), 6, '六张不应再被固定 4 张截断');
+assert.strictEqual(agent.mediaCount('六张图', { imageMaxCount: 4 }), 4, '仍应尊重用户设置的最大张数');
+assert.strictEqual(agent.hasMediaIntent('生成六张中文海报', { imageMaxCount: 8 }).count, 6);
 console.log('media intent checks passed');

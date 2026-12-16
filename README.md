@@ -1,5 +1,14 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.2.8 更新（动态后端/上下文/媒体数量，去掉非必须硬编码）
+
+- 启动前真实询问 `llama-server --list-devices`：纯 CPU 运行时把 `gpuLayers=-1` 自动归零，不再假装“全部 offload”；模型评估页显示“运行时无 GPU 后端（CPU 模式）”。
+- 上下文统一为“用户值 > 0 原样使用，0=按模型体量和内存自动推荐”，`agent`、`deep_research`、`research-profile`、主模型启动四处使用同一口径，删除 32768/16384 两套不一致回退。
+- 自动媒体流水线改为读取 `imageMaxCount`：用户设 8 张时不再被固定 4 张截断；仍尊重用户设置的上限。
+- 模型扫描目录改为 `modelDirs + AICODER_MODEL_DIRS + 标准目录`，移除 `C:\Program Files\AI Workflow Studio\models` 和 `D:\models` 两个固定绝对路径。
+- 嵌入服务改用系统分配的空闲端口，不再固定 `chat port + 1` 与辅助模型 18081 抢占。
+- 新增运行测试：`effectiveCtx` 用户值优先、`effectiveGpuLayers` 正数/0 原样、后端探测返回布尔、六张图不被 4 张截断。
+
 ## 0.2.7 更新（中文信息图排版开关进入设置）
 
 - 设置「执行、媒体与构建」新增“中文信息图优先本地排版”开关，默认开启；关闭后才会让在线图像模型处理信息图。

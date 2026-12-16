@@ -29,7 +29,7 @@ const WEB_OPTIONS = {
 const PROFILES = {
   cpu16: {
     label: 'CPU / 16GB 内存（低显存也按此档）',
-    summary: '首选 Qwen3.5-9B Q4：工具调用比 4B 高一个档（BFCL-V4 66.1% vs 50.3%），权重约 5.7GB；CPU 上会慢一些，4B Q8 只作为速度备选。',
+    summary: '首选 Qwen3.5-9B Q4；本机已装的 MiMo-V2.6-9B 是它的 agent 微调版，SWE Pro 44.6 / Terminal 37.1，工具任务优先保持 MiMo，纯通用可换 Qwen3.5-9B。CPU 上 9B 会慢一些，4B Q8 只作速度备选。',
     roles: {
       main: {
         label: 'Qwen3.5-9B Q4_K_M',
@@ -71,12 +71,12 @@ const PROFILES = {
       image: {
         label: '在线 FLUX / 本地 FLUX.2 klein 4B',
         external: true,
-        why: '当前 2GB 显存不适合本地扩散；在线或 SD WebUI 优先。本地 FLUX.2 klein 4B 约 5.3GB fp8，8GB 卡才起步。',
+        why: '当前 2GB 显存不适合本地扩散；在线或 SD WebUI 优先。FLUX.2 klein 4B 官方口径约 13GB 显存，FP8/Q4 约 8.4GB，8GB 卡很紧、12GB+ 更稳。',
       },
       video: {
-        label: '现有分段合成；12GB+ 显存换 Wan2.2 TI2V 5B',
+        label: '现有分段合成；24GB+ 显存换 Wan2.2 TI2V 5B',
         external: true,
-        why: '现有 video_generate 是画面+TTS+ffmpeg 的稳定链路；真正扩散视频要 12GB 显存，CPU 不硬塞。',
+        why: '现有 video_generate 是画面+TTS+ffmpeg 的稳定链路；Wan2.2 TI2V 5B 是 24GB 级，16GB 档看 Kandinsky 6 Lite，32GB 档才上 LTX-2.5 的 4K/音频。CPU 不硬塞。',
       },
     },
   },
@@ -127,7 +127,7 @@ const PROFILES = {
         why: '纯 CPU 不跑扩散；本地生图需要独显，当前档位走在线或外部 WebUI。',
       },
       video: {
-        label: 'Wan2.2 TI2V 5B（需 12GB 显存）',
+        label: 'Wan2.2 TI2V 5B（约 24GB 显存）',
         external: true,
         why: '纯 CPU 不跑扩散视频；现有分段合成仍可用。',
       },
@@ -154,8 +154,8 @@ const PROFILES = {
       embedding: { label: 'Qwen3-Embedding-0.6B Q8_0', match: ['qwen3-embedding-0.6b'], why: '嵌入不占主模型显存，0.6B 足够代码检索。', download: 'Qwen/Qwen3-Embedding-0.6B-GGUF' },
       rerank: { label: 'Qwen3-Reranker-0.6B Q8_0', match: ['qwen3-reranker-0.6b'], why: '检索后重排，0.6B 已覆盖代码/中文。', download: 'Qwen/Qwen3-Reranker-0.6B-GGUF' },
       asr: { label: 'Qwen3-ASR-0.6B（实时）/ 1.7B（复杂）', match: ['qwen3-asr'], why: '实时字幕用 0.6B，会议/方言换 1.7B。', download: 'Qwen/Qwen3-ASR-1.7B' },
-      image: { label: 'FLUX.2 klein 4B fp8 / SDXL', external: true, why: 'klein 4B 约 5.3GB fp8，8GB 卡可起步；SDXL 生态更成熟。' },
-      video: { label: 'Wan2.2 TI2V 5B 低分辨率草稿', external: true, why: '8GB 只能低分辨率/短视频，生产建议 12GB+。' },
+      image: { label: 'FLUX.2 klein 4B fp8 / SDXL', external: true, why: 'klein 4B 官方约 13GB 显存，FP8/Q4 约 8.4GB；8GB 卡很紧，12GB+ 更稳；SDXL 生态更成熟。' },
+      video: { label: 'Wan2.2 TI2V 5B 低分辨率草稿', external: true, why: '5B 官方 720p 口径约 24GB；8GB 只能低分辨率/短视频草稿，生产不建议。' },
     },
   },
   gpu16: {
@@ -185,7 +185,7 @@ const PROFILES = {
       rerank: { label: 'Qwen3-Reranker-0.6B / 4B', match: ['qwen3-reranker-0.6b', 'qwen3-reranker-4b'], why: '实时用 0.6B，批量用 4B（MTEB-Code 81.20）。' },
       asr: { label: 'Qwen3-ASR-1.7B', match: ['qwen3-asr'], why: '1.7B 复杂中文更稳，0.6B 用于实时。' },
       image: { label: 'Qwen-Image Q4 / FLUX.2 klein 4B', external: true, why: 'Qwen-Image 中文文字强，Q4 约 16GB 很紧；klein 4B 更省。' },
-      video: { label: 'Wan2.2 TI2V 5B（12GB 实测可跑）', external: true, why: '576×1024、81 帧、6 步，12GB 实测约 60 秒/镜；16GB 更宽松。' },
+      video: { label: 'Wan2.2 TI2V 5B（24GB 级）', external: true, why: '官方 720p 口径约 24GB；12GB 只能低分辨率草稿，16GB 更宽松。' },
     },
   },
   gpu24: {

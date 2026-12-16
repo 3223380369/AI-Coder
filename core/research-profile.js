@@ -3,6 +3,7 @@
 // 研究预算解析器：默认按机器能力动态推导，高配优先；用户可以用 preset 或具体字段覆盖。
 // 这里只做“推荐值”，不是上限。任何大于 0 的用户值都原样使用，不因本机配置被截断。
 const os = require('os');
+const models = require('./models');
 
 const PRESETS = {
   fast: {
@@ -68,7 +69,7 @@ function resolve(settings, args) {
   const hw = hardware(s);
   const presetName = selectedPreset(s, args);
   const base = PRESETS[presetName] || PRESETS[hw.tier] || PRESETS.standard;
-  const ctx = Math.max(2048, num(s.ctx) || 16384);
+  const ctx = Math.max(2048, num(s.ctx) > 0 ? num(s.ctx) : models.effectiveCtx(s, 16384));
   const argDepth = num(args && args.depth);
   const argSources = num(args && args.max_sources);
   const argConcurrency = num(args && args.concurrency);

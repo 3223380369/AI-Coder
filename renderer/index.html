@@ -433,8 +433,8 @@
               <div class="setting-card" id="card-inference">
                 <div class="card-head"><h3>推理参数</h3><span class="muted">全部可覆盖，不设人为上限</span></div>
                 <div class="grid2">
-                  <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=模型默认</span></div>
-                  <div class="row"><label>GPU 层数</label><input id="setGpu" type="number" step="1" /><span class="unit">-1=全部</span></div>
+                  <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=按模型与内存自动</span></div>
+                  <div class="row"><label>GPU 层数</label><input id="setGpu" type="number" step="1" /><span class="unit">-1=自动（有可用后端才全 offload）</span></div>
                   <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" step="1" /><span class="unit">0=智能（物理核+2）· -1=全部逻辑核</span></div>
                   <div class="row"><label>批大小</label><input id="setBatch" type="number" min="0" step="64" /><span class="unit">0=自动</span></div>
                   <div class="row"><label>温度</label><input id="setTemp" type="number" step="0.01" min="0" max="2" /></div>

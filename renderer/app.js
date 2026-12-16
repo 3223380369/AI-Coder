@@ -1809,6 +1809,8 @@ async function refreshAdvice() {
   const mark = { installed: '● 已安装', missing: '○ 未安装', nearby: '◐ 同族可用', reuse: '↺ 复用主模型', external: '↗ 外部/需 GPU' };
   const lines = [];
   lines.push(`硬件：${hw.cpu || '未知'} · ${hw.memGB || '?'}GB 内存 · ${gpu}`);
+  const backend = hw.gpu && hw.gpu.available ? 'GPU 后端可用' : '运行时无 GPU 后端（CPU 模式）';
+  lines.push(`推理后端：${backend}${hw.gpu && hw.gpu.devices && hw.gpu.devices.length ? ' · ' + hw.gpu.devices.join(', ') : ''}`);
   lines.push(`档位：${r.profileLabel} — ${r.summary}`);
   if (r.note) lines.push(`口径：${r.note}`);
   for (const x of r.roles || []) {

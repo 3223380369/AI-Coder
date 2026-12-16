@@ -316,7 +316,7 @@ async function startChat(patch) {
   chatSvc.removeAllListeners('status');
   chatSvc.on('status', st => win && win.webContents.send('model:status', st));
   const r = await chatSvc.start({
-    model: s.chatModel, ctx: s.ctx, gpuLayers: s.gpuLayers, threads: s.threads,
+    model: s.chatModel, ctx: models.effectiveCtx(s, 16384), gpuLayers: models.effectiveGpuLayers(s.gpuLayers), threads: s.threads,
     batch: s.batch, mmproj: s.mmproj, port: s.port, kind: 'chat',
     loadTimeoutSec: s.modelLoadTimeoutSec, stopTimeoutSec: s.modelStopTimeoutSec,
     deepThinking: s.deepThinking, reasoningBudget: s.reasoningBudget,
@@ -333,9 +333,9 @@ async function startEmbed(patch) {
   return embedSvc.start({
     model: s.embeddingModel,
     ctx: Number(s.embedCtx) > 0 ? Number(s.embedCtx) : 1024,
-    gpuLayers: s.gpuLayers, threads: s.threads,
+    gpuLayers: models.effectiveGpuLayers(s.gpuLayers), threads: s.threads,
     batch: Number(s.embedBatch) > 0 ? Number(s.embedBatch) : 512,
-    port: (s.port || 18080) + 1, kind: 'embed',
+    port: 0, kind: 'embed',
     loadTimeoutSec: s.modelLoadTimeoutSec, stopTimeoutSec: s.modelStopTimeoutSec,
   });
 }
@@ -534,13 +534,20 @@ function registerIpc() {
   }
   function knownModelDirs() {
     const home = process.env.USERPROFILE || '';
-    const candidates = [
-      'C:\\Program Files\\AI Workflow Studio\\models',
-      path.join(home, '.cache', 'lm-studio', 'models'),
-      path.join(home, 'Models'),
-      'D:\\models',
-    ].filter(Boolean);
-    return candidates.filter(p => { try { return fs.existsSync(p) && fs.statSync(p).isDirectory(); } catch (_) { return false; } });
+    const s = store.getSettings();
+    const envDirs = String(process.env.AICODER_MODEL_DIRS || '').split(path.delimiter).map(x => x.trim()).filter(Boolean);
+    const candidates = []
+      .concat(s.modelDirs || [])
+      .concat(envDirs)
+      .concat([
+        path.join(home, 'Models'),
+        path.join(home, '.cache', 'lm-studio', 'models'),
+        path.join(home, 'AppData', 'Local', 'Programs', 'LM Studio', 'models'),
+      ])
+      .filter(Boolean);
+    return Array.from(new Set(candidates.map(p => path.resolve(p)))).filter(p => {
+      try { return fs.existsSync(p) && fs.statSync(p).isDirectory(); } catch (_) { return false; }
+    });
   }
 
   ipcMain.handle('models:scan', (e, dirs) => {
@@ -721,7 +728,7 @@ function registerIpc() {
       const explicitDeepInput = /\bdeep_research\b|深度研究|多源研究/i.test(payload.text);
       const wantResearch = !explicitDeepInput && (scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text))));
       if (wantResearch) {
-        const ctxTokens = Number(s.ctx || 16384);
+        const ctxTokens = models.effectiveCtx(s, 16384);
         // 混合任务只把真正的网页检索部分交给检索器；不要把“扫描项目结构”整句当搜索词。
         const researchText = scenario.web ? intent.extractWebQuery(payload.text) : payload.text;
         // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
@@ -752,7 +759,7 @@ function registerIpc() {
           researchDone = true;
           const sourceText = research.sourceBlock(r.items, {
             maxCharsPerItem: Number(s.researchSnippetChars) || 1200,
-            maxBytes: Math.max(5000, Math.round(Number(s.ctx || 16384) * 0.85)),
+            maxBytes: Math.max(5000, Math.round(models.effectiveCtx(s, 16384) * 0.85)),
           });
           extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n这些资料已经由系统检索完成，直接基于上面的资料作答，不要再调用 search_web 或 deep_research；回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
         } else if (quickDate) {

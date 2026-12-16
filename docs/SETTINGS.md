@@ -11,7 +11,7 @@
 | `mediaEngine` | auto | 图片理解路由：auto=主模型有 mmproj 用主模型，aux=强制辅助模型，main=强制主模型 |
 | `searchModel` / `searchMmproj` / `searchCtx` / `searchPort` / `searchLoadTimeoutSec` / `searchTimeoutSec` | 空 / 8192 / 18082 / 300 / 180 | 联网研究 planner 模型（Fathom-Search）；留空回退主模型 |
 | `searchPlanner` | auto | auto=配了 searchModel 就用它拆题，main=始终主模型 |
-| `ctx` / `gpuLayers` / `threads` / `batch` | 16384 / -1 / 0 / 0 | `ctx=0` 使用模型原生上下文（本模型 262144，内存占用大、速度慢）；`threads=0` 由物理核+2 智能选择（本机 8）；`gpuLayers=-1` 有 GPU 时全量 offload |
+| `ctx` / `gpuLayers` / `threads` / `batch` | 16384 / -1 / 0 / 0 | `ctx=0` 按模型体量和当前内存自动推荐；`threads=0` 由物理核+2 智能选择（本机 8）；`gpuLayers=-1` 仅在 `llama-server --list-devices` 有可用后端时全量 offload，纯 CPU 构建自动归零 |
 | `port` | 18080 | 本机 chat 服务起始端口；占用时自动找下一个 |
 | `embedCtx` / `embedBatch` | 1024 / 512 | 嵌入模型上下文与批大小 |
 | `modelScanDepth` / `modelScanLimit` | 12 / 2000 | 模型扫描深度与数量 |

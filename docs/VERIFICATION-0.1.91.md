@@ -235,3 +235,13 @@ node D:\codeagent\tmp\mcp-thirdparty-client.mjs
 - 便携包 `AI码匠-0.2.7-win-x64.exe` 前台启动，设置 → 执行与媒体 → “中文信息图优先本地排版”复选框可见且默认勾选。
 - 点击“保存设置”后提示 `已保存 · 00:31:15`；读取 `settings.json`，`imageInfoChartLocal=true`，证明 UI 读写与默认值已接通。
 - `npm test` 的 `image-info-card` 断言默认值为 true；0.2.6 的两张图、两分钟视频、1:56 旁白证据仍保留。
+- GitHub: 0.2.7 源码已推送 `liuben3223380369-ops/AI-Coder`，提交 `371df7510a1d1282d8ebc669b27548b3a6df771c`。
+
+## 16. 0.2.8 动态后端/上下文/媒体数量验证（2026-12-17 02:52）
+
+- `npm test` 全部通过（28 组），新增断言：`effectiveCtx` 用户值优先、`effectiveGpuLayers` 正数/0 原样、后端探测返回布尔、六张图在 `imageMaxCount=8` 时不再被 4 张截断。
+- 真实启动 `LFM3-Omni-2B Q5_K_M + mmproj-bf16` 验证动态路径：`backendInfo={available:false,devices:[]}`，`effectiveGpuLayers(-1)=0`，`effectiveCtx(ctx=0)=29696`，端口由系统分配为 60996，模型 `/props` 返回 `nCtx=29696`。
+- 0.2.8 便携包 `AI码匠-0.2.8-win-x64.exe` 已启动，前台右下角显示 `v0.2.8`；模型方案页显示“推理后端：运行时无 GPU 后端（CPU 模式）”。
+- 前台发送“你好，简短回复”，模型真实加载，状态栏显示“模型已加载 / 端口 18080 / ctx 16384”，证明启动链路未被动态改动破坏。
+- 构建时 C 盘只剩 0.30GB，NSIS `makensis` 报 mmap 355MB 失败；清理旧 `ns*.tmp` 与旧便携解包目录后 C 盘 28.6GB，重建成功。
+- 0.2.8 包：339,093,246 字节，SHA256 `FAB05CD2F8E0366A2765AD38AF58397F0A10DD53E2A606FA9FE12484BDD750D1`。

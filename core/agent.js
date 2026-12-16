@@ -11,6 +11,7 @@ const sandbox = require('./sandbox');
 const memory = require('./memory');
 const intent = require('./intent');
 const ledger = require('./task-ledger');
+const models = require('./models');
 
 const TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；长文件用 offset 分页，返回页脚给出下一次 offset。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' }, offset: { type: 'integer', description: '从第几行开始读，1 起；默认 1' } }, required: ['path'] } } },
@@ -92,7 +93,7 @@ function msgCost(m) {
 // 上下文装不下时从最早的历史开始压缩：不静默丢掉任务目标，而是把早期消息
 // 压成 system 里的长期摘要，保留目标、决定、涉及文件和未解决项。
 function fitMessages(messages, settings) {
-  const ctx = Number(settings && settings.ctx) || 32768;
+  const ctx = models.effectiveCtx(settings, 16384);
   const reserve = Math.max(0, Number(settings && settings.promptReserve) || 0);
   const fill = Math.min(1, Math.max(0.05, Number(settings && settings.contextFill) || 0.9));
   const ratio = Math.min(1, Math.max(0.05, Number(settings && settings.singleMessageRatio) || 0.45));
@@ -807,21 +808,22 @@ function formatLedgerGuard(trace) {
 }
 
 const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-function mediaCount(text) {
+function mediaCount(text, settings) {
+  const cap = Math.max(1, Number(settings && settings.imageMaxCount) || 4);
   const m = String(text || '').match(/([一二两三四五六七八九十0-9]+)\s*(?:张|幅|个)/);
   if (!m) return 1;
   const raw = m[1];
-  if (/^\d+$/.test(raw)) return Math.max(1, Math.min(4, Number(raw) || 1));
-  return Math.max(1, Math.min(4, CN_NUM[raw] || 1));
+  if (/^\d+$/.test(raw)) return Math.max(1, Math.min(cap, Number(raw) || 1));
+  return Math.max(1, Math.min(cap, CN_NUM[raw] || 1));
 }
-function hasMediaIntent(text) {
+function hasMediaIntent(text, settings) {
   const s = String(text || '');
   const image = /(?:生成|绘制|画|制作|做|设计|出).{0,12}(?:图片|信息图|海报|插画|配图|图像)/.test(s)
     && !/编辑|修改|裁剪|压缩|识别|读取|转写/.test(s);
   const video = /(?:生成|制作|合成|做|出|剪).{0,16}(?:视频|短片|片子)/.test(s)
     && !/剪辑已有|转写|识别|读取|解析/.test(s);
   const twoMin = /(?:两|二)\s*分钟/.test(s);
-  return { image, video, count: mediaCount(s), duration: twoMin ? 120 : 0 };
+  return { image, video, count: mediaCount(s, settings), duration: twoMin ? 120 : 0 };
 }
 const MEDIA_TRAVEL_NARRATION = '周末带孩子去深圳南山，一天怎么安排更轻松？上午九点半先到深圳湾公园，海边栈道可以骑行，也可以带滑板车，免费开放，坐地铁二号线到后海站，出站走几分钟就到。记得先涂防晒，带好饮水，孩子的替换衣物也放包里。中午十二点去万象天地，亲子餐厅和室内乐园集中，人均大约一百元，尽量避开十二点半的排队高峰。下午两点到南山博物馆或者南山书城，室内有空调，部分展馆免费预约，孩子可以看书、看展，家长也能休息一下。傍晚五点半去海岸城和人才公园，吃完晚饭看夜景，地铁后海站直达，婴儿车可以通行。一天预算，餐饮大约两百到四百元，交通五十元，门票零到一百元。如果下雨，就把户外换成南山书城、室内亲子乐园或者博物馆公教活动。行程不要排太满，孩子累了就休息。出发前查天气和预约，带雨具、推车和常用药，周末尽量早出门，避开正午暴晒和晚高峰。如果孩子年龄小，建议把全天行程压缩成半天，上午深圳湾公园，下午南山书城，晚上回家休息。南山还有深圳人才公园、大沙河生态长廊和南山书城，都是免费或低成本的亲子场所，可以根据孩子状态替换。周末中午和傍晚人多，餐厅尽量提前取号，地铁优先，开车的话海岸城和万象天地都有地下停车场，但车位紧张。';
 
@@ -837,9 +839,9 @@ function mediaFiles(result, extRe) {
 }
 // 纯媒体任务不需要 4B 模型先规划：它很容易跳过生图直接编造图片名。
 // 只要没有调研/报告/代码等前置步骤，就首页直接执行确定性媒体流水线。
-function isMediaOnlyPrompt(text) {
+function isMediaOnlyPrompt(text, settings) {
   const s = String(text || '');
-  const intent = hasMediaIntent(s);
+  const intent = hasMediaIntent(s, settings);
   if (!intent.image && !intent.video) return false;
   return !/(调研|检索|搜索|查资料|最新|报告|分析|对比|总结|代码|项目|修复|安装|配置|教程)/.test(s);
 }
@@ -847,7 +849,7 @@ function isMediaOnlyPrompt(text) {
 // 确定性补齐：只要用户明确要媒体、且本轮没有真正调用对应工具，就实际执行工具并附上产物。
 async function autoCompleteMedia(options) {
   const { userText, answer, usedNames, workspace, fetchText, settings, base, complete, signal, onTool } = options;
-  const intent = hasMediaIntent(userText);
+  const intent = hasMediaIntent(userText, settings);
   if (!intent.image && !intent.video) return null;
   const ws = workspace;
   const additions = [];
@@ -951,7 +953,7 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   const usedNames = new Set();
   const generatedMedia = [];
   // 纯媒体任务首页确定性执行：不先让 4B 模型自由发挥，避免它跳过生图、编造图片名。
-  if (agentMode && isMediaOnlyPrompt(userText)) {
+  if (agentMode && isMediaOnlyPrompt(userText, settings)) {
     try {
       if (onThinking) onThinking('正在按中文数量生成图片并合成视频…');
       const auto = await autoCompleteMedia({

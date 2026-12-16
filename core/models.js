@@ -41,6 +41,47 @@ function resolveThreads(value) {
   return autoThreads();
 }
 
+// 运行时后端探测：不是所有 llama-server 都带 CUDA/Vulkan。设置里的 -1=全部
+// 在纯 CPU 构建上会被 llama.cpp 忽略，必须先问运行时真实有哪些设备，不能假装有 GPU。
+let deviceCache;
+function backendInfo() {
+  if (deviceCache !== undefined) return deviceCache;
+  try {
+    const exe = resources.llamaServer() || SERVER_EXE;
+    const out = execFileSync(exe, ['--list-devices'], { encoding: 'utf8', timeout: 4000, windowsHide: true });
+    const raw = String(out || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const devices = raw.filter(s => !/^available devices/i.test(s) && !/^\(?none\)?$/i.test(s) && !/:$/.test(s));
+    deviceCache = { available: devices.length > 0, devices, raw };
+  } catch (_) {
+    deviceCache = { available: false, devices: [], raw: [] };
+  }
+  return deviceCache;
+}
+
+// -1 表示“有可用后端就全 offload”；纯 CPU 运行时返回 0，避免 UI 显示“全部”却根本不生效。
+function effectiveGpuLayers(value) {
+  const n = Number(value);
+  if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+  return backendInfo().available ? -1 : 0;
+}
+
+// 上下文统一口径：用户值 > 0 原样使用；0/空表示按模型体量和当前内存自动推荐。
+let ctxCache = new Map();
+function effectiveCtx(settings, fallback) {
+  const s = settings || {};
+  const user = Number(s.ctx);
+  if (Number.isFinite(user) && user > 0) return Math.max(512, Math.floor(user));
+  const model = String(s.chatModel || '');
+  const key = model + '|' + (Number(s.memGB) || 0) + '|' + (Number(s.freeGB) || 0);
+  if (ctxCache.has(key)) return ctxCache.get(key);
+  let ctx = 0;
+  try { if (model && fs.existsSync(model)) ctx = modelProfile(model).recommendedCtx; } catch (_) {}
+  if (!(ctx > 0)) ctx = Math.max(512, Number(fallback) || 16384);
+  if (ctxCache.size > 20) ctxCache.clear();
+  ctxCache.set(key, ctx);
+  return ctx;
+}
+
 // ---------------------------------------------------------------- GGUF 元数据
 
 function readHead(file, bytes) {
@@ -246,10 +287,16 @@ function freePort(start) {
     const tryPort = (p) => {
       const s = net.createServer();
       s.once('error', () => tryPort(p + 1));
-      s.once('listening', () => s.close(() => resolve(p)));
+      s.once('listening', () => {
+        const actual = s.address() && s.address().port ? s.address().port : p;
+        s.close(() => resolve(actual));
+      });
       s.listen(p, '127.0.0.1');
     };
-    tryPort(start || 18080);
+    try {
+      const first = Number.isFinite(Number(start)) && Number(start) >= 0 ? Number(start) : 18080;
+      tryPort(first);
+    } catch (_) { tryPort(18080); }
   });
 }
 
@@ -307,7 +354,7 @@ class LlamaService extends EventEmitter {
     const template = resources.noThinkTemplate() || NO_THINK_TEMPLATE;
     if (!fs.existsSync(serverExe)) throw new Error('缺少内置推理运行时：' + serverExe + '（可在设置里填写 runtimeDir，或补齐随包 runtime/llama）');
     await this.stop();
-    this.port = await freePort(port || 18080);
+    this.port = await freePort(Number(port) > 0 ? Number(port) : 0);
     const args = [
       '-m', model,
       '--host', '127.0.0.1',
@@ -318,8 +365,8 @@ class LlamaService extends EventEmitter {
       '--parallel', '1',
     ];
     if (ctx && Number(ctx) > 0) args.push('-c', String(Number(ctx)));
-    const gl = Number(gpuLayers);
-    if (gl >= 0) args.push('-ngl', String(gl === 0 ? 0 : gl));
+    const gl = effectiveGpuLayers(gpuLayers);
+    if (gl >= 0) args.push('-ngl', String(gl));
     else args.push('-ngl', '999');
     const nThreads = resolveThreads(threads);
     if (nThreads > os.cpus().length) throw new Error('CPU 线程数超过逻辑核：' + nThreads + ' > ' + os.cpus().length);
@@ -433,7 +480,8 @@ function hardware() {
     memGB: Math.round(os.totalmem() / 1024 / 1024 / 1024 * 10) / 10,
     freeGB: Math.round(os.freemem() / 1024 / 1024 / 1024 * 10) / 10,
     runtime: !!resources.llamaServer(),
+    gpu: backendInfo(),
   };
 }
 
-module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson, autoThreads, resolveThreads };
+module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson, autoThreads, resolveThreads, backendInfo, effectiveGpuLayers, effectiveCtx };

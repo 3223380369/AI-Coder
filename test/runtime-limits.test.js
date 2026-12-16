@@ -35,6 +35,13 @@ function listen(server) {
   assert.strictEqual(models.resolveThreads(6), 6, '正数应原样生效');
   assert.ok(models.resolveThreads(0) >= 1, '0 应回退到智能策略');
 
+  // 上下文/GPU 后端必须动态：用户值优先，0 才自动推荐；纯 CPU 后端不能假装能 offload。
+  assert.strictEqual(models.effectiveCtx({ ctx: 4096, chatModel: '' }, 16384), 4096, '用户 ctx 应原样生效');
+  assert.ok(models.effectiveCtx({ ctx: 0, chatModel: '' }, 2048) >= 2048, '0 应回退到动态/兜底值');
+  assert.strictEqual(models.effectiveGpuLayers(3), 3, '正数 GPU 层应原样生效');
+  assert.strictEqual(models.effectiveGpuLayers(0), 0, '0 应保持 CPU');
+  assert.strictEqual(typeof models.backendInfo().available, 'boolean', '后端探测应返回可用性');
+
   // 本地 HTTP 服务验证：未设置上限时，300KB 文件应按磁盘余量正常落盘。
   const payload = Buffer.alloc(300 * 1024);
   for (let i = 0; i < payload.length; i++) payload[i] = i % 251;

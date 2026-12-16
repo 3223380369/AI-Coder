@@ -53,8 +53,8 @@ function getSettings() {
     const legacyPerf = Number(raw.threads) === 8 && Number(raw.ctx) === 16384 && Number(raw.gpuLayers) === 0;
     if (legacyPerf) {
       s.threads = 0;       // 0 = 由运行时按物理核数智能选择，不写死
-      s.gpuLayers = -1;    // -1 = 有 GPU 时全部 offload；纯 CPU 无副作用
-      // ctx 保持 16384：这是本机 4B 的速度甜点；用户仍可在 UI 改成 0=模型原生上下文。
+      s.gpuLayers = -1;    // -1 = 有可用后端时全部 offload；纯 CPU 运行时会自动归零
+      // ctx 保留旧默认 16384，避免升级后突然按模型原生上下文吃满内存；用户改为 0 时按模型/内存自动推荐。
     }
     s.version = 3;
     writeJson(settingsPath(), s);
