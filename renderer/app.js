@@ -1355,6 +1355,9 @@ function fillSettings() {
   $('#setResearchGapQueries').value = s.deepResearchGapQueries == null ? 0 : s.deepResearchGapQueries;
   $('#setResearchBudget').value = s.deepResearchBudget == null ? 0 : s.deepResearchBudget;
   $('#setResearchCitationRepair').value = s.researchCitationRepairAttempts == null ? 1 : s.researchCitationRepairAttempts;
+  $('#setResearchCriticRounds').value = s.researchCriticRounds == null ? 1 : s.researchCriticRounds;
+  $('#setResearchKbResults').value = s.researchKbResults == null ? 0 : s.researchKbResults;
+  $('#setResearchKbToRemote').checked = !!s.researchKbToRemote;
   $('#setImageMaxSide').value = s.imageMaxSide == null ? 2048 : s.imageMaxSide;
   $('#setImageMaxCount').value = s.imageMaxCount == null ? 4 : s.imageMaxCount;
   $('#setImageMaxSteps').value = s.imageMaxSteps == null ? 150 : s.imageMaxSteps;
@@ -1971,6 +1974,9 @@ function collectSettings() {
     deepResearchGapQueries: Math.max(0, Number($('#setResearchGapQueries').value) || 0),
     deepResearchBudget: Math.max(0, Number($('#setResearchBudget').value) || 0),
     researchCitationRepairAttempts: Math.max(0, Number($('#setResearchCitationRepair').value) || 0),
+    researchCriticRounds: Math.max(0, Number($('#setResearchCriticRounds').value) || 0),
+    researchKbResults: Math.max(0, Number($('#setResearchKbResults').value) || 0),
+    researchKbToRemote: $('#setResearchKbToRemote').checked,
     downloadCapMb: Number($('#setDownloadCap').value) || 0,
     downloadTimeoutSec: Math.max(0, Number($('#setDownloadTimeout').value) || 0),
     downloadReserveMb: Math.max(0, Number($('#setDownloadReserve').value) || 0),

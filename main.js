@@ -79,7 +79,9 @@ function plainMath(s) {
     .replace(/\\frac/g, ' / ').replace(/\\text/g, '')
     .replace(/\\times/g, ' × ').replace(/\\div/g, ' ÷ ')
     .replace(/\\approx/g, ' ≈ ').replace(/\\cdot/g, ' · ')
-    .replace(/\\left|\\right/g, '').replace(/\\[a-zA-Z]+/g, '')
+    .replace(/\\left|\\right/g, '')
+    // 只清常见 LaTeX 命令，不能把 Windows 路径里的 \Users、\AppData 当成命令删掉。
+    .replace(/\\(frac|text|times|div|approx|cdot|left|right|sqrt|alpha|beta|gamma|delta|epsilon|sum|int|partial|infty|leq|geq|neq|pm|mp|quad|qquad|hline|begin|end)(?![a-zA-Z])/g, '')
     .replace(/[{}]/g, '').replace(/\$\$?/g, '').replace(/\\\[|\\\]/g, '');
 }
 function tzFor(text) {
@@ -703,6 +705,7 @@ function registerIpc() {
         + '\n\n[格式] 数学与价格换算不要使用 LaTeX、$、\\frac、\\text；直接用普通文字和 × ÷ ≈ 写出来。';
       let sources = [];
       let researchResult = null;
+      let directLocalSources = [];
       let researchDone = false;
       let quickFact = false;
       // 纯时间问题不需要联网：早上问“纽约现在几点”时不能拿北京时间硬答。
@@ -813,7 +816,8 @@ function registerIpc() {
           );
           if (directResearch) {
             sources = Array.isArray(directResearch.sources) ? directResearch.sources : [];
-            if (directResearch.ledger) researchResult = { ledger: directResearch.ledger, items: sources };
+            directLocalSources = Array.isArray(directResearch.localSources) ? directResearch.localSources : [];
+            if (directResearch.ledger) researchResult = { ledger: directResearch.ledger, items: sources, localSources: directLocalSources };
           }
           if (win) win.webContents.send('chat:event', {
             id, type: 'tool', tool: {
@@ -946,7 +950,12 @@ function registerIpc() {
       if (r.answer && sources.length && !/[\[【]\d+[\]】]/.test(r.answer)) {
         r.answer += '\n\n来源：\n' + sources.slice(0, 5).map((it, i) => `[${i + 1}] ${it.title || it.url}${it.url ? ' - ' + it.url : ''}`).join('\n');
       }
-      const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger);
+      const localSources = Array.isArray(r.localSources) && r.localSources.length
+        ? r.localSources
+        : (directLocalSources.length
+          ? directLocalSources
+          : (researchResult && Array.isArray(researchResult.localSources) ? researchResult.localSources : []));
+      const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger, localSources);
       if (researchResult) {
         research.appendLedger(path.join(dataDir(), 'ledger'), {
           ts: new Date().toISOString(), sessionId: payload.sessionId || '', query: payload.text || '',
@@ -955,7 +964,7 @@ function registerIpc() {
         });
       }
       if (win) win.webContents.send('chat:event', {
-        id, type: 'done', text: r.answer, sources, validation,
+        id, type: 'done', text: r.answer, sources, localSources, validation,
         ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.toolList,
         memory: r.memory || null,
         kb: kbRefs(kbHits),

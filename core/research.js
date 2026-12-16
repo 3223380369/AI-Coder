@@ -939,12 +939,16 @@ function sourceBlock(items, opts) {
   return parts.join('\n\n');
 }
 
-function validateAnswer(answer, items, ledger) {
+function validateAnswer(answer, items, ledger, localItems) {
   const text = String(answer || '');
   const cited = Array.from(new Set((text.match(/\[(\d{1,2})\]/g) || []).map(x => Number(x.slice(1, -1)))));
+  const local = Array.isArray(localItems) ? localItems : [];
+  const localCited = Array.from(new Set((text.match(/\[L(\d{1,2})\]/gi) || []).map(x => Number(String(x).replace(/[^0-9]/g, '')))));
   const invalid = cited.filter(n => n < 1 || n > (items || []).length);
+  const invalidLocal = localCited.filter(n => n < 1 || n > local.length);
   // 只有“被引用且完全没抓到正文/摘要”的资料才算问题；没被引用的空条目不该否决整篇回答。
   const emptyItems = (items || []).map((x, i) => (cited.includes(i + 1) && !x.text && !x.snippet ? i + 1 : 0)).filter(Boolean);
+  const emptyLocal = local.map((x, i) => (localCited.includes(i + 1) && !x.text && !x.snippet ? i + 1 : 0)).filter(Boolean);
   const domains = {};
   for (const n of cited) {
     const it = items[n - 1];
@@ -953,14 +957,17 @@ function validateAnswer(answer, items, ledger) {
   }
   const overDomains = Object.entries(domains).filter(([, n]) => n > 3).map(([d]) => d);
   const issues = [];
-  if (items && items.length && !cited.length) issues.push('回答没有标注任何来源编号');
+  const anyEvidence = (items || []).length || local.length;
+  if (anyEvidence && !cited.length && !localCited.length) issues.push('回答没有标注任何来源编号');
   if (invalid.length) issues.push('引用了不存在的资料编号：' + invalid.map(n => '[' + n + ']').join(' '));
+  if (invalidLocal.length) issues.push('引用了不存在的本地证据编号：' + invalidLocal.map(n => '[L' + n + ']').join(' '));
   if (emptyItems.length) issues.push('有资料没有抓到正文：' + emptyItems.slice(0, 6).map(n => '[' + n + ']').join(' '));
+  if (emptyLocal.length) issues.push('本地证据没有正文：' + emptyLocal.slice(0, 6).map(n => '[L' + n + ']').join(' '));
   if (overDomains.length) issues.push('同一域名引用过多：' + overDomains.join('、'));
 
   // 事实型数字护栏：版本号和完整日期必须在抓到的资料正文里真实出现，避免模型凭记忆补年份/版本。
-  // 数字比较前统一分隔符；不要求出现在被引用的第 n 条，但必须能在本轮证据中找到。
-  const evidence = (items || []).map(it => [it.title, it.snippet, it.text, it.url].filter(Boolean).join(' ')).join('\n');
+  // 数字比较前统一分隔符；不要求出现在被引用的第 n 条，但必须能在本轮证据中找到（网页 + 本地知识库）。
+  const evidence = (items || []).concat(local).map(it => [it.title, it.snippet, it.text, it.url].filter(Boolean).join(' ')).join('\n');
   const unsupported = [];
   // 只检查真正的“版本号”：带 v/V/版本 前缀，或至少三段数字（如 28.0.0）。
   // 同时剥掉 Markdown 标题行，避免章节编号“2.1 / 2.2”被误当成版本号，造成整篇回答被判失败。
@@ -992,9 +999,9 @@ function validateAnswer(answer, items, ledger) {
   if (unsupported.length) issues.push('证据未包含：' + unsupported.slice(0, 6).join('、'));
 
   return {
-    ok: !invalid.length && (!items.length || !!cited.length) && !unsupported.length,
-    cited, invalid, emptyItems, domains, overDomains, issues, unsupported,
-    checked: '只允许引用本轮实际抓取到的资料编号；版本号和完整日期必须能在证据正文中找到',
+    ok: !invalid.length && !invalidLocal.length && !unsupported.length && (!anyEvidence || (cited.length + localCited.length) > 0),
+    cited, localCited, invalid, invalidLocal, emptyItems, emptyLocal, domains, overDomains, issues, unsupported,
+    checked: '只允许引用本轮实际抓取到的资料编号（网页 [n] / 本地 [Ln]）；版本号和完整日期必须能在证据正文中找到',
   };
 }
 

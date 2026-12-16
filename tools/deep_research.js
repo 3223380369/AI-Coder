@@ -1,8 +1,13 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const research = require('../core/research');
 const auxModel = require('../core/auxmodel');
 const researchProfile = require('../core/research-profile');
+const kb = require('../core/kb');
+const store = require('../core/store');
 
 // 只有问题本身在找论文/文献时才开学术源；文档、API、产品类问题不应被 arXiv/OpenAlex 论文凑数。
 const ACADEMIC_INTENT = /论文|文献|学术|预印本|研究综述|文献综述|引用分析|文献计量|paper|papers|preprint|arxiv|semantic scholar|citation|literature|survey|benchmark|research paper/i;
@@ -123,6 +128,128 @@ function normalizePlan(raw, question, depth) {
   };
 }
 
+// 本地知识库证据：默认只在本机推理时启用，避免把本地资料发给远程模型。
+function isLocalBase(base) {
+  const s = String(base || '');
+  return /^(http:\/\/)?(127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(s);
+}
+
+function collectKbEvidence(question, subs, limit) {
+  const hits = [];
+  const seen = new Set();
+  const queries = [question].concat((subs || []).map(s => s.question));
+  for (const q of queries) {
+    let list = [];
+    try { list = kb.search(q, null, limit) || []; } catch (_) { list = []; }
+    for (const h of list) {
+      const key = String(h.doc && h.doc.id) + '#' + String(h.idx);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      hits.push({
+        title: String((h.doc && h.doc.title) || '本地资料'),
+        url: 'kb://' + String((h.doc && h.doc.id) || '') + '#' + String(h.idx || 0),
+        snippet: String(h.text || '').slice(0, 400),
+        text: String(h.text || ''),
+        source: 'kb',
+        score: Number(h.score) || 0,
+        domain: 'kb',
+        kbDoc: String((h.doc && h.doc.source) || ''),
+      });
+    }
+  }
+  return hits;
+}
+
+function localSourceBlock(localItems, maxCharsPerItem) {
+  if (!localItems.length) return '';
+  return localItems.map((it, i) => {
+    const body = String(it.text || it.snippet || '').slice(0, maxCharsPerItem || 1200);
+    return `[L${i + 1}] ${it.title}（本地知识库）\n来源：${it.kbDoc || '本地文件'}\n${body}`;
+  }).join('\n\n');
+}
+
+function normalizeCritic(raw) {
+  const obj = pickJson(raw);
+  const out = { unsupported: [], contradictions: [], missing: [], raw: String(raw || '').slice(0, 400) };
+  if (!obj || typeof obj !== 'object') {
+    const text = String(raw || '').trim();
+    if (text) out.unsupported = [text.slice(0, 500)];
+    return out;
+  }
+  for (const k of ['unsupported', 'contradictions', 'missing']) {
+    const v = obj[k] || obj[k === 'unsupported' ? 'unsupported_claims' : k];
+    out[k] = asList(v);
+  }
+  return out;
+}
+
+function slugify(s) {
+  return String(s || '').replace(/[^\u4e00-\u9fa5A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'research';
+}
+
+function writeReport(dir, payload, markdown) {
+  const base = dir || path.join(ctxDataDir(), 'research');
+  fs.mkdirSync(base, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const name = stamp + '-' + slugify(payload.question);
+  const mdPath = path.join(base, name + '.md');
+  const jsonPath = path.join(base, name + '.json');
+  fs.writeFileSync(mdPath, markdown, 'utf8');
+  fs.writeFileSync(jsonPath, JSON.stringify(payload, null, 2), 'utf8');
+  return { mdPath, jsonPath, dir: base };
+}
+
+function ctxDataDir() {
+  const d = store.dirs();
+  if (d && d.data) return d.data;
+  if (process.env.APPDATA) return path.join(process.env.APPDATA, 'AICoder');
+  return path.join(os.tmpdir(), 'AICoder');
+}
+
+function reportMarkdown(r) {
+  const lines = [];
+  lines.push('# 研究报告：' + r.question, '');
+  lines.push('- 生成时间：' + r.createdAt);
+  lines.push('- 研究档位：' + r.profile.reason);
+  lines.push('- 预算：深度 ' + r.profile.depth + ' · 每子问题来源 ' + r.profile.sources + ' · 并发 ' + r.profile.concurrency + ' · 缺口轮 ' + r.profile.gapRounds);
+  lines.push('- 耗时：' + Math.round(r.elapsedMs / 1000) + ' 秒');
+  lines.push('- 引用校验：' + (r.validation && r.validation.ok ? '通过' : '未通过'));
+  lines.push('', '## 研究计划', '');
+  lines.push('- 目标：' + r.plan.goal);
+  lines.push('- 范围：' + (r.plan.scope || '未单独声明'));
+  lines.push('- 非目标：' + (r.plan.non_goals.length ? r.plan.non_goals.join('；') : '无'));
+  lines.push('');
+  r.plan.subquestions.forEach((s, i) => {
+    lines.push((i + 1) + '. ' + s.question + '（目的：' + s.purpose + '；需要：' + s.expected_evidence + '）');
+  });
+  lines.push('', '## 网页来源', '');
+  lines.push('| 编号 | 标题 | 来源 | 分数 | URL |');
+  lines.push('|---|---|---|---|---|');
+  for (const s of r.sources) lines.push('| [' + s.n + '] | ' + String(s.title).replace(/\|/g, '\\|') + ' | ' + s.source + ' | ' + (Math.round(s.score * 10) / 10) + ' | ' + s.url + ' |');
+  if (r.localSources.length) {
+    lines.push('', '## 本地知识库证据', '');
+    lines.push('| 编号 | 标题 | 文件 | 分数 |');
+    lines.push('|---|---|---|---|');
+    r.localSources.forEach((s, i) => lines.push('| [L' + (i + 1) + '] | ' + String(s.title).replace(/\|/g, '\\|') + ' | ' + String(s.kbDoc || '').replace(/\|/g, '\\|') + ' | ' + (Math.round(s.score * 10) / 10) + ' |'));
+  }
+  lines.push('', '## 结论', '', r.answer, '');
+  lines.push('## 引用校验', '');
+  lines.push('- 结果：' + (r.validation.ok ? '通过' : '未通过'));
+  if (r.validation.issues && r.validation.issues.length) lines.push('- 问题：' + r.validation.issues.join('；'));
+  lines.push('- 引用：' + ((r.validation.cited || []).map(n => '[' + n + ']').concat((r.validation.localCited || []).map(n => '[L' + n + ']')).join(' ') || '无'));
+  if (r.critic && r.critic.length) {
+    lines.push('', '## 批判性复核', '');
+    r.critic.forEach((c, i) => {
+      lines.push('### 第 ' + (i + 1) + ' 轮', '');
+      lines.push('- 无证据断言：' + (c.unsupported.length ? c.unsupported.join('；') : '无'));
+      lines.push('- 证据矛盾：' + (c.contradictions.length ? c.contradictions.join('；') : '无'));
+      lines.push('- 缺失视角：' + (c.missing.length ? c.missing.join('；') : '无'), '');
+    });
+  }
+  lines.push('## 子智能体轨迹', '', '```', r.trace.join('\n'), '```', '');
+  return lines.join('\n');
+}
+
 module.exports = {
   name: 'deep_research',
   description: '自动跑一条子智能体研究链：planner 写清目标/范围/非目标与每个子问题所需证据 → 多路 reader 并行检索并保留真实编号来源 → 缺口分析补搜 → 主模型只基于证据汇总 → 引用编号校验。预算按机器/模型能力动态推导，也可由用户覆盖；适合需要多来源核对的事实/项目研究，不要用它代替简单问答。',
@@ -137,10 +264,13 @@ module.exports = {
       gap_rounds: { type: 'integer', minimum: 0, description: '缺口补搜轮数；0 关闭，不传用研究预设' },
       gap_queries: { type: 'integer', minimum: 1, description: '每轮最多生成多少补搜问题；不传用研究预设' },
       citation_repair_attempts: { type: 'integer', minimum: 0, description: '引用校验失败后自动修复几轮，默认取设置里的研究引用修复轮数' },
+      critic_rounds: { type: 'integer', minimum: 0, description: '汇总后跑几轮批判性复核（只找无证据断言/矛盾/缺失视角），默认取设置值，0 关闭' },
+      kb_results: { type: 'integer', minimum: 0, description: '本地知识库证据条数；0 或省略按子问题数动态推导，不设上限' },
     },
     required: ['question'],
   },
   async run(args, ctx) {
+    const startedAt = Date.now();
     const question = String(args.question || '').trim();
     if (!question) return { ok: false, output: 'question 不能为空' };
     if (typeof ctx.complete !== 'function' || !ctx.base) return { ok: false, output: '当前会话没有可用模型连接，不能启动子智能体研究链' };
@@ -192,6 +322,14 @@ module.exports = {
       const s = plan.subquestions[i];
       trace.push('planner[' + (i + 1) + '] ' + s.question + '｜检索词：' + s.search_query + '｜目的：' + s.purpose + '｜需要：' + s.expected_evidence);
     }
+
+    // 本地知识库先检索：和网页 reader 同时进行，不额外增加等待；命中作为 [L1].. 本地证据。
+    const kbAllowed = isLocalBase(ctx.base) || settings.researchKbToRemote === true;
+    const kbLimitRaw = args.kb_results != null ? Number(args.kb_results) : Number(settings.researchKbResults);
+    const kbLimit = Number.isFinite(kbLimitRaw) && kbLimitRaw > 0 ? kbLimitRaw : Math.max(3, plan.subquestions.length * 3);
+    const kbItems = kbAllowed ? collectKbEvidence(question, plan.subquestions, kbLimit) : [];
+    if (kbAllowed) trace.push('本地知识库：' + (kbItems.length ? kbItems.length + ' 条命中（[L1]..）' : '无命中'));
+    else trace.push('本地知识库：当前为远程模型，默认不发送本地资料，已跳过');
 
     // 2) reader：多个子问题并行检索，保留真实 URL 和编号证据；并发由能力档位/用户设置决定
     const evidence = [];
@@ -290,7 +428,7 @@ module.exports = {
       }
     }
     // 缺口轮可能没有新增证据，但原有证据仍可汇总；只有完全没有任何证据才失败。
-    if (!evidence.length) return { ok: false, output: '缺口补搜后仍没有可用证据：\n' + trace.join('\n') };
+    if (!evidence.length && !kbItems.length) return { ok: false, output: '缺口补搜后仍没有可用证据：\n' + trace.join('\n') };
 
     const allItems = [];
     const seen = new Set();
@@ -306,20 +444,22 @@ module.exports = {
       maxCharsPerItem: profile.snippetChars,
       maxBytes: Math.max(5000, Math.round(Number(settings.ctx || 16384) * 0.85)),
     });
-    trace.push('证据汇总：' + allItems.length + ' 条去重来源');
+    const localText = localSourceBlock(kbItems, profile.snippetChars);
+    const evidenceText = (sourceText || '（没有网页来源）') + (localText ? '\n\n本地知识库证据（编号从 [L1] 开始）：\n' + localText : '');
+    trace.push('证据汇总：' + allItems.length + ' 条去重网页来源' + (kbItems.length ? ' + ' + kbItems.length + ' 条本地证据' : ''));
 
     // 3) 汇总：只允许基于编号证据回答，并把研究目的写进任务约束
     let answer = '';
     try {
       answer = await ctx.complete(ctx.base, [
-        { role: 'system', content: '你是主研究智能体。只能依据给出的编号证据回答；每个关键事实后用 [n] 标注来源；证据不足就明确说不足，不要编造；证据冲突要说明分歧。按研究目标组织答案，不展开明确不做的范围。用简体中文，先结论后要点。' },
+        { role: 'system', content: '你是主研究智能体。只能依据给出的编号证据回答；网页证据用 [n] 标注，本地知识库证据用 [Ln] 标注（如 [L1]）；证据不足就明确说不足，不要编造；证据冲突要说明分歧。按研究目标组织答案，不展开明确不做的范围。用简体中文，先结论后要点。' },
         {
           role: 'user',
           content: '研究目标：' + plan.goal +
             '\n研究范围：' + (plan.scope || '按总问题') +
             '\n明确不做：' + (plan.non_goals.length ? plan.non_goals.join('；') : '无') +
             '\n\n子问题与提炼目的：\n' + plan.subquestions.map((s, i) => (i + 1) + '. ' + s.question + '（目的：' + s.purpose + '；需要：' + s.expected_evidence + '）').join('\n') +
-            '\n\n编号证据：\n' + sourceText +
+            '\n\n编号证据：\n' + evidenceText +
             '\n\n请给最终答案。',
         },
       ], settings, ctx.signal);
@@ -330,7 +470,7 @@ module.exports = {
     if (!answer) return { ok: false, output: '汇总没有产生正文\n' + trace.join('\n') };
 
     // 4) 引用校验：不把“看起来像有来源”当作已经核对
-    let validation = research.validateAnswer(answer, allItems);
+    let validation = research.validateAnswer(answer, allItems, null, kbItems);
     const repairs = [];
     const rawLimit = args.citation_repair_attempts != null
       ? Number(args.citation_repair_attempts)
@@ -342,13 +482,13 @@ module.exports = {
         fixed = await ctx.complete(ctx.base, [
           {
             role: 'system',
-            content: '你是引用修复子智能体。唯一任务是修正引用标注，不改变事实：为每个有证据支持的事实句尾加 [n]，没有证据支持的句子必须删除或改写为“证据不足”；不要新增证据里没有的结论，不要解释，只输出修复后的完整答案。',
+            content: '你是引用修复子智能体。唯一任务是修正引用标注，不改变事实：为每个有证据支持的事实句尾加 [n]（本地证据用 [Ln]），没有证据支持的句子必须删除或改写为“证据不足”；不要新增证据里没有的结论，不要解释，只输出修复后的完整答案。',
           },
           {
             role: 'user',
             content: '校验问题：' + validation.issues.join('；') +
               '\n\n待修复答案：\n' + answer +
-              '\n\n可用编号证据：\n' + sourceText +
+              '\n\n可用编号证据：\n' + evidenceText +
               '\n\n请输出修复后的答案。只能使用上面实际存在的编号。',
           },
         ], Object.assign({}, settings, { maxTokens: Math.max(700, Number(settings.maxTokens) || 700), deepThinking: false }), ctx.signal);
@@ -362,14 +502,52 @@ module.exports = {
         break;
       }
       answer = fixed;
-      validation = research.validateAnswer(answer, allItems);
+      validation = research.validateAnswer(answer, allItems, null, kbItems);
       repairs.push({ attempt, ok: validation.ok });
       trace.push('引用修复第 ' + attempt + ' 轮：' + (validation.ok ? '通过' : '未通过（' + validation.issues.join('；') + '）'));
       if (validation.ok) break;
     }
     const validationLine = validation.ok
-      ? '引用校验：通过（' + (validation.cited.length ? '引用编号 ' + validation.cited.map(n => '[' + n + ']').join(' ') : '无引用需求') + '）'
+      ? '引用校验：通过（' + ((validation.cited.length || validation.localCited.length)
+        ? '引用编号 ' + validation.cited.map(n => '[' + n + ']').concat(validation.localCited.map(n => '[L' + n + ']')).join(' ')
+        : '无引用需求') + '）'
       : '引用校验：未通过 → ' + validation.issues.join('；');
+
+    // 4b) 批判性复核：只找无证据断言、矛盾、缺失视角，不重写答案；轮数可配，0 关闭。
+    const criticRawLimit = args.critic_rounds != null ? Number(args.critic_rounds) : Number(settings.researchCriticRounds);
+    const criticLimit = Number.isFinite(criticRawLimit) ? Math.max(0, criticRawLimit) : 1;
+    const critic = [];
+    for (let round = 1; round <= criticLimit; round++) {
+      try {
+        const raw = await ctx.complete(ctx.base, [
+          {
+            role: 'system',
+            content: '你是研究批判子智能体。只输出 JSON 对象：{"unsupported":["没有证据编号支持的断言"],"contradictions":["互相矛盾的证据或说法"],"missing":["缺失的重要视角或反例"]}。逐条对照答案与证据，没有就输出空数组；不要重写答案，不要解释，不要 Markdown。',
+          },
+          {
+            role: 'user',
+            content: '研究问题：' + question +
+              '\n\n待复核答案：\n' + answer +
+              '\n\n可用证据：\n' + evidenceText +
+              (critic.length ? '\n\n上一轮复核结论：\n' + JSON.stringify(critic[critic.length - 1]) : ''),
+          },
+        ], Object.assign({}, fast, { maxTokens: Math.max(500, Math.round(Number(settings.maxTokens) || 700)) }), ctx.signal);
+        const c = normalizeCritic(raw);
+        critic.push(c);
+        trace.push('critic[' + round + '] 无证据断言 ' + c.unsupported.length + ' · 矛盾 ' + c.contradictions.length + ' · 缺失视角 ' + c.missing.length);
+      } catch (e) {
+        trace.push('critic[' + round + '] 失败：' + e.message);
+        break;
+      }
+    }
+    const criticText = critic.length
+      ? '\n\n批判性复核（' + critic.length + ' 轮）：\n' + critic.map((c, i) => [
+        '第 ' + (i + 1) + ' 轮',
+        '  无证据断言：' + (c.unsupported.length ? c.unsupported.join('；') : '无'),
+        '  证据矛盾：' + (c.contradictions.length ? c.contradictions.join('；') : '无'),
+        '  缺失视角：' + (c.missing.length ? c.missing.join('；') : '无'),
+      ].join('\n')).join('\n')
+      : '';
 
     // 返回可点击的来源清单，和正文里的 [n] 一一对应；不能只返回一段文字，否则 UI 无法展示引用。
     const sources = allItems.map((it, i) => ({
@@ -382,12 +560,38 @@ module.exports = {
       domain: String(it.domain || ''),
       createdAt: String(it.createdAt || ''),
     }));
+    const localSources = kbItems.map((it, i) => ({
+      n: 'L' + (i + 1),
+      title: String(it.title || '本地资料'),
+      url: String(it.url || ''),
+      source: 'kb',
+      snippet: String(it.snippet || '').slice(0, 400),
+      score: Number(it.score) || 0,
+      kbDoc: String(it.kbDoc || ''),
+    }));
+
+    // 5) 研究落盘：Markdown + JSON，含计划、来源、本地证据、校验、批判复核、轨迹和耗时。
+    const payload = {
+      question, createdAt: new Date().toISOString(), elapsedMs: Date.now() - startedAt,
+      profile: { reason: profile.reason, depth: profile.depth, sources: profile.sources, concurrency: profile.concurrency, gapRounds: profile.gapRounds, gapQueries: profile.gapQueries, budget: profile.budget },
+      plan, sources, localSources, answer, validation, critic, trace,
+      repairs,
+    };
+    let report = null;
+    try {
+      const md = reportMarkdown(payload);
+      report = writeReport((ctx && ctx.reportDir) || '', payload, md);
+      trace.push('研究报告：' + report.mdPath);
+    } catch (e) {
+      trace.push('研究报告写入失败：' + e.message);
+    }
+
     return {
       ok: validation.ok,
-      output: answer + '\n\n---\n' + validationLine + '\n\n子智能体链路：\n' + trace.join('\n')
+      output: answer + criticText + '\n\n---\n' + validationLine + '\n\n子智能体链路：\n' + trace.join('\n')
         + (repairs.length ? '\n引用修复：' + repairs.map(x => '第 ' + x.attempt + ' 轮 ' + (x.ok ? '通过' : '未通过')).join('；') : ''),
-      validation,
-      sources,
+      validation, critic, sources, localSources,
+      report: report ? { md: report.mdPath, json: report.jsonPath, dir: report.dir } : null,
       ledger: { query: question, sources: [], items: sources, issues: [] },
     };
   },

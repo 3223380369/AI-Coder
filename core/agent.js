@@ -842,12 +842,22 @@ async function runTurn(opts) {
   const maxSteps = stepSetting > 0 ? stepSetting : Number.MAX_SAFE_INTEGER;
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
   const collectedSources = [];
+  const collectedLocalSources = [];
   function noteSources(result) {
     // 只收第一组带编号的来源，避免多个工具各自的 [1] 编号混在一起后错位；正文引用编号与来源顺序必须一致。
-    if (collectedSources.length || !result || !Array.isArray(result.sources)) return;
-    for (const s of result.sources) {
-      if (!s || !s.url) continue;
-      collectedSources.push(s);
+    if (!result) return;
+    if (!collectedSources.length && Array.isArray(result.sources)) {
+      for (const s of result.sources) {
+        if (!s || !s.url) continue;
+        collectedSources.push(s);
+      }
+    }
+    // 本地知识库证据 [L1].. 单独收集，最终校验必须认识这些编号，不能当成越界引用。
+    if (!collectedLocalSources.length && Array.isArray(result.localSources)) {
+      for (const s of result.localSources) {
+        if (!s || !s.url) continue;
+        collectedLocalSources.push(s);
+      }
     }
   }
   const failSetting = Number(settings.toolFailLimit);
@@ -1036,7 +1046,7 @@ async function runTurn(opts) {
       ? '模型只输出了思考过程，没有给出正文；已按「空回答重试预算」重试仍为空，请把「最大生成」调大，或关闭深度思考后重试。'
       : '任务没有产生最终回答。';
   }
-  return { answer, tools: toolCount, usage: lastUsage, sources: collectedSources, memory: { compacted: Number(messages.__compacted) || 0 } };
+  return { answer, tools: toolCount, usage: lastUsage, sources: collectedSources, localSources: collectedLocalSources, memory: { compacted: Number(messages.__compacted) || 0 } };
 }
 
 // 空回答重试预算不能超过用户设定的最大生成；否则 64 的预算会被重试成 768，反而更慢。
