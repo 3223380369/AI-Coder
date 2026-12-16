@@ -1,5 +1,27 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.93 更新（打开历史会话也先看到结论）
+
+- 0.1.92 修了“新回答完成时贴底”，但重新打开历史长会话仍在底部，用户看到的还是 planner/reader 轨迹。
+- 0.1.93 统一规则：历史会话最后一条是长回答时，打开后滚到该回答开头；短会话仍贴底。
+- 同一规则用于 0.1.92 的完成事件，两条路径都由真实 0.1.91 前台研究截图暴露。
+
+## 0.1.92 更新（研究长回答完成后自动回到结论开头）
+
+- 前台实测暴露：深度研究耗时 464 秒，结论写在正文，但完成后页面停在底部，只看到 planner/reader/critic 轨迹和来源，看起来像“没有回答”。
+- 修复：`done` 时若回答块高于消息区一半，自动把回答开头滚进视野；短回答仍贴底；用户手动上翻时（`followStream=false` 且不在底部）不强制拉回。
+- 该次前台研究真实产出：3 个子问题、每个 6 条来源、`critic` 1 轮、报告文件 `research\20261216092548-...md`，引用校验通过；结论因证据不足主动说明无法完成，不是伪造答案。
+
+## 0.1.91 更新（真实重排、真实 SearXNG、第三方 MCP 客户端与模型直链）
+
+- MCP 第三方客户端：用官方 `@modelcontextprotocol/client@2.4.0` 写独立 stdio 客户端，真实 `tools/list` → `tools/call deep_research`，耗时 138.9 秒，返回完整研究报告与 JSON；不再只靠仓库内自测脚本。
+- 重排服务：本机 `llama-server --rerank --pooling rank` + 带分类头的 `Qwen3-Reranker-0.6B.Q8_0.gguf`，真实请求 `POST /v1/rerank` 返回 `index=0`（正确文档）`relevance_score=0.99987`；应用 `research.collect` 已真实调用该服务，返回条目带 100+ 的重排融合分。
+- 关键坑：`mradermacher` 的 Qwen3-Reranker GGUF 丢了分类头，服务能启动但所有分数接近 0、排序错误；0.1.91 默认链接改为 `zhiqian99/...-llama_cpp`（0.6B）与 `ebasking/...-llama_cpp`（8B），并在模型推荐测试里锁死。
+- 真实 SearXNG：从源码在 Windows 本机起 `127.0.0.1:8088`，`/search?q=llama.cpp&format=json` 返回 HTTP 200、7 条结果；应用适配器真实拿到 6 条并进入重排，腾讯云/CSDN 抓取失败按既有回退处理。
+- 模型链接逐个 HEAD 校验：`huggingface.co` 在本机不可达，相关 ASR/Whisper/LFM3/Fathom 链接统一改为 `hf-mirror.com`；`Qwen/Qwen3-Reranker-0.6B-GGUF` 返回 401，已替换为可用直链；`Embedding-4B`、`Reranker-4B` 补成 `.gguf` 直链。
+- 新增回归：模型推荐测试禁止 `huggingface.co`，并断言重排默认必须是带分类头的转换版。
+- 全量 `npm test`、`npm run audit` 通过（222 个 JS 文件、40 个工具、196 个设置项）。
+
 ## 0.1.90 更新（A3 验收兜底：task 名写错不再反复失败）
 
 - 0.1.89 前台长任务真实跑通：模型自己建账、读文件、改 `src/math.js`、写 5 个检查点，A1/A2 自动 verified；A3 因模型把 `task` 写成未识别的 `run` 连续失败，人工引导改成 `custom` 后才通过，最终 3/3 verified、`close` 成功。

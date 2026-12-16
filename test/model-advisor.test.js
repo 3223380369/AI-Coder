@@ -46,5 +46,13 @@ for (const profile of ['cpu16', 'cpu32', 'gpu8', 'gpu16', 'gpu24', 'gpu32', 'gpu
   const roles = Object.values(a.advise({ profile }).roles);
   const missing = roles.filter(x => !x.downloadUrl).map(x => x.key);
   if (missing.length) throw new Error(`${profile} missing downloadUrl: ${missing.join(',')}`);
+  const blocked = roles.filter(x => /huggingface\.co/i.test(x.downloadUrl || '')).map(x => x.key);
+  if (blocked.length) throw new Error(`${profile} uses unreachable huggingface.co: ${blocked.join(',')}`);
 }
+
+// 6) 重排默认推荐必须是带分类头的 llama.cpp 转换版，否则分数全接近 0。
+const rerank06 = a.advise({ profile: 'cpu16' }).roles.find(x => x.key === 'rerank');
+if (!/zhiqian99\/Qwen3-Reranker-0\.6B-GGUF-llama_cpp/.test(rerank06.downloadUrl)) throw new Error('0.6B reranker must use classifier-head conversion');
+const rerank8b = a.advise({ profile: 'gpu80' }).roles.find(x => x.key === 'rerank');
+if (!/ebasking\/Qwen3-Reranker-8B-GGUF-llama_cpp/.test(rerank8b.downloadUrl)) throw new Error('8B reranker must use classifier-head conversion');
 console.log('model advisor checks passed');

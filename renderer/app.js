@@ -538,14 +538,20 @@ async function loadSession(id) {
   S.messages = [];
   clearChat();
   if (!msgs || !msgs.length) { renderWelcome(); $('#chatTitle').textContent = '新对话'; refreshSessionSidebar(); return; }
+  let lastWrap = null;
+  let lastRole = '';
   for (const m of msgs) {
     if (m.role === 'system') continue;
-    addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], noStore: true });
+    const el = addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], noStore: true });
+    lastWrap = el.wrap;
+    lastRole = m.role;
     S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [], tools: m.tools || [] });
   }
   const first = msgs.find(m => m.role === 'user');
   $('#chatTitle').textContent = (first && (first.text || first.content) || '对话').slice(0, 48);
-  $('#messages').scrollTop = $('#messages').scrollHeight;
+  // 打开历史会话时，长回答同样先显示结论开头；短会话仍贴底。
+  if (lastRole === 'assistant' && lastWrap && lastWrap.scrollHeight > $('#messages').clientHeight * 0.5) lastWrap.scrollIntoView({ block: 'start' });
+  else $('#messages').scrollTop = $('#messages').scrollHeight;
   refreshSessionSidebar();
 }
 
@@ -995,7 +1001,13 @@ api.on('chat:event', ev => {
     runState('完成', 'ok');
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
-    if (S.followStream || nearBottom()) scrollBottom();
+    // 长回答/研究轨迹完成后，若仍停在底部，用户只能看到末尾的工具记录，看不到结论。
+    // 超过可视区高度一半时把回答开头滚进视野；短回答仍保持贴底。
+    const msgs = $('#messages');
+    if (S.followStream || nearBottom()) {
+      if (a.el.wrap.scrollHeight > msgs.clientHeight * 0.5) a.el.wrap.scrollIntoView({ block: 'start' });
+      else scrollBottom();
+    }
   } else if (ev.type === 'error') {
     a.el.body.innerHTML = '<span style="color:#ff9b9b">' + esc(ev.error || '出错了') + '</span>';
     a.msg.text = ev.error || '出错了';
