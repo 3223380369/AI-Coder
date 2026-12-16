@@ -713,7 +713,10 @@ function registerIpc() {
       const scenario = intent.classify(payload.text);
       const localOnly = scenario.localCode && !scenario.web && !scenario.visual && !scenario.video && !scenario.audio;
       const localMedia = scenario.localCode && !scenario.web && (scenario.visual || scenario.video || scenario.audio);
-      const wantResearch = scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text)));
+      // 明确点名“深度研究”时必须直接走多子问题研究链；不能让普通网页预取先跑，
+      // 否则会先花几分钟抓一堆泛化网页，再把 researchDone 置真，导致真正的 deep_research 被跳过。
+      const explicitDeepInput = /\bdeep_research\b|深度研究|多源研究/i.test(payload.text);
+      const wantResearch = !explicitDeepInput && (scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text))));
       if (wantResearch) {
         const ctxTokens = Number(s.ctx || 16384);
         // 混合任务只把真正的网页检索部分交给检索器；不要把“扫描项目结构”整句当搜索词。
@@ -776,7 +779,7 @@ function registerIpc() {
       aborts.set(id, ctrl);
       // 用户明确点名 deep_research/深度研究时，直接走研究子智能体链，不再让主模型自行选工具：
       // 小模型在“研究”这种长任务上容易误选 run_command/read_file，反复失败后正文为空。
-      const explicitDeep = !researchDone && /\bdeep_research\b|深度研究|多源研究/i.test(payload.text);
+      const explicitDeep = !researchDone && explicitDeepInput;
       let directResearch = null;
       if (explicitDeep) {
         if (win) win.webContents.send('chat:event', {
@@ -808,6 +811,10 @@ function registerIpc() {
               },
             },
           );
+          if (directResearch) {
+            sources = Array.isArray(directResearch.sources) ? directResearch.sources : [];
+            if (directResearch.ledger) researchResult = { ledger: directResearch.ledger, items: sources };
+          }
           if (win) win.webContents.send('chat:event', {
             id, type: 'tool', tool: {
               id: 'deep_research', name: 'deep_research',
@@ -931,6 +938,8 @@ function registerIpc() {
       } else {
         r = await agent.runTurn(opts);
       }
+      // 智能体内部调用 deep_research / search_web 时也要把真实来源带到 UI；已有预取来源时保持原编号。
+      if (!sources.length && Array.isArray(r.sources) && r.sources.length) sources = r.sources;
       r.answer = plainMath(r.answer);
       r.toolList = toolLog;
       // 如果模型没有按提示写来源编号，直接把真实来源清单附在答案末尾，避免 UI 显示“引用需复核”。

@@ -1347,8 +1347,13 @@ function fillSettings() {
   $('#setCodeMaxFiles').value = s.codeMaxFiles == null ? 500 : s.codeMaxFiles;
   $('#setRepoMapBudget').value = s.repoMapBudget == null ? 0 : s.repoMapBudget;
   $('#setMultiEditMaxOps').value = s.multiEditMaxOps == null ? 400 : s.multiEditMaxOps;
-  $('#setResearchDepth').value = s.deepResearchDepth == null ? 5 : s.deepResearchDepth;
-  $('#setResearchSources').value = s.deepResearchSources == null ? 10 : s.deepResearchSources;
+  $('#setResearchPreset').value = s.researchPreset || 'auto';
+  $('#setResearchDepth').value = s.deepResearchDepth == null ? 0 : s.deepResearchDepth;
+  $('#setResearchSources').value = s.deepResearchSources == null ? 0 : s.deepResearchSources;
+  $('#setResearchConcurrency').value = s.deepResearchConcurrency == null ? 0 : s.deepResearchConcurrency;
+  $('#setResearchGapRounds').value = s.deepResearchGapRounds == null ? -1 : s.deepResearchGapRounds;
+  $('#setResearchGapQueries').value = s.deepResearchGapQueries == null ? 0 : s.deepResearchGapQueries;
+  $('#setResearchBudget').value = s.deepResearchBudget == null ? 0 : s.deepResearchBudget;
   $('#setResearchCitationRepair').value = s.researchCitationRepairAttempts == null ? 1 : s.researchCitationRepairAttempts;
   $('#setImageMaxSide').value = s.imageMaxSide == null ? 2048 : s.imageMaxSide;
   $('#setImageMaxCount').value = s.imageMaxCount == null ? 4 : s.imageMaxCount;
@@ -1423,15 +1428,20 @@ function fillSettings() {
   $('#setSearchPages').value = s.searchPages || 2;
   $('#setSearchMaxPages').value = s.searchMaxPages || 5;
   $('#setGithubToken').value = s.githubToken || '';
+  $('#setSemanticKey').value = s.semanticScholarApiKey || '';
   $('#setSearchRss').checked = s.searchRss !== false;
   $('#setBlacklist').value = (s.siteBlacklist || []).join('\n');
-  const sources = s.searchSources || ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'];
+  const sources = s.searchSources || ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
   $('#srcBing').checked = sources.includes('bing');
   $('#srcSo').checked = sources.includes('so');
   $('#srcDdg').checked = sources.includes('ddg');
   $('#srcHn').checked = sources.includes('hn');
   $('#srcStack').checked = sources.includes('stackoverflow');
   $('#srcGithub').checked = sources.includes('github');
+  $('#srcArxiv').checked = sources.includes('arxiv');
+  $('#srcSemantic').checked = sources.includes('semantic');
+  $('#srcOpenalex').checked = sources.includes('openalex');
+  $('#srcPubmed').checked = sources.includes('pubmed');
   $('#setAdblock').checked = !!s.adblock;
   $('#setUseKb').checked = !!s.useKb;
   $('#setTts').checked = !!s.tts;
@@ -1953,8 +1963,13 @@ function collectSettings() {
     codeMaxFiles: Number($('#setCodeMaxFiles').value) || 0,
     repoMapBudget: Number($('#setRepoMapBudget').value) || 0,
     multiEditMaxOps: Number($('#setMultiEditMaxOps').value) || 0,
+    researchPreset: $('#setResearchPreset').value || 'auto',
     deepResearchDepth: Math.max(0, Number($('#setResearchDepth').value) || 0),
     deepResearchSources: Math.max(0, Number($('#setResearchSources').value) || 0),
+    deepResearchConcurrency: Math.max(0, Number($('#setResearchConcurrency').value) || 0),
+    deepResearchGapRounds: Number($('#setResearchGapRounds').value) >= -1 ? Number($('#setResearchGapRounds').value) : -1,
+    deepResearchGapQueries: Math.max(0, Number($('#setResearchGapQueries').value) || 0),
+    deepResearchBudget: Math.max(0, Number($('#setResearchBudget').value) || 0),
     researchCitationRepairAttempts: Math.max(0, Number($('#setResearchCitationRepair').value) || 0),
     downloadCapMb: Number($('#setDownloadCap').value) || 0,
     downloadTimeoutSec: Math.max(0, Number($('#setDownloadTimeout').value) || 0),
@@ -2010,12 +2025,13 @@ function collectSettings() {
     showThinking: $('#setShowThinking').checked,
     systemPrompt: $('#setSystem').value,
     searchEngine: $('#setEngine').value,
-    searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github' })[k]).checked),
+    searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'semantic', 'openalex', 'pubmed'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github', arxiv: 'Arxiv', semantic: 'Semantic', openalex: 'Openalex', pubmed: 'Pubmed' })[k]).checked),
     searchPages: Number($('#setSearchPages').value) || 2,
     searchMaxPages: Number($('#setSearchMaxPages').value) || 5,
     searchRss: $('#setSearchRss').checked,
     siteBlacklist: $('#setBlacklist').value.split(/[\n,，]+/).map(x => x.trim()).filter(Boolean),
     githubToken: $('#setGithubToken').value.trim(),
+    semanticScholarApiKey: $('#setSemanticKey').value.trim(),
     proxy: $('#setProxy').value.trim(),
     adblock: $('#setAdblock').checked,
     useKb: $('#setUseKb').checked,
@@ -2054,9 +2070,22 @@ $('#btnSandboxDoctor').addEventListener('click', async () => {
   }
 });
 
+$('#view-settings').addEventListener('input', markSettingsDirty);
+$('#view-settings').addEventListener('change', markSettingsDirty);
+function markSettingsDirty() {
+  const hint = $('#saveHint');
+  if (!hint) return;
+  hint.classList.add('dirty');
+  hint.textContent = '有改动，点「保存设置」生效';
+}
+
 $('#btnSaveSettings').addEventListener('click', async () => {
   S.settings = await api.invoke('settings:save', collectSettings());
-  $('#saveHint').textContent = '已保存 · ' + new Date().toLocaleTimeString('zh-CN');
+  const hint = $('#saveHint');
+  if (hint) {
+    hint.classList.remove('dirty');
+    hint.textContent = '已保存 · ' + new Date().toLocaleTimeString('zh-CN');
+  }
   fillSettings();
   refreshAdvice();
   await api.invoke('localapi:stop');

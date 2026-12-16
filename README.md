@@ -1,5 +1,39 @@
 # AI 码匠 · 电脑版（Electron）
 
+## 0.1.79 更新（搜索质量与官方文档优先）
+
+- 修复 Bing 搜索：旧的 `cc=cn + setlang=zh-Hans` 参数会让英文技术查询返回 0 条或本地导航站；改为 `setlang=en + cc=us`，并修正 HTML 回退地址（以前回退仍请求 RSS 地址）。
+- 新增官方文档探测器：查询里出现 API/文档/官方/手册等意图时，从搜索结果识别官方根域，探测 `docs.<根域>` 与 `<根域>/docs`，命中后作为 `official-docs` 高权威来源加入候选。
+- 实测：`OpenAlex API official documentation` 通过 Bing 能返回 `help.openalex.org/api/`、`help.openalex.org/quickstart/`；探测器额外命中 `docs.openalex.org`。
+- 新增回归断言：Bing URL 必须带 `setlang=en` 和 `cc=us`，不得回退到中文市场参数。
+- 版本号 0.1.78 → 0.1.79。
+
+## 0.1.78 更新（深度研究路由与来源落库修复）
+
+- “深度研究 / deep_research”现在在网页预取之前判定，直接进入多子问题研究链，不再先抓一堆泛化网页把 `researchDone` 置真、把真正的深度研究跳过。
+- `deep_research` 返回值新增真实 `sources` 清单（标题、URL、来源、分数）和 `ledger`，主进程会把来源传给 UI、参与引用核验并追加研究台账。
+- 智能体内部调用带 `sources` 的工具时也会收集来源并回传；以前只返回正文，来源列表为空。
+- 新增断言：研究结果必须返回与 `[n]` 对齐的来源清单。
+- 版本号 0.1.77 → 0.1.78。
+- 操作说明见 [`docs/DEEP-RESEARCH.md`](docs/DEEP-RESEARCH.md)：区分「联网按钮」和「深度研究」，含档位、0=自动、来源校验和排查步骤。
+
+## 0.1.77 更新（设置页保存入口修复）
+
+- 设置页改在左侧导航底部固定“保存设置”入口，任何分类修改后都能直接保存，不再必须先切到「推理参数」页。
+- 设置项发生改动时显示“有改动，点「保存设置」生效”，保存成功后显示时间戳；保存流程仍会重启本地 API、按需重载嵌入模型。
+- 版本号 0.1.76 → 0.1.77。
+
+## 0.1.76 更新（研究链并行 + 缺口补搜 + 学术源）
+
+- `deep_research` 的 reader 从串行改为并行：并发数由 `researchPreset` 和机器/模型能力动态推导，也可用 `deepResearchConcurrency` 覆盖；不设隐藏上限。
+- 新增缺口分析轮：对照每个子问题的 `expected_evidence` 生成补搜问题，再真实检索；`deepResearchGapRounds` 可设 `-1=按档位`、`0=关闭`、任意正数。
+- 每轮补搜问题数由 `deepResearchGapQueries` 控制，同样支持自动推导和用户覆盖。
+- 新增学术检索源：arXiv Atom API、OpenAlex、PubMed E-utilities；Semantic Scholar 作为可选源，支持单独填 API Key，未填时可能 429。
+- 学术源只用于研究链和明确学术查询，不污染普通 `search_web`；来源仍保留真实 URL、编号和引用校验。
+- 新增研究档位：`auto / fast / deep / ultra`；默认 `auto`，远程模型、24GB+ VRAM 或 64GB+ RAM 自动推荐 `ultra`，不会被本机低配截断。
+- 设置页新增研究档位、并发、缺口轮数、每轮补搜数、研究总预算、学术源开关和 Semantic Scholar Key。
+- 新增并行/缺口/学术解析/动态预算测试；全量测试、审计通过；版本号 0.1.75 → 0.1.76。
+
 ## 0.1.75 更新（图片任务工具路由修复）
 
 - 修复“只转写截图中文字”被主模型误判成语音任务、去调用 `audio_transcribe` 并伪造不存在文件路径的问题。

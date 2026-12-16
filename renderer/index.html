@@ -98,7 +98,7 @@
                       <button class="tool-btn" id="btnMic" title="录音并转写">录音</button>
                     </div>
                     <div class="composer-chips">
-                      <button class="chip" id="chipResearch" title="本轮联网检索">联网</button>
+                      <button class="chip" id="chipResearch" title="普通网页预取；在问题里写「深度研究」会自动联网，不依赖此开关">联网</button>
                       <button class="chip on" id="chipKb" title="使用知识库">知识库</button>
                       <button class="chip on" id="chipAgent" title="允许读写工作区文件">改文件</button>
                       <span class="hint" id="composerHint">Enter 发送 · Shift+Enter 换行</span>
@@ -184,6 +184,10 @@
               <button class="settings-nav-btn" data-target="card-search">联网检索</button>
               <button class="settings-nav-btn" data-target="card-workspace">工作区</button>
               <button class="settings-nav-btn" data-target="card-kb">知识库</button>
+              <div class="settings-save">
+                <button id="btnSaveSettings" class="small-btn primary">保存设置</button>
+                <span class="settings-save-hint" id="saveHint">改动后点保存生效</span>
+              </div>
             </aside>
             <div class="settings-main">
               <div class="setting-card" id="card-model">
@@ -451,7 +455,6 @@
                 <div class="row muted">关闭深度思考时，服务级思考预算强制为 0；“思考 token 预算”仅在启用深度思考时生效。</div>
                 <div class="row"><label class="check"><input id="setShowThinking" type="checkbox" /> 显示思考过程（可折叠）</label></div>
                 <div class="row"><label>系统提示词</label><textarea id="setSystem" rows="5"></textarea></div>
-                <div class="row actions"><button id="btnSaveSettings" class="small-btn primary">保存设置</button><span class="muted" id="saveHint"></span></div>
               </div>
 
               <div class="setting-card" id="card-tools">
@@ -471,8 +474,14 @@
                   <div class="row"><label>代码大纲最多文件</label><input id="setCodeMaxFiles" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>Repo Map 预算（字）</label><input id="setRepoMapBudget" type="number" min="0" step="2000" /><span class="unit">0=按 ctx 动态推导</span></div>
                   <div class="row"><label>单次批量编辑上限</label><input id="setMultiEditMaxOps" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>研究最大子问题</label><input id="setResearchDepth" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>研究最大来源</label><input id="setResearchSources" type="number" min="0" step="1" /><span class="unit">每个子问题</span></div>
+                  <div class="row"><label>研究档位</label><select id="setResearchPreset"><option value="auto">自动（按机器/模型推荐）</option><option value="fast">快速</option><option value="deep">深度</option><option value="ultra">极致</option></select><span class="unit">可被下方字段覆盖</span></div>
+                  <div class="row"><label>联网说明</label><span class="unit">输入「深度研究」会自动联网，不依赖输入框的「联网」按钮；该按钮只控制普通网页预取。</span></div>
+                  <div class="row"><label>reader 并发</label><input id="setResearchConcurrency" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
+                  <div class="row"><label>缺口补搜轮数</label><input id="setResearchGapRounds" type="number" min="-1" step="1" /><span class="unit">-1=按档位，0=关闭</span></div>
+                  <div class="row"><label>每轮补搜问题</label><input id="setResearchGapQueries" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
+                  <div class="row"><label>研究总预算（字）</label><input id="setResearchBudget" type="number" min="0" step="1000" /><span class="unit">0=按上下文/档位推导</span></div>
+                  <div class="row"><label>研究最大子问题</label><input id="setResearchDepth" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
+                  <div class="row"><label>研究最大来源</label><input id="setResearchSources" type="number" min="0" step="1" /><span class="unit">每个子问题；0=自动</span></div>
                   <div class="row"><label>研究引用修复轮数</label><input id="setResearchCitationRepair" type="number" min="0" step="1" /><span class="unit">0=只校验不修复</span></div>
                   <div class="row"><label>研究单页正文字符</label><input id="setResearchPageChars" type="number" min="1" step="500" /></div>
                   <div class="row"><label>研究抓取字符预算</label><input id="setResearchFetchChars" type="number" min="1" step="1000" /></div>
@@ -551,6 +560,7 @@
                   <div class="row"><label>每路翻页</label><input id="setSearchPages" type="number" min="1" step="1" /></div>
                   <div class="row"><label>最多抓取页</label><input id="setSearchMaxPages" type="number" min="1" step="1" /></div>
                   <div class="row"><label>GitHub Token</label><input id="setGithubToken" placeholder="可选，提高 API 限额" /></div>
+                  <div class="row"><label>Semantic Scholar Key</label><input id="setSemanticKey" placeholder="可选；不填时该源可能 429，可改用 OpenAlex" /></div>
                 </div>
                 <div class="row"><label>检索通道</label><div class="src-grid">
                   <label class="check"><input id="srcBing" type="checkbox" /> Bing</label>
@@ -559,6 +569,10 @@
                   <label class="check"><input id="srcHn" type="checkbox" /> Hacker News</label>
                   <label class="check"><input id="srcStack" type="checkbox" /> Stack Overflow</label>
                   <label class="check"><input id="srcGithub" type="checkbox" /> GitHub</label>
+                  <label class="check"><input id="srcArxiv" type="checkbox" /> arXiv</label>
+                  <label class="check"><input id="srcSemantic" type="checkbox" /> Semantic Scholar</label>
+                  <label class="check"><input id="srcOpenalex" type="checkbox" /> OpenAlex</label>
+                  <label class="check"><input id="srcPubmed" type="checkbox" /> PubMed</label>
                   <label class="check"><input id="setSearchRss" type="checkbox" /> RSS 补量</label>
                 </div></div>
                 <div class="row"><label>站点黑名单</label><textarea id="setBlacklist" rows="3" placeholder="每行一个域名或路径片段，例如 360doc.com"></textarea></div>

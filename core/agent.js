@@ -841,6 +841,15 @@ async function runTurn(opts) {
   const stepSetting = Number(settings.agentSteps);
   const maxSteps = stepSetting > 0 ? stepSetting : Number.MAX_SAFE_INTEGER;
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
+  const collectedSources = [];
+  function noteSources(result) {
+    // 只收第一组带编号的来源，避免多个工具各自的 [1] 编号混在一起后错位；正文引用编号与来源顺序必须一致。
+    if (collectedSources.length || !result || !Array.isArray(result.sources)) return;
+    for (const s of result.sources) {
+      if (!s || !s.url) continue;
+      collectedSources.push(s);
+    }
+  }
   const failSetting = Number(settings.toolFailLimit);
   const failLimit = failSetting > 0 ? failSetting : Number.MAX_SAFE_INTEGER;
   // 用户明确“只要工具结果/把原文贴出来/直接返回输出”时，工具成功后就把真实输出作为答案，
@@ -926,6 +935,7 @@ async function runTurn(opts) {
         if (onTool) onTool({ id: c.id, name: t.tool, args: t, result });
         lastToolName = t.tool;
         lastToolResult = result;
+        noteSources(result);
         if (result && result.ok) toolFails = 0; else toolFails++;
         messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, toolResultCap) });
         if (directToolResult && result && result.ok) {
@@ -967,6 +977,7 @@ async function runTurn(opts) {
     if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool, result });
     lastToolName = t.tool.tool;
     lastToolResult = result;
+    noteSources(result);
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
     messages.push({ role: 'user', content: '[工具结果]\n' + String(result.output || '').slice(0, toolResultCap) + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
@@ -1025,7 +1036,7 @@ async function runTurn(opts) {
       ? '模型只输出了思考过程，没有给出正文；已按「空回答重试预算」重试仍为空，请把「最大生成」调大，或关闭深度思考后重试。'
       : '任务没有产生最终回答。';
   }
-  return { answer, tools: toolCount, usage: lastUsage, memory: { compacted: Number(messages.__compacted) || 0 } };
+  return { answer, tools: toolCount, usage: lastUsage, sources: collectedSources, memory: { compacted: Number(messages.__compacted) || 0 } };
 }
 
 // 空回答重试预算不能超过用户设定的最大生成；否则 64 的预算会被重试成 768，反而更慢。

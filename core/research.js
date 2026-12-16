@@ -8,10 +8,11 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const SOURCE_NAMES = {
   bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo',
   hn: 'Hacker News', stackoverflow: 'Stack Overflow', github: 'GitHub',
+  arxiv: 'arXiv', semantic: 'Semantic Scholar', pubmed: 'PubMed', openalex: 'OpenAlex',
   api: '实时数据接口',
 };
 const ALL_SOURCES = Object.keys(SOURCE_NAMES);
-const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github'];
+const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
 const financeCache = new Map();
 const weatherCache = new Map();
 
@@ -111,7 +112,15 @@ function searchUrl(engine, q, page) {
   const p = Math.max(1, Number(page) || 1);
   if (engine === 'so' || engine === '360') return `https://www.so.com/s?q=${e}&pn=${p}`;
   if (engine === 'ddg') return `https://html.duckduckgo.com/html/?q=${e}${p > 1 ? '&s=' + ((p - 1) * 10) : ''}`;
-  return `https://www.bing.com/search?format=rss&q=${e}&setlang=zh-Hans&cc=cn&first=${(p - 1) * 10 + 1}`;
+  // Bing 的 cc=cn + setlang=zh-Hans 会让英文技术词返回 0 条或本地导航站；
+  // 走英文市场参数才拿得到官方文档和项目页。
+  return `https://www.bing.com/search?format=rss&q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
+}
+
+function bingHtmlUrl(q, page) {
+  const e = encodeURIComponent(q);
+  const p = Math.max(1, Number(page) || 1);
+  return `https://www.bing.com/search?q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
 }
 
 // 对话里常带“查一下/给出来源”，直接丢给搜索引擎会把整句当关键词，结果跑偏
@@ -221,7 +230,7 @@ async function searchBing(q, page, opts) {
     const items = parseBingRss(xml);
     if (items.length) return items;
   } catch (_) {}
-  const html = await opts.fetchText(searchUrl('bing', q, 1), 18000);
+  const html = await opts.fetchText(bingHtmlUrl(q, 1), 18000);
   return parseBing(html, 'https://www.bing.com');
 }
 
@@ -369,12 +378,103 @@ async function searchGithub(q, page, opts) {
   return out;
 }
 
-const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, hn: searchHn, stackoverflow: searchStack, github: searchGithub };
+async function searchArxiv(q, page, opts) {
+  const start = (Math.max(1, Number(page) || 1) - 1) * 10;
+  const url = `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&start=${start}&max_results=10&sortBy=relevance`;
+  const xml = await opts.fetchText(url, 22000, { Accept: 'application/atom+xml' });
+  const out = [];
+  const re = /<entry>([\s\S]*?)<\/entry>/gi;
+  let m;
+  while ((m = re.exec(xml)) && out.length < 10) {
+    const body = m[1];
+    const title = stripHtml((body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
+    const id = (body.match(/<id>([\s\S]*?)<\/id>/i) || [])[1] || '';
+    const summary = stripHtml((body.match(/<summary[^>]*>([\s\S]*?)<\/summary>/i) || [])[1] || '');
+    const published = (body.match(/<published>([\s\S]*?)<\/published>/i) || [])[1] || '';
+    const authors = Array.from(body.matchAll(/<name>([\s\S]*?)<\/name>/gi)).map(x => stripHtml(x[1])).slice(0, 8);
+    const url = id && /^https?:\/\//i.test(id) ? id : `https://arxiv.org/abs/${id.replace(/^.*abs\//, '')}`;
+    if (!title || !url) continue;
+    out.push({
+      title,
+      url,
+      snippet: `${summary.slice(0, 900)}${authors.length ? '\n作者：' + authors.join(', ') : ''}${published ? '\n发布：' + published.slice(0, 10) : ''}`,
+      source: 'arxiv', official: true, points: 96, createdAt: published,
+    });
+  }
+  return out;
+}
+
+async function searchSemantic(q, page, opts) {
+  const offset = (Math.max(1, Number(page) || 1) - 1) * 10;
+  const fields = 'title,abstract,url,year,citationCount,authors,venue,externalIds';
+  const url = `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(q)}&limit=10&offset=${offset}&fields=${fields}`;
+  const txt = await opts.fetchText(url, 22000, Object.assign({ Accept: 'application/json' },
+    (opts.settings && String(opts.settings.semanticScholarApiKey || '').trim())
+      ? { 'x-api-key': String(opts.settings.semanticScholarApiKey).trim() }
+      : {}));
+  const j = JSON.parse(txt);
+  return (j.data || []).map(p => ({
+    title: String(p.title || ''),
+    url: p.url || (p.externalIds && p.externalIds.DOI ? `https://doi.org/${p.externalIds.DOI}` : ''),
+    snippet: `${String(p.abstract || '').slice(0, 900)}${p.venue ? '\n期刊/会议：' + p.venue : ''}${p.year ? ' · ' + p.year : ''}${p.citationCount != null ? ' · 引用 ' + p.citationCount : ''}${p.authors && p.authors.length ? '\n作者：' + p.authors.slice(0, 8).map(a => a.name).join(', ') : ''}`,
+    source: 'semantic', official: true, points: 92, createdAt: p.year ? String(p.year) : '',
+  })).filter(x => x.title && x.url);
+}
+
+async function searchOpenAlex(q, page, opts) {
+  const p = Math.max(1, Number(page) || 1);
+  const url = `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=10&page=${p}&mailto=ai-coder@localhost`;
+  const txt = await opts.fetchText(url, 26000, { Accept: 'application/json' });
+  const j = JSON.parse(txt);
+  function abstractOf(inv) {
+    if (!inv || typeof inv !== 'object') return '';
+    const words = [];
+    for (const [w, pos] of Object.entries(inv)) for (const n of (pos || [])) words[n] = w;
+    return words.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  }
+  return (j.results || []).map(w => ({
+    title: String(w.title || w.display_name || ''),
+    url: w.doi ? String(w.doi).replace(/^http:/i, 'https:') : String(w.id || ''),
+    snippet: `${abstractOf(w.abstract_inverted_index).slice(0, 900)}${w.publication_year ? '\n发布：' + w.publication_year : ''}${w.cited_by_count != null ? ' · 引用 ' + w.cited_by_count : ''}${w.primary_location && w.primary_location.source && w.primary_location.source.display_name ? '\n来源：' + w.primary_location.source.display_name : ''}${w.authorships && w.authorships.length ? '\n作者：' + w.authorships.slice(0, 8).map(a => a.author && a.author.display_name).filter(Boolean).join(', ') : ''}`,
+    source: 'openalex', official: true, points: 94, createdAt: w.publication_year ? String(w.publication_year) : '',
+  })).filter(x => x.title && x.url);
+}
+
+async function searchPubmed(q, page, opts) {
+  const retmax = 10;
+  const base = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+  const esearch = `${base}/esearch.fcgi?db=pubmed&term=${encodeURIComponent(q)}&retmode=json&retmax=${retmax}&sort=relevance&tool=ai-coder`;
+  const sj = JSON.parse(await opts.fetchText(esearch, 15000, { Accept: 'application/json' }));
+  const ids = (sj.esearchresult && sj.esearchresult.idlist) || [];
+  if (!ids.length) return [];
+  const esum = `${base}/esummary.fcgi?db=pubmed&id=${ids.join(',')}&retmode=json&tool=ai-coder`;
+  const uj = JSON.parse(await opts.fetchText(esum, 20000, { Accept: 'application/json' }));
+  const result = uj.result || {};
+  return (result.uids || ids).map(uid => {
+    const p = result[uid] || {};
+    return {
+      title: String(p.title || ''),
+      url: `https://pubmed.ncbi.nlm.nih.gov/${uid}/`,
+      snippet: `${String(p.source || '')}${p.pubdate ? ' · ' + p.pubdate : ''}${p.authors && p.authors.length ? '\n作者：' + p.authors.slice(0, 8).map(a => a.name).join(', ') : ''}`,
+      source: 'pubmed', official: true, points: 95, createdAt: p.pubdate || '',
+    };
+  }).filter(x => x.title && x.url);
+}
+
+const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
 
 function authority(url, source) {
   if (source === 'api') return 140;
   if (source === 'github-release') return 100;
+  if (source === 'arxiv') return 96;
+  if (source === 'pubmed') return 96;
+  if (source === 'semantic') return 92;
+  if (source === 'openalex') return 94;
+  if (source === 'official-docs') return 100;
   const h = hostOf(url);
+  if (/^docs\./.test(h)) return 100;  if (h === 'arxiv.org') return 96;
+  if (h === 'pubmed.ncbi.nlm.nih.gov') return 96;
+  if (h === 'semanticscholar.org') return 92;
   if (/^releases\./.test(h)) return 96;
   if (h === 'github.com') return 94;
   if (h === 'stackoverflow.com') return 90;
@@ -476,14 +576,15 @@ function dedupe(items) {
   return out;
 }
 
-function pickDiverse(items, max) {
+function pickDiverse(items, max, perSourceCap) {
   const out = [];
   const perSource = {};
+  const cap = Math.max(1, Number(perSourceCap) || 2);
   for (const it of items) {
     if (out.length >= max) break;
     const key = it.source || 'web';
     perSource[key] = perSource[key] || 0;
-    if (perSource[key] >= 2) continue;
+    if (perSource[key] >= cap) continue;
     perSource[key]++;
     out.push(it);
   }
@@ -496,8 +597,9 @@ function pickDiverse(items, max) {
   return out;
 }
 
-function sourceAllowedForQuery(source, q) {
+function sourceAllowedForQuery(source, q, opts) {
   const s = String(q || '');
+  if ((source === 'arxiv' || source === 'semantic' || source === 'openalex' || source === 'pubmed') && opts && opts.academic) return true;
   if (source === 'github') {
     // GitHub 适合代码/项目/版本查询；查日期、金价、天气时它只会返回无关仓库和巨型 README，直接跳过。
     return /github|git\b|repo|代码|源码|开源|项目|版本|release|version|模型|llama|gguf|sdk|api\b|bug|修复|重构|编程/i.test(s)
@@ -505,6 +607,12 @@ function sourceAllowedForQuery(source, q) {
   }
   if (source === 'hn' || source === 'stackoverflow') {
     return /代码|编程|技术|开发|bug|错误|异常|算法|接口|api\b|python|java|javascript|node|react|sql|docker|linux|安卓|android/i.test(s);
+  }
+  if (source === 'arxiv' || source === 'semantic' || source === 'openalex') {
+    return /论文|文献|学术|预印本|研究综述|paper|papers|preprint|arxiv|semantic scholar|openalex|citation|literature|survey|benchmark/i.test(s);
+  }
+  if (source === 'pubmed') {
+    return /医学|医疗|临床|疾病|药物|治疗|患者|病例|诊断|pubmed|medical|clinical|medicine|drug|patient|diagnosis/i.test(s);
   }
   return true;
 }
@@ -622,13 +730,53 @@ async function weatherItems(q, fetchText) {
   }
 }
 
+async function officialDocsItems(q, gathered, fetchText, blacklist) {
+  if (!fetchText) return [];
+  const s = String(q || '');
+  // 只有“官方文档/API/文档/手册”这类问题才探测 docs 站；普通资讯研究不额外打站点。
+  if (!/official\s*(docs?|documentation)?|documentation|api\s*(docs?|reference)?|文档|官方|手册|接口说明|开发者指南/i.test(s)) return [];
+  const farms = /^(baidu|so|qq|360|zhihu|csdn|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
+  const roots = [];
+  for (const it of gathered.slice(0, 12)) {
+    const h = hostOf(it.url);
+    if (!h || farms.test(h) || h.startsWith('docs.')) continue;
+    const parts = h.split('.');
+    if (parts.length < 2) continue;
+    const root = parts.slice(-2).join('.');
+    if (!roots.includes(root)) roots.push(root);
+    if (roots.length >= 4) break;
+  }
+  const tries = [];
+  for (const root of roots) {
+    tries.push('https://docs.' + root);
+    tries.push('https://' + root + '/docs');
+  }
+  const hit = [];
+  await Promise.all(tries.map(async (url) => {
+    if (blacklisted(url, blacklist)) return;
+    try {
+      const html = await fetchText(url, 14000);
+      const x = extractText(html, url);
+      if (!x.title || x.text.length < 800) return;
+      if (!/api|document|docs|reference|guide|文档|接口|指南|帮助中心|help center/i.test((x.title + ' ' + x.text).slice(0, 6000))) return;
+      hit.push({
+        title: x.title, url, snippet: x.text.slice(0, 400),
+        source: 'official-docs', official: true, points: 100,
+      });
+    } catch (_) {}
+  }));
+  return hit.slice(0, 2);
+}
+
 async function collect(question, opts) {
   const rawQuestion = String(question || '').trim();
   const q = normalizeQuery(rawQuestion);
   const settings = opts.settings || {};
-  const configured = (opts.sources && opts.sources.length ? opts.sources : DEFAULT_SOURCES)
+  const configured = (opts.sources && opts.sources.length
+    ? opts.sources
+    : (settings.searchSources && settings.searchSources.length ? settings.searchSources : DEFAULT_SOURCES))
     .filter(s => ALL_SOURCES.includes(s));
-  let sources = configured.filter(s => sourceAllowedForQuery(s, q));
+  let sources = configured.filter(s => sourceAllowedForQuery(s, q, opts));
   if (!sources.length) sources = configured;
   const pages = Math.max(1, Number(opts.pages || settings.searchPages) || 2);
   const maxPages = Math.max(1, Number(opts.maxPages) || 6);
@@ -662,11 +810,15 @@ async function collect(question, opts) {
   const apiItems = (finance || []).concat(weather || []);
   const gathered = dedupe((apiItems || []).concat(lists.flat())
     .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q)));
-  const scored = gathered.map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
+  // 搜索页常把“官方文档”挤到第二页或被 SEO 站占满；对明确的 API/文档问题直接探测 docs 站，
+  // 并把它作为高权威来源加入候选。找不到就跳过，不影响原有结果。
+  const officialDocs = await officialDocsItems(q, gathered, opts.fetchText, blacklist);
+  const scored = dedupe(gathered.concat(officialDocs)).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
     .sort((a, b) => b.score - a.score);
   // 抓取页数和最终入选条数是两件事：以前 finalItems 被 maxPages 截断，maxResults=10 也只能拿到 5 条。
   const maxResults = Math.max(1, Number(opts.maxResults) || Math.max(maxPages, Number(settings.searchMaxPages) || 8));
-  const candidates = pickDiverse(scored, Math.max(maxResults, maxPages));
+  const perSourceCap = Math.max(2, Math.ceil(maxResults / Math.max(2, sources.length)));
+  const candidates = pickDiverse(scored, Math.max(maxResults, maxPages), perSourceCap);
 
   const items = [];
   let chars = 0;
@@ -702,7 +854,7 @@ async function collect(question, opts) {
     chars += text.length;
   }
   // 补足结果：抓正文失败的条目仍保留摘要，按分数排序
-  const finalItems = pickDiverse(items.sort((a, b) => b.score - a.score), maxResults);
+  const finalItems = pickDiverse(items.sort((a, b) => b.score - a.score), maxResults, perSourceCap);
   ledger.items = finalItems.map((x, i) => ({ n: i + 1, title: x.title, url: x.url, source: x.source, score: x.score, chars: x.text.length }));
   ledger.finishedAt = new Date().toISOString();
   ledger.ok = finalItems.length > 0;
