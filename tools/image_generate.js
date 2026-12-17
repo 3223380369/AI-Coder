@@ -95,12 +95,17 @@ async function makeInfoCard(ws, out, prompt, width, height, index) {
   const dir = path.dirname(out);
   fs.mkdirSync(dir, { recursive: true });
   const safe = String(prompt || '').replace(/\s+/g, ' ').trim();
-  const title = (safe.match(/主题(?:是|为)[：:]?([^；;。]+)/) || [])[1] || safe.slice(0, 22) || '中文信息图';
+  const title = (safe.match(/主题(?:是|为)[：:]?([^；;。，,\n]+)/) || [])[1] || safe.slice(0, 22) || '中文信息图';
   const part = Number((path.basename(out).match(/信息图-(\d+)/) || [])[1] || index || 1);
   const content = infoCardContent(safe, part);
   const bodyLines = (content.lines || []).map(x => String(x).trim()).filter(Boolean).slice(0, 4);
+  const titleText = title.slice(0, 40);
+  const maxTextWidth = Math.round(w * 0.82);
+  const baseTitleSize = Math.round(h / 18);
+  const fitTitleSize = Math.max(Math.round(h / 34), Math.floor(maxTextWidth / Math.max(4, titleText.length)));
+  const titleSize = Math.min(baseTitleSize, fitTitleSize);
   const lines = [
-    { text: title.slice(0, 28), size: Math.round(h / 18), y: Math.round(h * 0.13), color: '0xffffff' },
+    { text: titleText, size: titleSize, y: Math.round(h * 0.13), color: '0xffffff' },
     { text: content.kicker || ('AI 码匠 · 中文信息图 ' + part), size: Math.round(h / 38), y: Math.round(h * 0.23), color: '0x8fe3d6' },
   ];
   bodyLines.forEach((t, i) => lines.push({ text: '• ' + t.slice(0, 40), size: Math.round(h / 32), y: Math.round(h * 0.36 + i * h * 0.13), color: '0xeaf2ff' }));

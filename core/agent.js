@@ -895,8 +895,28 @@ function isMediaOnlyPrompt(text, settings) {
 }
 // 4B 模型经常把“生成信息图/视频”理解成写设计说明或字符画。这里在模型收尾后做一次
 // 确定性补齐：只要用户明确要媒体、且本轮没有真正调用对应工具，就实际执行工具并附上产物。
-async function autoCompleteMedia(options) {
-  const { userText, answer, usedNames, workspace, fetchText, settings, base, complete, signal, onTool } = options;
+function mediaFileName(ws, rel) {
+  return path.isAbsolute(String(rel)) ? String(rel) : path.join(ws, String(rel));
+}
+
+function imageDimensions(file) {
+  try {
+    const b = fs.readFileSync(file);
+    if (b.length >= 24 && b.toString('ascii', 1, 4) === 'PNG') {
+      return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+    }
+  } catch (_) {}
+  return null;
+}
+
+function formatDuration(sec) {
+  const n = Math.max(0, Number(sec) || 0);
+  const m = Math.floor(n / 60);
+  const s = (n - m * 60).toFixed(2).padStart(5, '0');
+  return String(m).padStart(2, '0') + ':' + s;
+}
+
+async function autoCompleteMedia(options) {  const { userText, answer, usedNames, workspace, fetchText, settings, base, complete, signal, onTool } = options;
   const intent = hasMediaIntent(userText, settings);
   if (!intent.image && !intent.video) return null;
   const ws = workspace;
@@ -927,8 +947,11 @@ async function autoCompleteMedia(options) {
       });
       const got = mediaFiles(r, /\.(png|jpe?g|webp)$/i);
       images.push(...got);
-      if (r && r.ok) additions.push('图片' + (i + 1) + '：' + (got[0] || String(r.output || '').split('\n')[1] || '已生成'));
-      else additions.push('图片' + (i + 1) + '生成失败：' + String((r && r.output) || '无输出').slice(0, 180));
+      if (r && r.ok) {
+        const f = got[0] || '';
+        const dim = f ? imageDimensions(mediaFileName(ws, f)) : null;
+        additions.push('图片' + (i + 1) + '：' + (f || String(r.output || '').split('\n')[1] || '已生成') + (dim ? '（' + dim.width + '×' + dim.height + '）' : ''));
+      } else additions.push('图片' + (i + 1) + '生成失败：' + String((r && r.output) || '无输出').slice(0, 180));
       // 只有在线免费通道需要等 45 秒窗口；本地信息图/本地引擎可以立即生成下一张。
       if (i + 1 < want && !(r && r.local)) await new Promise(res => setTimeout(res, 50000));
     }
@@ -950,8 +973,26 @@ async function autoCompleteMedia(options) {
       narration_text: narrationText || '深圳南山区亲子周末场所调研。',
     });
     const got = mediaFiles(r, /\.mp4$/i);
-    if (r && r.ok) additions.push('视频：' + (got[0] || 'out/长任务短片.mp4'));
-    else additions.push('视频生成失败：' + String((r && r.output) || '无输出').slice(0, 220));
+    if (r && r.ok) {
+      const f = got[0] || 'out/长任务短片.mp4';
+      let fact = '';
+      try {
+        const p = await media.probe(mediaFileName(ws, f));
+        if (p && p.duration) fact += '（' + formatDuration(p.duration) + (p.width ? '，' + p.width + '×' + p.height : '') + '，' + (p.videoCodec || '视频') + (p.audioCodec ? ' + ' + p.audioCodec : '') + '）';
+      } catch (_) {}
+      // 旁白文件在同一 out 目录，按修改时间取最新，给用户真实的旁白时长和音频参数。
+      try {
+        const outDir = path.dirname(mediaFileName(ws, f));
+        const narr = fs.readdirSync(outDir).filter(n => /^narration-.*\.wav$/i.test(n))
+          .map(n => ({ n, t: fs.statSync(path.join(outDir, n)).mtimeMs }))
+          .sort((a, b) => b.t - a.t)[0];
+        if (narr) {
+          const p = await media.probe(path.join(outDir, narr.n));
+          if (p && p.duration) fact += '；旁白 ' + formatDuration(p.duration) + '，' + (p.audioCodec || '音频');
+        }
+      } catch (_) {}
+      additions.push('视频：' + f + fact);
+    } else additions.push('视频生成失败：' + String((r && r.output) || '无输出').slice(0, 220));
   }
   if (!additions.length) return null;
   return { additions, count };
