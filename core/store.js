@@ -59,6 +59,15 @@ function getSettings() {
     s.version = 3;
     writeJson(settingsPath(), s);
   }
+  // 0.3.12：旧默认 16384 是历史硬编码。只在用户没有改过超时/上下文（仍是旧默认组合）时
+  // 迁移到 0=自动推荐；已经主动调过 ctx 的配置不动。
+  if (Number(s.version || 1) < 4) {
+    if (Number(s.ctx) === 16384 && Number(s.gpuLayers) === -1 && Number(s.threads) === 0) {
+      s.ctx = 0;
+    }
+    s.version = 4;
+    writeJson(settingsPath(), s);
+  }
   const merged = Object.assign({}, DEFAULTS, s);
   // 旧字段 deepThinking 是布尔；新字段 thinkingMode 支持 auto/on/off。旧用户只在未显式写过新字段时迁移，
   // 避免覆盖后来主动选择的 auto/on/off。
@@ -107,9 +116,20 @@ function writeIndex(o) { writeJson(indexFile(), o); }
 
 function sessionFile(id) { return path.join(SESS, id + '.json'); }
 
+function fileCreatedMs(file) {
+  try {
+    const st = fs.statSync(file);
+    return Math.floor(st.birthtimeMs || st.mtimeMs || 0);
+  } catch (_) { return 0; }
+}
+
 function listSessions() {
   const idx = readIndex();
-  const items = idx.items.filter(it => fs.existsSync(sessionFile(it.id)));
+  const items = idx.items.filter(it => fs.existsSync(sessionFile(it.id))).map(it => {
+    const ts = Number(it.ts) || 0;
+    const created = Number(it.createdAt) || fileCreatedMs(sessionFile(it.id)) || ts;
+    return Object.assign({}, it, { createdAt: created, updatedAt: Number(it.updatedAt) || ts || created });
+  });
   return { items, cur: idx.cur };
 }
 
@@ -120,21 +140,33 @@ function getSession(id) {
 
 function saveSession(id, messages, title) {
   if (!id) id = newId();
-  writeJson(sessionFile(id), messages || []);
+  const file = sessionFile(id);
+  const arr = Array.isArray(messages) ? messages : [];
+  const body = JSON.stringify(arr, null, 2);
+  let oldBody = '';
+  try { oldBody = fs.readFileSync(file, 'utf8'); } catch (_) { oldBody = ''; }
+  const changed = oldBody !== body;
+  if (changed) writeJson(file, arr);
   const idx = readIndex();
   const it = idx.items.find(x => x.id === id);
   const locked = !!(it && it.lockedTitle);
   const lockedTitle = locked ? it.title : '';
+  const now = Date.now();
+  const created = (it && Number(it.createdAt)) || (it && fileCreatedMs(file)) || (it && Number(it.ts)) || now;
+  const updated = changed ? now : ((it && Number(it.updatedAt)) || (it && Number(it.ts)) || created);
   const entry = {
     id,
-    title: title || titleOf(messages),
-    ts: Date.now(),
-    count: (messages || []).length,
+    title: title || titleOf(arr),
+    ts: updated,
+    createdAt: created,
+    updatedAt: updated,
+    count: arr.length,
   };
   if (it) Object.assign(it, entry);
   else idx.items.unshift(entry);
   if (locked) it.title = lockedTitle || entry.title;
-  idx.items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  // 只有内容变化才改变排序；打开/重复保存不能把旧会话顶到最前。
+  idx.items.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
   idx.cur = id;
   writeIndex(idx);
   return { id, entry: idx.items.find(x => x.id === id) || entry };
@@ -304,6 +336,8 @@ function readFile(rel, root) {
 
 function writeFile(rel, text, root) {
   const p = safeJoin(root || workspace(), rel);
+  // 写盘前先给原内容留一份影子快照，供“检查点回滚”使用；没有活动事务时是空操作。
+  try { require('./checkpoints').noteBeforeWrite(p); } catch (_) {}
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, text, 'utf8');
   return p;
@@ -312,6 +346,7 @@ function writeFile(rel, text, root) {
 function writeFileAbs(abs, text) {
   const p = path.resolve(String(abs || '').trim());
   if (!p || !path.isAbsolute(p)) throw new Error('无效的绝对路径');
+  try { require('./checkpoints').noteBeforeWrite(p); } catch (_) {}
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, text, 'utf8');
   return p;

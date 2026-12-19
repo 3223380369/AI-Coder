@@ -45,25 +45,75 @@ function resolveThreads(value) {
 // 运行时后端探测：不是所有 llama-server 都带 CUDA/Vulkan。设置里的 -1=全部
 // 在纯 CPU 构建上会被 llama.cpp 忽略，必须先问运行时真实有哪些设备，不能假装有 GPU。
 let deviceCache;
-function backendInfo() {
-  if (deviceCache !== undefined) return deviceCache;
+let deviceCacheKey = '';
+// 缓存必须跟“当前实际运行时”绑定。切换 CPU/Vulkan/CUDA 包后如果沿用旧缓存，
+// 会把可用 GPU 误判成纯 CPU，出现 ngl=0 的静默降级。
+function backendKey(exe) {
   try {
-    const exe = resources.llamaServer() || SERVER_EXE;
+    const st = fs.statSync(exe);
+    return exe.toLowerCase() + '|' + st.size + '|' + Math.round(st.mtimeMs);
+  } catch (_) { return exe.toLowerCase(); }
+}
+function backendInfo(force) {
+  let exe = '';
+  try { exe = resources.llamaServer() || SERVER_EXE; } catch (_) { exe = SERVER_EXE; }
+  const key = backendKey(exe);
+  if (!force && deviceCache !== undefined && deviceCacheKey === key) return deviceCache;
+  try {
     const out = execFileSync(exe, ['--list-devices'], { encoding: 'utf8', timeout: 4000, windowsHide: true });
     const raw = String(out || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     const devices = raw.filter(s => !/^available devices/i.test(s) && !/^\(?none\)?$/i.test(s) && !/:$/.test(s));
-    deviceCache = { available: devices.length > 0, devices, raw };
+    deviceCache = { available: devices.length > 0, devices, raw, exe };
   } catch (_) {
-    deviceCache = { available: false, devices: [], raw: [] };
+    deviceCache = { available: false, devices: [], raw: [], exe };
   }
+  deviceCacheKey = key;
   return deviceCache;
 }
+function resetBackendCache() { deviceCache = undefined; deviceCacheKey = ''; }
 
-// -1 表示“有可用后端就全 offload”；纯 CPU 运行时返回 0，避免 UI 显示“全部”却根本不生效。
-function effectiveGpuLayers(value) {
+// -1 表示“按当前显存自动选择能装下的层数”，不再盲目写 999。
+// 显存要同时容纳“每层权重 + 该层 KV”，并预留驱动/图/上下文临时缓冲。
+function gpuDeviceMemory() {
+  const b = backendInfo();
+  if (!b || !b.available) return null;
+  for (const line of (b.devices || [])) {
+    const m = String(line).match(/(\d+)\s*MiB\s*,\s*(\d+)\s*MiB\s+free/i);
+    if (m) return { totalMB: Number(m[1]), freeMB: Number(m[2]), line: String(line) };
+  }
+  return null;
+}
+
+function autoGpuLayers(model, ctx, mmproj) {
+  const dev = gpuDeviceMemory();
+  if (!dev || !model || !fs.existsSync(model)) return 0;
+  let prof;
+  try { prof = modelProfile(model); } catch (_) { return 0; }
+  const layers = Number(prof.layers);
+  const sizeBytes = Number(fs.statSync(model).size) || 0;
+  if (!layers || !sizeBytes) return 0;
+  const ctxN = Math.max(2048, Number(ctx) || Number(prof.nativeCtx) || 16384);
+  const weightsPerLayerMB = (sizeBytes / (layers + 1)) / (1024 * 1024);
+  const kvPerLayerMB = ((Number(prof.kvPerToken) || 0) * ctxN / layers) / (1024 * 1024);
+  const reserveMB = Math.max(256, dev.totalMB * 0.10);
+  let budget = dev.freeMB - reserveMB;
+  if (mmproj && fs.existsSync(mmproj)) {
+    // mmproj 通常整体放在 GPU；只按一半估算，剩余交给运行时自适应。
+    budget -= (Number(fs.statSync(mmproj).size) || 0) / (1024 * 1024) * 0.5;
+  }
+  const perLayer = weightsPerLayerMB + kvPerLayerMB;
+  const n = perLayer > 0 ? Math.floor(budget / perLayer) : 0;
+  return Math.max(0, Math.min(layers + 1, n));
+}
+
+// 兼容旧调用：显式 >=0 为手填；-1 时用当前模型、上下文和显存算。
+function effectiveGpuLayers(value, opts) {
   const n = Number(value);
   if (Number.isFinite(n) && n >= 0) return Math.floor(n);
-  return backendInfo().available ? -1 : 0;
+  if (!backendInfo().available) return 0;
+  const o = opts || {};
+  if (o.model) return autoGpuLayers(o.model, o.ctx, o.mmproj);
+  return -1;
 }
 
 // 上下文统一口径：用户值 > 0 原样使用；0/空表示按模型体量和当前内存自动推荐。
@@ -252,6 +302,8 @@ function modelProfile(file, hw) {
   // 不再把建议上下文硬压在 16K：模型原生支持多少、内存够多少，就建议到多少。
   let recommendedCtx = nativeCtx > 0 ? nativeCtx : 16384;
   if (byMem > 0) recommendedCtx = Math.min(recommendedCtx, Math.max(2048, Math.floor(byMem / 1024) * 1024));
+  // usableGB<=0 表示权重已经吃满可用内存，不能再把原生上限当成建议值。
+  if (byMem <= 0 || usableGB <= 0) recommendedCtx = 2048;
   if (recommendedCtx < 2048) recommendedCtx = 2048;
   const canLoad = weightsGB * 1.08 < Math.max(freeGB * 0.92, totalGB * 0.55);
   let stars = 1;
@@ -262,6 +314,7 @@ function modelProfile(file, hw) {
   const warnings = [];
   if (!meta.layers) warnings.push('没有读到 block_count，上下文建议会偏保守');
   if (!meta.kvHeads) warnings.push('没有读到 KV 头数，KV 内存估算不可用');
+  if (usableGB <= 0) warnings.push('当前空闲内存不足以给该模型留出 KV 缓存，建议换更小模型或关闭其他程序');
   if (meta.arch && /spark|mimo|qwen3/i.test(meta.arch) && !meta.layers) warnings.push('新架构元数据键名与旧解析器不同，请以实际加载结果为准');
   if (weightsGB > freeGB * 0.9) warnings.push('模型体积接近当前空闲内存，建议先关闭其他程序');
   return {
@@ -405,7 +458,7 @@ class LlamaService extends EventEmitter {
       '--parallel', '1',
     ];
     if (ctx && Number(ctx) > 0) args.push('-c', String(Number(ctx)));
-    const gl = effectiveGpuLayers(gpuLayers);
+    const gl = effectiveGpuLayers(gpuLayers, { model, ctx, mmproj });
     if (gl >= 0) args.push('-ngl', String(gl));
     else args.push('-ngl', '999');
     const nThreads = resolveThreads(threads);
@@ -541,6 +594,7 @@ class LlamaService extends EventEmitter {
 // 性能探测：只提示，不拦
 function hardware() {
   const cpus = os.cpus();
+  const gpuMem = gpuDeviceMemory();
   return {
     platform: process.platform,
     arch: process.arch,
@@ -550,6 +604,11 @@ function hardware() {
     freeGB: Math.round(os.freemem() / 1024 / 1024 / 1024 * 10) / 10,
     runtime: !!resources.llamaServer(),
     gpu: backendInfo(),
+    gpuMem: gpuMem ? {
+      totalGB: Math.round(gpuMem.totalMB / 1024 * 10) / 10,
+      freeGB: Math.round(gpuMem.freeMB / 1024 * 10) / 10,
+      line: gpuMem.line,
+    } : null,
   };
 }
 
@@ -558,4 +617,4 @@ function thinkingFor(file) {
   try { return ggufMeta(file).thinking || thinking.classify({ file }); } catch (_) { return thinking.classify({ file }); }
 }
 
-module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson, autoThreads, resolveThreads, backendInfo, effectiveGpuLayers, effectiveCtx, thinkingFor, thinking };
+module.exports = { RUNTIME_DIR, SERVER_EXE, ggufMeta, modelProfile, scanModels, LlamaService, hardware, freePort, httpJson, autoThreads, resolveThreads, backendInfo, resetBackendCache, effectiveGpuLayers, effectiveCtx, thinkingFor, thinking };

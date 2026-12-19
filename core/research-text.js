@@ -1,0 +1,180 @@
+'use strict';
+
+const { URL } = require('url');
+
+// 文档/API 类查询的实体词：用来防止 SEO 站、内容农场和无关论文靠“官方/文档/API”这种通用词蹭到前排。
+const ENTITY_STOP = new Set([
+  'api', 'apis', 'official', 'documentation', 'document', 'docs', 'doc', 'reference', 'references',
+  'guide', 'guides', 'help', 'center', 'latest', 'version', 'versions', 'stable', 'release', 'releases',
+  'changelog', 'what', 'how', 'to', 'use', 'using', 'with', 'from', 'for', 'and', 'the', 'of', 'in', 'on',
+  'is', 'are', 'source', 'sources', 'open', 'data', 'type', 'types', 'core', 'feature', 'features',
+  'information', 'info', 'public', 'only', 'address', 'url', 'support', 'supports', 'capability', 'capabilities',
+]);
+const CONTENT_FARM = /(?:^|\.)(aiproducthub|moriapi|dwo|10100|csdn|wenku\.csdn|image\.so|baidu|so|360|zhihu|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
+
+function queryEntities(q) {
+  const m = String(q || '').match(/[A-Za-z][A-Za-z0-9.+#_-]{2,}/g) || [];
+  return m.map(x => x.toLowerCase()).filter(x => !ENTITY_STOP.has(x)).slice(0, 3);
+}
+
+function hasPrimaryEntity(it, q) {
+  const ents = queryEntities(q);
+  if (!ents.length) return true;
+  const text = (String(it.title || '') + ' ' + String(it.url || '') + ' ' + String(it.snippet || '')).toLowerCase();
+  return ents.some(e => text.includes(e));
+}
+
+function isContentFarm(url) {
+  return CONTENT_FARM.test(hostOf(url));
+}
+
+
+function decode(s) {
+  return String(s || '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+}
+
+function stripHtml(html) {
+  return decode(String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim());
+}
+
+// 保留正文、去掉导航/推荐/广告/登录/版权等噪音
+function extractText(html, url) {
+  let s = String(html || '');
+  const titleM = s.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || s.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+  const title = titleM ? stripHtml(titleM[1]) : '';
+  const article = s.match(/<article[^>]*>([\s\S]*?)<\/article>/i) || s.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
+  if (article && article[1].length > s.length * 0.15) s = article[1];
+  s = s
+    .replace(/<(script|style|noscript|svg|canvas|template|iframe|form|nav|header|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<div[^>]*(?:class|id)=["'][^"']*(?:comment|recommend|related|footer|header|nav|breadcrumb|sidebar|advert|cookie|share|login|subscribe|popup|modal|toolbar|pagination)[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, ' ')
+    .replace(/<[^>]+>/g, '\n');
+  s = decode(s)
+    .replace(/\r/g, '\n')
+    .replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  const lines = [];
+  const seen = new Set();
+  for (let line of s.split(/\n+/)) {
+    line = line.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+    if (line.length < 2 && !/[，。！？；：]/.test(line)) continue;
+    if (/^(登录|注册|下载[AP]P|扫码|关注|分享|收藏|点赞|评论|广告|Copyright|©|版权所有|免责声明|相关阅读|推荐阅读|热门推荐|上一篇|下一篇|返回顶部|更多精彩|点击查看)/i.test(line)) continue;
+    if (/^(首页|上一页|下一页|搜索|菜单|导航)$/i.test(line)) continue;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    lines.push(line);
+    if (lines.join('\n').length > 8000) break;
+  }
+  return { title, text: lines.join('\n').slice(0, 8000) };
+}
+
+function canonicalUrl(u, base) {
+  try {
+    const x = new URL(decode(u), base || undefined);
+    if (x.protocol !== 'http:' && x.protocol !== 'https:') return '';
+    // Bing 跳转链接里的 u 是 base64url 编码的真实地址
+    if (/bing\.com$/i.test(x.hostname) || /\.bing\.com$/i.test(x.hostname)) {
+      const raw = x.searchParams.get('u') || x.searchParams.get('url');
+      if (raw && /^a1/i.test(raw)) {
+        try {
+          const b = raw.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+          const decoded = Buffer.from(b, 'base64').toString('utf8');
+          if (/^https?:\/\//i.test(decoded)) return canonicalUrl(decoded);
+        } catch (_) {}
+      }
+    }
+    if (/so\.com|sogou\.com|duckduckgo\.com/i.test(x.hostname)) {
+      const real = x.searchParams.get('url') || x.searchParams.get('u') || x.searchParams.get('target');
+      if (real && /^https?:\/\//i.test(real)) return canonicalUrl(real);
+    }
+    x.hash = '';
+    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'spm', 'from'].forEach(k => x.searchParams.delete(k));
+    return x.toString();
+  } catch (_) { return ''; }
+}
+
+function cleanUrl(u, base) { return canonicalUrl(u, base); }
+
+function hostOf(u) {
+  try { return new URL(u).hostname.replace(/^www\./i, '').toLowerCase(); } catch (_) { return ''; }
+}
+
+function isPrivateHost(host) {
+  const h = String(host || '').toLowerCase();
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.local')) return true;
+  if (/^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  if (h === '0.0.0.0' || h === '[::1]' || h === '::1') return true;
+  return false;
+}
+
+function searchUrl(engine, q, page) {
+  const e = encodeURIComponent(q);
+  const p = Math.max(1, Number(page) || 1);
+  if (engine === 'so' || engine === '360') return `https://www.so.com/s?q=${e}&pn=${p}`;
+  if (engine === 'ddg') return `https://html.duckduckgo.com/html/?q=${e}${p > 1 ? '&s=' + ((p - 1) * 10) : ''}`;
+  // Bing 的 cc=cn + setlang=zh-Hans 会让英文技术词返回 0 条或本地导航站；
+  // 走英文市场参数才拿得到官方文档和项目页。
+  return `https://www.bing.com/search?format=rss&q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
+}
+
+function bingHtmlUrl(q, page) {
+  const e = encodeURIComponent(q);
+  const p = Math.max(1, Number(page) || 1);
+  return `https://www.bing.com/search?q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
+}
+
+// 对话里常带“查一下/给出来源”，直接丢给搜索引擎会把整句当关键词，结果跑偏
+function normalizeQuery(q) {
+  let s = String(q || '').replace(/\s+/g, ' ').trim();
+  // 模型常把系统时间原样拼进检索式；绝对日期会把「金价」挤成「2026年」百科。
+  const noDate = s
+    .replace(/(?:19|20)\d{2}\s*年\s*(?:1[0-2]|0?[1-9])\s*月\s*(?:3[01]|[12]?\d)\s*[日号]?/g, ' ')
+    .replace(/(?:19|20)\d{2}\s*[-/.]\s*(?:1[0-2]|0?[1-9])\s*[-/.]\s*(?:3[01]|[12]?\d)/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  if (noDate.length >= 2) s = noDate;
+  s = s.replace(/^(?:请|麻烦|帮我|帮忙|我想|我要|能否|可以)?\s*/i, '');
+  s = s.replace(/^(?:查一下|查一查|查询一下|查询|搜索一下|搜一下|搜索|搜|找一下|找找|看看|了解一下|介绍一下|介绍|讲讲|说说|介绍下)\s*/i, '');
+  s = s.replace(/^(?:联网搜索|联网查|网上搜索|网络搜索|在线搜索|上网搜索)\s*/i, '');
+  s = s.replace(/^[，,。:：\s]+/g, '');
+  s = s.replace(/[，,]?\s*(?:并|然后|再)?\s*(?:给出|附上|带上|注明|标注)?\s*(?:来源|出处|引用)\s*$/i, '');
+  s = s.replace(/^(?:一下|下)\s*/i, '');
+  // 中文研究问句里的版本/发布词直接保留，搜索引擎会优先返回旧下载站和教程；补上英文检索词，让官方 release 页进入候选。
+  const EN_RESEARCH_TERMS = [
+    [/最新稳定版本|当前稳定版本/g, 'latest stable release version'],
+    [/稳定版本/g, 'stable release version'],
+    [/最新版本|当前版本/g, 'latest release version'],
+    [/发布信息|发行信息|发布说明/g, 'release notes'],
+    [/更新日志|变更日志/g, 'changelog'],
+    [/版本号/g, 'version number'],
+    [/最新/g, 'latest'],
+    [/官方/g, 'official'],
+  ];
+  for (const [re, en] of EN_RESEARCH_TERMS) s = s.replace(re, ' ' + en + ' ');
+  // 中文疑问壳和标点对搜索引擎没有信息量，保留会把结果拉回教程/下载站。
+  s = s.replace(/(?:是什么|有哪些|是多少|怎么样|怎么|如何|为什么|是否|请问|请核对|核对一下|核对|查证|确认一下)/g, ' ');
+  s = s.replace(/[？?。！!；;：:]/g, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s.trim() || String(q || '').trim();
+}
+
+function clipText(s, n) {
+  return String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+}
+
+module.exports = {
+  queryEntities, hasPrimaryEntity, isContentFarm, decode, stripHtml, extractText,
+  canonicalUrl, cleanUrl, hostOf, isPrivateHost, searchUrl, bingHtmlUrl, normalizeQuery, clipText,
+};

@@ -5,8 +5,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
   send: (channel, ...args) => ipcRenderer.send(channel, ...args),
+  panelsSync: () => ipcRenderer.sendSync('ui:panelsSync'),
   on: (channel, cb) => {
-    const allowed = ['chat:event', 'model:status', 'media:progress', 'models:download'];
+    const allowed = ['chat:event', 'model:status', 'media:progress', 'models:download', 'engine:packProgress', 'checkpoint:new', 'tools:changed', 'container:provisionLog'];
     if (!allowed.includes(channel)) return () => {};
     const fn = (e, data) => {
       try {

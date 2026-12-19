@@ -27,4 +27,18 @@ assert.strictEqual(agent.mediaCount('一张'), 1);
 assert.strictEqual(agent.mediaCount('六张图', { imageMaxCount: 8 }), 6, '六张不应再被固定 4 张截断');
 assert.strictEqual(agent.mediaCount('六张图', { imageMaxCount: 4 }), 4, '仍应尊重用户设置的最大张数');
 assert.strictEqual(agent.hasMediaIntent('生成六张中文海报', { imageMaxCount: 8 }).count, 6);
+
+const musicSchemas = agent.selectToolSchemas({ toolSchemaLimit: 6 }, '用本地音乐引擎生成一段八秒的纯音乐，温暖钢琴加轻柔弦乐', [], null);
+const musicNames = musicSchemas.map(s => s.function.name);
+assert.ok(musicNames.includes('music_generate'), '音乐生成意图必须暴露 music_generate');
+assert.ok(!musicNames.includes('list_dir'), '音乐生成不应再把 list_dir 交给模型，避免先翻目录');
+assert.ok(!musicNames.includes('run_command'), '音乐生成不应让模型自己跑命令拼音频');
+assert.ok(!musicNames.includes('project_index'), '纯音乐任务不应暴露项目索引');
+
+const music = agent.hasMediaIntent('生成一段八秒的纯音乐，温暖钢琴加轻柔弦乐', {});
+assert.strictEqual(music.music, true, '应识别音乐生成');
+assert.strictEqual(music.duration, 8, '应识别八秒');
+assert.strictEqual(music.image, false, '纯音乐任务不应误判为生图');
+assert.strictEqual(agent.hasMediaIntent('播放这首音乐', {}).music, false, '播放不应触发生成');
+assert.strictEqual(agent.hasMediaIntent('识别这段音乐的旋律', {}).music, false, '识别不应触发生成');
 console.log('media intent checks passed');

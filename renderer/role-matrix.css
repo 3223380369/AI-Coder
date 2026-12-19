@@ -1,0 +1,22 @@
+/* 角色子模型矩阵 */
+.role-matrix-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0 7px; font-size:11px; }
+.role-matrix-head b { color:#dfe9fa; font-size:12px; font-weight:650; }
+.role-matrix-head .small-btn { flex:0 0 auto; font-size:10.5px; padding:4px 8px; white-space:nowrap; }
+.role-matrix { display:grid; grid-template-columns:repeat(auto-fit,minmax(245px,1fr)); gap:8px; margin-bottom:12px; }
+.role-cell { border:1px solid #2a3444; border-radius:10px; padding:10px; background:linear-gradient(180deg,#181e28,#151a22); display:flex; flex-direction:column; gap:5px; min-width:0; }
+.role-cell.bad { border-color:#5a2e33; background:linear-gradient(180deg,#22181b,#191417); }
+.role-cell.warn { border-color:#534729; background:linear-gradient(180deg,#221f17,#191712); }
+.role-top { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+.role-name { font-size:12px; font-weight:650; color:#e2ebfa; }
+.role-badge { font-size:9px; border-radius:999px; padding:1px 6px; border:1px solid #33415a; color:#8d9bb3; white-space:nowrap; }
+.role-badge.on { color:#83e7ae; border-color:#2b6148; background:#13241a; }
+.role-badge.warn { color:#ffbd75; border-color:#66502a; background:#241f13; }
+.role-badge.err { color:#ffb0b0; border-color:#5a2e33; background:#2b1a1a; }
+.role-badge.ext { color:#9db8ff; border-color:#334b7d; background:#161d2b; }
+.role-model { font-size:10.5px; color:#a9bbd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.role-meta { font-size:9.5px; color:#66758c; line-height:1.5; overflow:hidden; text-overflow:ellipsis; }
+.role-warn { font-size:9.5px; color:#ffbd75; line-height:1.5; }
+.role-actions { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-top:2px; }
+.role-action { font-size:9.5px; color:#9bb0cc; border:1px solid #33415a; border-radius:6px; padding:2px 6px; background:#1a2230; cursor:pointer; }
+.role-action:hover { color:#d6e7ff; border-color:#4e6aa0; }
+.role-hash-out { font-size:9px; color:#7d8ca3; word-break:break-all; }

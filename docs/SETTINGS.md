@@ -54,11 +54,14 @@
 | 角色 | 字段 | 说明 |
 |---|---|---|
 | 视觉读取 | `visionEngine` / `visionModel` / `visionMmproj` / `visionCtx` / `visionPort` / `visionLoadTimeoutSec` / `visionTimeoutSec` | auto/main/aux/vision；主模型有同家族 mmproj 时优先复用，否则可复用辅助多模态或独立视觉模型 |
-| 语音转写 | `asrEngine` / `asrModel` / `asrMmproj` / `asrCtx` / `asrPort` / `asrLoadTimeoutSec` / `asrTimeoutSec` | auto/sherpa/asr/aux；auto 配了专用语音模型就用它，否则内置 Paraformer |
+| 语音转写 | `asrEngine` / `asrModel` / `asrMmproj` / `asrCtx` / `asrPort` / `asrLoadTimeoutSec` / `asrTimeoutSec` | auto/local/sherpa/asr/aux；auto 有本地 audio.cpp 模型就优先，否则专用模型，再回退内置 Paraformer |
+| 本地语音转写 | `asrLocalRuntime` / `asrLocalModel` / `asrLocalModelDir` / `asrLocalFamily` / `asrLocalBackend` / `asrLocalThreads` / `asrLanguage` / `asrLocalVad` / `asrLocalTimeoutSec` | audio.cpp + Qwen3-ASR 等 GGUF；模型留空自动扫描 `models/asr` 与 `dl/asr`，后端 `auto` 按真实设备选择 |
 | 翻译 | `translateEngine` / `translateModel` / `translateMmproj` / `translateCtx` / `translatePort` / `translateLoadTimeoutSec` / `translateTimeoutSec` | auto/main/translate；auto 有专用模型用专用，否则主模型 |
 | 音乐理解 | `musicEngine` / `musicModel` / `musicMmproj` / `musicCtx` / `musicPort` / `musicLoadTimeoutSec` / `musicTimeoutSec` | auto/aux/music；可独立选音频多模态模型，留空复用辅助模型 |
 | 音乐生成 | `musicGenUrl` / `musicGenKey` / `musicGenModel` / `musicGenFormat` / `musicGenTimeoutSec` | 接 MusicGen / ACE-Step / 自建 HTTP；未配置时明确报错 |
-| 语音合成 | `ttsEngine` / `ttsApiUrl` / `ttsApiKey` / `ttsApiModel` / `ttsVoice` / `ttsFormat` / `ttsApiTimeoutSec` | auto/sapi/api；API 为 OpenAI 兼容 `/audio/speech`，失败时 auto 回退系统语音 |
+| 本地音乐生成 | `musicLocalRuntime` / `musicLocalModel` / `musicLocalFamily` / `musicLocalBackend` / `musicLocalThreads` / `musicLocalSteps` / `musicLocalDurationSec` / `musicLocalTimeoutSec` / `musicLocalMemSaver` | audio.cpp + ACE Music/ACE-Step 等 GGUF；运行时留空自动找 `runtime/audio`，后端 `auto` 交给引擎按真实设备选择 |
+| 语音合成 | `ttsEngine` / `ttsApiUrl` / `ttsApiKey` / `ttsApiModel` / `ttsVoice` / `ttsFormat` / `ttsApiTimeoutSec` | auto/local/sapi/api；auto 本地 Qwen3-TTS 优先，其次 OpenAI 兼容 `/audio/speech`，最后系统语音 |
+| 本地语音合成 | `ttsLocalRuntime` / `ttsLocalModel` / `ttsLocalModelDir` / `ttsLocalFamily` / `ttsLocalBackend` / `ttsLocalThreads` / `ttsLocalVoice` / `ttsLocalInstruct` / `ttsLocalSpeed` / `ttsLocalTimeoutSec` / `ttsLocalMemSaver` | audio.cpp + Qwen3-TTS/CosyVoice3 等 GGUF；内置 9 个 Qwen3 音色，可写风格指令；模型留空自动扫描 `models/tts` 与 `dl/tts` |
 | 图片生成 | `imageEngine` + 原有 `imageApi*` / `imageFallback*` | auto/sdwebui/pollinations；与视觉读取完全分离 |
 
 ## MCP 工具

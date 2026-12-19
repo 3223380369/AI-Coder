@@ -82,8 +82,14 @@ async function checkDownload() {
 try {
   const { DEFAULTS } = require(path.join(root, 'core', 'settings-schema'));
   const appSrc = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+  const formSrc = fs.readFileSync(path.join(root, 'renderer', 'modules', 'settings-form.js'), 'utf8');
   const htmlSrc = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
-  const collect = appSrc.match(/function collectSettings\(\)\s*\{\s*return \{([\s\S]*?)\n  \};\n\}/);
+  const panelDir = path.join(root, 'renderer', 'panels');
+  const panelSrc = fs.existsSync(panelDir)
+    ? fs.readdirSync(panelDir).filter(f => f.endsWith('.html')).sort()
+      .map(f => fs.readFileSync(path.join(panelDir, f), 'utf8')).join('\n')
+    : '';
+  const collect = formSrc.match(/function collectSettings\(\)\s*\{\s*return \{([\s\S]*?)\n  \};\n\}/);
   if (!collect) problems.push('设置覆盖：无法解析 collectSettings');
   else {
     const keys = Array.from(collect[1].matchAll(/^\s{4}([A-Za-z0-9_]+):/gm)).map(m => m[1]);
@@ -93,9 +99,10 @@ try {
       if (!keys.includes(k)) problems.push('设置覆盖：' + k + ' 未在 UI 收集中');
     }
   }
-  const ids = new Set(Array.from(htmlSrc.matchAll(/\bid="([^"]+)"/g)).map(m => m[1]));
-  for (const m of appSrc.matchAll(/\$\('#([^']+)'\)/g)) {
-    if (!ids.has(m[1])) problems.push('设置覆盖：app.js 引用的 #' + m[1] + ' 在 index.html 不存在');
+  const ids = new Set(Array.from((htmlSrc + '\n' + panelSrc).matchAll(/\bid="([^"]+)"/g)).map(m => m[1]));
+  const uiSrc = appSrc + '\n' + formSrc;
+  for (const m of uiSrc.matchAll(/\$\('#([^']+)'\)/g)) {
+    if (!ids.has(m[1])) problems.push('设置覆盖：界面对话框引用的 #' + m[1] + ' 在界面片段中不存在');
   }
   notes.push('设置项：' + Object.keys(DEFAULTS).length + ' 个默认字段，UI 收集与 id 引用已检查');
 } catch (e) {

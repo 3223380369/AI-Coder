@@ -85,6 +85,7 @@ module.exports = {
     let file = '';
     let code = String(input.code || '');
     let tempDir = '';
+    let inlineFile = '';
 
     const makeTemp = () => {
       tempDir = path.join(ws, '.aicoder-sandbox', 'run-' + Date.now() + '-' + Math.random().toString(16).slice(2, 8));
@@ -104,9 +105,19 @@ module.exports = {
         if (maxKb > 0 && code.length > maxKb * 1024) return { ok: false, output: 'code 超过设置的内联代码上限（' + maxKb + ' KB）' };
         if (!lang) return { ok: false, output: '内联代码必须传 lang' };
         if (!LANGS.includes(lang)) return { ok: false, output: 'lang 只支持 ' + LANGS.join('/') };
-        const dir = makeTemp();
-        const base = lang === 'java' ? javaClassName(code, 'Main') : 'snippet';
-        file = path.join(dir, base + (EXT[lang] || '.txt'));
+        // 会按脚本所在目录解析依赖的语言，片段直接落在工作区根：require('./src/x')、import 同目录数据文件
+        // 都按用户看到的工程结构解析，而不是落到 .aicoder-sandbox 的临时子目录里。
+        // 编译型语言（java/go/rust/c/cpp）仍放临时目录，避免产物污染工程。
+        const resolveFromRoot = lang === 'node' || lang === 'python' || lang === 'typescript';
+        if (resolveFromRoot) {
+          const stamp = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+          inlineFile = path.join(ws, '.aicoder-inline-' + stamp + (EXT[lang] || '.txt'));
+          file = inlineFile;
+        } else {
+          const dir = makeTemp();
+          const base = lang === 'java' ? javaClassName(code, 'Main') : 'snippet';
+          file = path.join(dir, base + (EXT[lang] || '.txt'));
+        }
         fs.writeFileSync(file, code, 'utf8');
       }
       if (!LANGS.includes(lang)) return { ok: false, output: 'lang 只支持 ' + LANGS.join('/') };
@@ -196,10 +207,15 @@ module.exports = {
         '耗时 ' + (r.durationMs / 1000).toFixed(1) + 's',
         r.changed && r.changed.length ? '改动：' + r.changed.slice(0, 25).map(x => x.change + ' ' + x.path).join('；') : '改动：无',
       ].join('\n');
-      return { ok: !!r.ok, output: limitOutput(head + '\n' + body, settings), code: r.code, durationMs: r.durationMs, changed: r.changed || [] };
+      const relInline = inlineFile ? path.relative(ws, inlineFile).split(path.sep).join('/') : '';
+      const changed = (r.changed || []).filter(x => (x && x.path ? x.path : x) !== relInline);
+      return { ok: !!r.ok, output: limitOutput(head + '\n' + body, settings), code: r.code, durationMs: r.durationMs, changed };
     } catch (e) {
       return { ok: false, output: e.message };
     } finally {
+      if (inlineFile) {
+        try { fs.rmSync(inlineFile, { force: true }); } catch (_) {}
+      }
       if (tempDir) {
         try { fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 3 }); } catch (_) {}
       }

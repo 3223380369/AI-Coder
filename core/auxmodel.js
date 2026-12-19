@@ -12,6 +12,7 @@ const slots = {
   vision: { service: null, key: '', starting: null },
   asr: { service: null, key: '', starting: null },
   translate: { service: null, key: '', starting: null },
+  coder: { service: null, key: '', starting: null },
   music: { service: null, key: '', starting: null },
 };
 
@@ -40,6 +41,11 @@ const ROLE_SPEC = {
     modelKey: 'translateModel', mmprojKey: 'translateMmproj', ctxKey: 'translateCtx', portKey: 'translatePort',
     timeoutKey: 'translateTimeoutSec', loadKey: 'translateLoadTimeoutSec', maxKey: 'translateMaxTokens', defaultCtx: 0, defaultPort: 18085,
     label: '翻译模型',
+  },
+  coder: {
+    modelKey: 'coderModel', mmprojKey: 'coderMmproj', ctxKey: 'coderCtx', portKey: 'coderPort',
+    timeoutKey: 'coderTimeoutSec', loadKey: 'coderLoadTimeoutSec', maxKey: 'coderMaxTokens', defaultCtx: 0, defaultPort: 18087,
+    label: '代码子模型',
   },
   music: {
     modelKey: 'musicModel', mmprojKey: 'musicMmproj', ctxKey: 'musicCtx', portKey: 'musicPort',
@@ -175,7 +181,9 @@ async function chat(role, parts, settings, opts) {
   const timeoutMs = Math.max(5000, (Number(settings && settings[spec.timeoutKey]) || 180) * 1000);
   const messages = [];
   if (opts && opts.system) messages.push({ role: 'system', content: String(opts.system) });
-  messages.push({ role: 'user', content: parts });
+  // 纯文本角色（coder/translate）不发送 content 数组，避免纯文本模型不接受多模态结构。
+  const textOnly = Array.isArray(parts) && parts.length && parts.every(p => p && p.type === 'text');
+  messages.push({ role: 'user', content: textOnly ? parts.map(p => String(p.text || '')).join('\n') : parts });
   const body = {
     model: 'local',
     messages,

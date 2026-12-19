@@ -4,6 +4,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const resources = require('./resources');
 const store = require('./store');
+const audioEngine = require('./audio-engine');
 
 function currentFfmpeg() {
   return resources.ffmpegPath();
@@ -204,6 +205,45 @@ async function tts(text, outFile, opts) {
   const timeoutMs = Math.max(1000, (Number(settings.ttsTimeoutSec) || 600) * 1000);
   const engine = String(settings.ttsEngine || 'auto');
   const apiUrl = String(settings.ttsApiUrl || '').trim();
+  // auto = 本地 audio.cpp → TTS API → 系统语音。本地有模型时优先本地，完全离线且不占云端额度。
+  if (engine === 'auto' || engine === 'local') {
+    const local = audioEngine.speechStatus(settings, 'tts');
+    if (local.ready) {
+      try {
+        const tmp = safeTemp('tts-local') + '.wav';
+        const r = await audioEngine.runSpeech('tts', settings, {
+          text: clean,
+          path: tmp,
+          voice: (opts && opts.voice) || settings.ttsLocalVoice,
+          instruct: (opts && opts.instruct) || settings.ttsLocalInstruct,
+          speed: (opts && opts.rate) || settings.ttsLocalSpeed,
+          refAudio: (opts && (opts.refAudio || opts.voiceRef)) || settings.ttsLocalRefAudio,
+          refText: (opts && (opts.refText || opts.referenceText)) || settings.ttsLocalRefText,
+          timeoutSec: settings.ttsLocalTimeoutSec,
+        }, { workspace: path.dirname(tmp) });
+        if (!r.ok) throw new Error(r.error || '本地语音合成失败');
+        if (/\.wav$/i.test(outFile)) {
+          fs.copyFileSync(r.file, outFile);
+        } else {
+          const c = await run(currentFfmpeg(), ['-hide_banner', '-nostdin', '-y', '-i', r.file, outFile], timeoutMs);
+          if (!c.ok || !fs.existsSync(outFile)) throw new Error('本地语音转码失败：' + (c.stderr || c.error || ''));
+        }
+        try { fs.unlinkSync(r.file); } catch (_) {}
+        return {
+          ok: true,
+          file: outFile,
+          chars: clean.length,
+          bytes: fs.statSync(outFile).size,
+          engine: '本地 audio.cpp · ' + (r.model || 'Qwen3-TTS'),
+        };
+      } catch (e) {
+        if (engine === 'local') throw e;
+        opts = Object.assign({}, opts, { localFallbackError: e.message });
+      }
+    } else if (engine === 'local') {
+      throw new Error(local.reason || '本地语音合成未就绪');
+    }
+  }
   if (apiUrl && (engine === 'auto' || engine === 'api')) {
     try {
       return await ttsApi(clean, outFile, opts, settings);

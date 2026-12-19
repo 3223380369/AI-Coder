@@ -60,7 +60,7 @@ function wavBytes() {
   fs.mkdirSync(ws, { recursive: true });
   const mg = await music.run({ prompt: '轻快的电子音乐', path: 'out/test.wav', duration: 8, format: 'wav' }, {
     workspace: ws,
-    settings: { musicGenUrl: 'http://127.0.0.1:' + port + '/music', musicGenModel: 'musicgen-test', musicGenTimeoutSec: 20, toolOutputCap: 0 },
+    settings: { musicGenEngine: 'api', musicGenUrl: 'http://127.0.0.1:' + port + '/music', musicGenModel: 'musicgen-test', musicGenTimeoutSec: 20, toolOutputCap: 0 },
   });
   assert.ok(mg.ok, '音乐生成应成功：' + mg.output);
   assert.ok(fs.existsSync(path.join(ws, 'out/test.wav')), '音乐文件应写入工作区');

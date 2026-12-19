@@ -1,6 +1,7 @@
 'use strict';
 
 const mcp = require('../core/mcp');
+const mcpGuard = require('../core/mcp-guard');
 
 module.exports = {
   name: 'mcp_call',
@@ -17,6 +18,20 @@ module.exports = {
   async run(args, ctx) {
     const settings = ctx.settings || {};
     if (!String(settings.mcpServers || '').trim()) return { ok: false, output: '未配置 MCP 服务器。' };
+    // 统一入口也要过审批：注入的 mcp_* 工具和这里的 mcp_call 是同一个外部程序，不能一条路拦一条路放
+    let transport = 'stdio';
+    try {
+      const srv = mcp.parseServers(settings.mcpServers).find(s => s.name === String(args.server || ''));
+      if (srv) transport = srv.transport;
+    } catch (_) {}
+    const gate = await mcpGuard.ensure({
+      workspace: ctx.workspace || '',
+      server: args.server,
+      tool: args.tool,
+      args: args.arguments || {},
+      transport,
+    });
+    if (!gate.ok) return { ok: false, output: '[MCP 调用被拦截] ' + gate.error };
     try {
       const r = await mcp.call(settings, args.server, args.tool, args.arguments);
       const content = r && Array.isArray(r.content) ? r.content : [];

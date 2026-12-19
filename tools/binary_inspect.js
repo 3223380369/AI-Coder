@@ -29,12 +29,15 @@ function cstr(buf, off, max) {
 }
 
 function peInfo(buf) {
+  // 任意文件都会走这里，先按最小 PE 头长度卡住，避免短文件把 readUInt32LE 读越界。
+  if (buf.length < 0x40) return null;
   const pe = buf.readUInt32LE(0x3c);
-  if (pe + 24 > buf.length || buf.toString('latin1', pe, pe + 4) !== 'PE\0\0') return null;
+  if (pe < 0x40 || pe + 24 > buf.length || buf.toString('latin1', pe, pe + 4) !== 'PE\0\0') return null;
   const machine = buf.readUInt16LE(pe + 4);
   const nsec = buf.readUInt16LE(pe + 6);
   const optSize = buf.readUInt16LE(pe + 20);
   const opt = pe + 24;
+  if (opt + 72 > buf.length) return null;
   const magic = buf.readUInt16LE(opt);
   const is64 = magic === 0x20b;
   const entry = buf.readUInt32LE(opt + 16);
@@ -122,6 +125,117 @@ function machoInfo(buf) {
   return { format: is64 ? 'Mach-O 64' : 'Mach-O 32', cputype: '0x' + buf.readUInt32LE(4).toString(16), filetype: buf.readUInt32LE(12), ncmds: buf.readUInt32LE(16) };
 }
 
+// 图片与常见容器：不做解码，只按文件头读尺寸/位深/帧数等可确定的信息。
+function pngInfo(buf) {
+  if (buf.length < 33) return null;
+  if (buf.readUInt32BE(0) !== 0x89504e47 || buf.readUInt32BE(4) !== 0x0d0a1a0a) return null;
+  const ihdr = buf.indexOf('IHDR', 8, 'latin1');
+  if (ihdr < 0 || ihdr + 17 > buf.length) return null;
+  const colorType = buf[ihdr + 13];
+  const alpha = colorType === 4 || colorType === 6;
+  return {
+    format: 'PNG',
+    width: buf.readUInt32BE(ihdr + 4),
+    height: buf.readUInt32BE(ihdr + 8),
+    bitDepth: buf[ihdr + 12],
+    colorType,
+    alpha,
+    interlace: buf[ihdr + 16],
+  };
+}
+
+function jpegInfo(buf) {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) { i++; continue; }
+    const marker = buf[i + 1];
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2) break;
+    const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isSof) {
+      return {
+        format: 'JPEG',
+        height: buf.readUInt16BE(i + 5),
+        width: buf.readUInt16BE(i + 7),
+        components: buf[i + 9],
+        progressive: marker === 0xc2 || marker === 0xc6 || marker === 0xce,
+      };
+    }
+    i += 2 + len;
+  }
+  return { format: 'JPEG', note: '未找到尺寸段' };
+}
+
+function gifInfo(buf) {
+  const head = buf.toString('latin1', 0, 6);
+  if (head !== 'GIF87a' && head !== 'GIF89a') return null;
+  let frames = 0;
+  for (let i = 0; i < buf.length - 1; i++) if (buf[i] === 0x21 && buf[i + 1] === 0xf9) frames++;
+  return { format: 'GIF', width: buf.readUInt16LE(6), height: buf.readUInt16LE(8), frames: frames || 1 };
+}
+
+function bmpInfo(buf) {
+  if (buf.length < 26 || buf.toString('latin1', 0, 2) !== 'BM') return null;
+  return {
+    format: 'BMP',
+    width: buf.readInt32LE(18),
+    height: Math.abs(buf.readInt32LE(22)),
+    bitDepth: buf.readUInt16LE(28),
+  };
+}
+
+function webpInfo(buf) {
+  if (buf.length < 30) return null;
+  if (buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return null;
+  const kind = buf.toString('latin1', 12, 16);
+  if (kind === 'VP8X') {
+    return {
+      format: 'WEBP',
+      width: 1 + buf.readUIntLE(24, 3),
+      height: 1 + buf.readUIntLE(27, 3),
+      alpha: !!(buf[20] & 0x10),
+      animated: !!(buf[20] & 0x02),
+      variant: 'VP8X',
+    };
+  }
+  if (kind === 'VP8 ' && buf.length > 30) {
+    return {
+      format: 'WEBP',
+      width: buf.readUInt16LE(26) & 0x3fff,
+      height: buf.readUInt16LE(28) & 0x3fff,
+      variant: 'VP8',
+    };
+  }
+  if (kind === 'VP8L' && buf.length > 25) {
+    const b = buf.readUInt32LE(21);
+    return { format: 'WEBP', width: (b & 0x3fff) + 1, height: ((b >> 14) & 0x3fff) + 1, variant: 'VP8L' };
+  }
+  return { format: 'WEBP', variant: kind.trim() || '未知' };
+}
+
+function tiffInfo(buf) {
+  const sig = buf.toString('latin1', 0, 4);
+  if (sig !== 'II*\0' && sig !== 'MM\0*') return null;
+  return { format: 'TIFF', byteOrder: sig[0] === 'I' ? '小端' : '大端' };
+}
+
+function containerInfo(buf) {
+  const at = (o, n) => buf.toString('latin1', o, o + n);
+  if (buf.length > 4 && at(0, 4) === '%PDF') return { format: 'PDF', version: at(5, 3) };
+  if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b) return { format: 'ZIP/Office 容器', signature: at(0, 4) };
+  if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) return { format: 'GZIP 压缩流' };
+  if (buf.length > 6 && at(0, 6) === '7z\xbc\xaf\x27\x1c') return { format: '7z 压缩包' };
+  if (buf.length > 7 && at(0, 7) === 'Rar!\x1a\x07') return { format: 'RAR 压缩包' };
+  if (buf.length > 12 && at(4, 4) === 'ftyp') return { format: 'ISO 媒体容器（MP4/MOV/M4A）', brand: at(8, 4) };
+  if (buf.length > 12 && at(0, 4) === 'RIFF' && at(8, 4) === 'WAVE') return { format: 'WAV 音频' };
+  if (buf.length > 4 && at(0, 4) === 'OggS') return { format: 'OGG 媒体' };
+  if (buf.length > 3 && at(0, 3) === 'ID3') return { format: 'MP3 音频（ID3）' };
+  if (buf.length > 16 && at(0, 15) === 'SQLite format 3') return { format: 'SQLite 数据库' };
+  return null;
+}
+
 function stringsOf(buf) {
   const ascii = buf.toString('latin1').match(/[\x20-\x7e]{5,}/g) || [];
   const utf16 = [];
@@ -135,13 +249,13 @@ function stringsOf(buf) {
 
 module.exports = {
   name: 'binary_inspect',
-  description: '静态解析 PE/ELF/Mach-O 二进制与文件熵、字符串：架构、入口、节区、导入 DLL/函数、可疑加壳熵值。只读，不执行、不调试、不注入。',
+  description: '静态解析文件结构：可执行文件（PE/ELF/Mach-O）的架构、入口、节区、导入表；图片（PNG/JPEG/GIF/BMP/WEBP/TIFF）的真实宽高、位深、帧数；以及 PDF/ZIP/7z/RAR/MP4/WAV/OGG/MP3/SQLite 等容器类型；另给大小、哈希、熵与可打印字符串。只读，不执行、不解码、不调试。',
   parameters: {
     type: 'object',
     properties: {
-      path: { type: 'string', description: '工作区内的二进制文件' },
+      path: { type: 'string', description: '工作区内的文件' },
       max_mb: { type: 'integer', description: '读取上限 MB，默认 64' },
-      strings: { type: 'boolean', description: '是否提取可打印字符串，默认 true' },
+      strings: { type: 'boolean', description: '是否提取可打印字符串；默认只在可执行文件上提取，图片与容器关掉以免刷屏，需要时传 true' },
     },
     required: ['path'],
   },
@@ -153,11 +267,16 @@ module.exports = {
     const max = Math.max(1, Number(args.max_mb) || 64) * 1024 * 1024;
     if (st.size > max) return { ok: false, output: '文件 ' + (st.size / 1048576).toFixed(1) + 'MB，超过读取上限；调大 max_mb' };
     const buf = fs.readFileSync(file);
-    const info = peInfo(buf) || elfInfo(buf) || machoInfo(buf) || { format: '未知（不是 PE/ELF/Mach-O，可能是脚本、压缩包或数据文件）' };
+    const info = peInfo(buf) || elfInfo(buf) || machoInfo(buf)
+      || pngInfo(buf) || jpegInfo(buf) || gifInfo(buf) || bmpInfo(buf) || webpInfo(buf) || tiffInfo(buf)
+      || containerInfo(buf)
+      || { format: '未知（不是可执行文件、常见图片或已知容器；可能是脚本、数据库或其他数据文件）' };
     info.size = st.size;
     info.sha256 = require('crypto').createHash('sha256').update(buf).digest('hex');
     info.entropy = entropy(buf);
-    if (args.strings !== false) info.strings = stringsOf(buf);
+    // 图片和容器里的“可打印字符串”基本是编码噪声，默认不提取；需要排查时才显式传 strings。
+    const executable = /^(PE|ELF|Mach-O)/.test(String(info.format || ''));
+    if (args.strings === true || (args.strings === undefined && executable)) info.strings = stringsOf(buf);
     return { ok: true, output: JSON.stringify(info, null, 2).slice(0, 26000) };
   },
 };

@@ -11,10 +11,11 @@ const need = ['auxModel', 'auxMmproj', 'auxCtx', 'auxPort', 'auxLoadTimeoutSec',
 for (const k of need) if (!(k in schema)) throw new Error('missing setting: ' + k);
 const needSpecial = ['visionEngine', 'visionModel', 'visionMmproj', 'visionCtx', 'visionPort',
   'asrEngine', 'asrModel', 'asrMmproj', 'translateEngine', 'translateModel',
+  'coderEngine', 'coderModel', 'coderCtx', 'coderPort', 'coderLoadTimeoutSec', 'coderTimeoutSec',
   'musicEngine', 'musicModel', 'musicGenUrl', 'ttsEngine', 'ttsApiUrl', 'imageEngine',
-  'visionMaxTokens', 'asrMaxTokens', 'translateMaxTokens', 'musicMaxTokens'];
+  'visionMaxTokens', 'asrMaxTokens', 'translateMaxTokens', 'coderMaxTokens', 'musicMaxTokens'];
 for (const k of needSpecial) if (!(k in schema)) throw new Error('missing special setting: ' + k);
-if (schema.visionPort !== 18083 || schema.asrPort !== 18084 || schema.translatePort !== 18085 || schema.musicPort !== 18086) {
+if (schema.visionPort !== 18083 || schema.asrPort !== 18084 || schema.translatePort !== 18085 || schema.coderPort !== 18087 || schema.musicPort !== 18086) {
   throw new Error('special model port default mismatch');
 }
 if (Number(schema.visionTimeoutSec) < 600 || Number(schema.musicTimeoutSec) < 600) {

@@ -18,6 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const winproc = require('./winproc');
+const container = require('./container');
 const store = require('./store');
 const resources = require('./resources');
 const text = require('./text');
@@ -232,19 +233,34 @@ function cleanupHome(env) {
   }, 500).unref();
 }
 
-function run(command, opts) {
+async function run(command, opts) {
   opts = opts || {};
-  return new Promise(resolve => {
-    let root;
-    try { root = workspaceRoot(opts.workspace); } catch (e) { return resolve({ ok: false, code: -1, error: e.message }); }
-    const guardResult = guard(command, root, opts.settings, opts);
-    if (!guardResult.ok) {
-      audit({ at: new Date().toISOString(), tool: opts.tool || 'sandbox', cwd: root, command: String(command).slice(0, 4000), ok: false, code: -1, error: guardResult.error });
-      return resolve({ ok: false, code: -1, error: guardResult.error, cwd: root, command: String(command || ''), stdout: '', stderr: '' });
-    }
-    let cwd;
-    try { cwd = resolveInside(root, opts.cwd || '.', 'cwd'); } catch (e) { return resolve({ ok: false, code: -1, error: e.message }); }
+  let root;
+  try { root = workspaceRoot(opts.workspace); } catch (e) { return { ok: false, code: -1, error: e.message }; }
+  const guardResult = guard(command, root, opts.settings, opts);
+  if (!guardResult.ok) {
+    audit({ at: new Date().toISOString(), tool: opts.tool || 'sandbox', cwd: root, command: String(command).slice(0, 4000), ok: false, code: -1, error: guardResult.error });
+    return { ok: false, code: -1, error: guardResult.error, cwd: root, command: String(command || ''), stdout: '', stderr: '' };
+  }
+  let cwd;
+  try { cwd = resolveInside(root, opts.cwd || '.', 'cwd'); } catch (e) { return { ok: false, code: -1, error: e.message }; }
 
+  // 有可用的容器后端且镜像已就绪时，命令进容器跑；否则退回工作区级隔离，并在结果里标明真实模式。
+  let plan = { use: false, reason: '' };
+  try { plan = await container.plan(opts.settings); } catch (e) { plan = { use: false, reason: '容器探测失败：' + e.message }; }
+  if (plan.use) {
+    const res = await container.run(guardResult.command, Object.assign({}, opts, { workspace: root, cwd, plan }));
+    if (res) res.plan = plan;
+    return res;
+  }
+  const res = await runHost(guardResult.command, root, cwd, opts);
+  res.mode = 'host';
+  res.container = plan;
+  return res;
+}
+
+function runHost(command, root, cwd, opts) {
+  return new Promise(resolve => {
     const seconds = Math.max(1, Number(opts.timeout) || 120);
     const cap = outputCap(opts.settings, opts.cap);
     const track = !opts.settings || opts.settings.sandboxTrackChanges !== false;
@@ -255,7 +271,7 @@ function run(command, opts) {
     if (opts.env) Object.assign(env, opts.env);
     let child;
     try {
-      child = spawn(guardResult.command, {
+      child = spawn(command, {
         cwd,
         windowsHide: true,
         env,
@@ -265,7 +281,7 @@ function run(command, opts) {
       });
     } catch (e) {
       cleanupHome(env);
-      return resolve({ ok: false, code: -1, error: e.message, cwd, command: guardResult.command });
+      return resolve({ ok: false, code: -1, error: e.message, cwd, command: command });
     }
 
     let stdout = '';
@@ -303,14 +319,14 @@ function run(command, opts) {
         truncated,
         durationMs,
         cwd,
-        command: guardResult.command,
+        command: command,
         stdout,
         stderr,
         changed,
         output: [stdout.trim(), stderr.trim()].filter(Boolean).join('\n'),
       };
       audit({
-        at: new Date().toISOString(), tool: opts.tool || 'sandbox', cwd, command: guardResult.command.slice(0, 4000),
+        at: new Date().toISOString(), tool: opts.tool || 'sandbox', cwd, command: command.slice(0, 4000),
         ok: result.ok, code, timedOut, durationMs, changed: changed.map(x => x.path), sandbox: opts.settings && opts.settings.sandboxIsolateEnv !== false,
         scrubbed: opts.settings && opts.settings.sandboxScrubSecrets !== false,
       });
@@ -320,4 +336,4 @@ function run(command, opts) {
   });
 }
 
-module.exports = { workspaceRoot, resolveInside, isInside, guard, run, listFiles, diffSnapshots, isolatedEnv };
+module.exports = { workspaceRoot, resolveInside, isInside, guard, run, listFiles, diffSnapshots, isolatedEnv, runHost };

@@ -2,81 +2,32 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
+const http = require('http');
+const https = require('https');
 const store = require('./store');
 const research = require('./research');
 const media = require('./media');
 const toolbox = require('./toolbox');
+const toolAssert = require('./tool-assert');
 const sandbox = require('./sandbox');
 const memory = require('./memory');
 const intent = require('./intent');
 const ledger = require('./task-ledger');
+const skillPack = require('./skill-pack');
+const receipts = require('./tool-receipts');
 const models = require('./models');
 const thinking = require('./thinking');
+const engineRegistry = require('./engine-registry');
 
-const TOOL_SCHEMAS = [
-  { type: 'function', function: { name: 'read_file', description: '读取工作区内的文本文件；长文件用 offset 分页，返回页脚给出下一次 offset。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对工作区的路径' }, offset: { type: 'integer', description: '从第几行开始读，1 起；默认 1' } }, required: ['path'] } } },
-  { type: 'function', function: { name: 'write_file', description: '把完整内容写入工作区文件，覆盖原文件。', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
-  { type: 'function', function: { name: 'list_dir', description: '列出工作区目录内容。', parameters: { type: 'object', properties: { path: { type: 'string', description: '相对路径，根目录用 .' } }, required: ['path'] } } },
-  { type: 'function', function: { name: 'run_command', description: '在工作区沙盒里执行本地构建、测试、查看文件状态；锁定 cwd、过滤危险命令、隔离 HOME/TEMP，并回收退出码与改动文件。不能代替联网搜索。', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
-  { type: 'function', function: { name: 'search_web', description: '联网搜索首选工具。查资料、查版本、查新闻、查开源项目时必须用它，多个来源并发检索。', parameters: { type: 'object', properties: { query: { type: 'string' }, max_results: { type: 'integer' } }, required: ['query'] } } },
-  { type: 'function', function: { name: 'fetch_url', description: '抓取一个公网网页的正文，仅在搜索摘要不足时使用。', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } } },
-];
+const catalog = require('./tool-catalog');
+const contextPlan = require('./context-plan');
+const { createMediaFlow } = require('./agent-media');
 
-const TOOL_ALIAS = {
-  web_search: 'search_web', search: 'search_web', brave_search: 'search_web',
-  web_fetch: 'fetch_url', fetch: 'fetch_url', open_url: 'fetch_url',
-  read: 'read_file', write: 'write_file', list: 'list_dir', ls: 'list_dir',
-  shell: 'run_command', bash: 'run_command', exec: 'run_command',
-  edit: 'edit_file', patch: 'edit_file', replace: 'edit_file',
-  apply_patch: 'multi_edit', multi_patch: 'multi_edit', batch_edit: 'multi_edit',
-  code_index: 'project_index', project_map: 'project_index',
-  test: 'run_tests', tests: 'run_tests', run_test: 'run_tests',
-  project_run: 'run_project', run_project_task: 'run_project', project_test: 'run_project', sandbox: 'run_project',
-  stat: 'file_info', fileinfo: 'file_info',
-  doc_extract: 'document_extract', read_document: 'document_extract',
-  http: 'http_request', request: 'http_request',
-};
-
-const TOOL_PROMPT = `
-你可以使用工具操作工作区和联网查资料。优先使用接口提供的原生工具调用；如果接口不可用，再输出一行 JSON，不要解释：
-联网查资料、版本、新闻、开源项目一律用 search_web；run_command 只用于本地构建和测试，不要用它执行 git ls-remote 之类的联网研究命令。
-需要多来源核对、拆子问题的研究，优先用 deep_research：它会自动 planner 拆题 → reader 分别检索提炼 → 主模型汇总，不要自己先手工 search_web。
-本地知识库问题先用 kb_search 拿 [K1] 证据；要把工作区文件入库用 kb_add；查看或删除已有资料用 kb_list、kb_remove。知识库没写到的内容不要编造。
-要生成图片用 image_generate：没配本地 SD 服务时会走免密在线生成；中文提示词会先自动转英文。
-要生成视频用 video_generate：它先生成画面/使用已有图片，再用本地 TTS 旁白和 ffmpeg 合成；不是视频扩散大模型。已有图片优先用 images 参数，避免重复生图。
-用户明确要求生成图片、信息图、海报、插画或视频时，必须实际调用 image_generate / video_generate，不能用文字表格、字符画、设计说明或“已生成”代替；只有工具返回真实文件路径后才能说完成。
-用户一次给出多个步骤时，按顺序逐项执行：调研完成继续做图，做图完成继续做视频，视频完成再汇总报告；不要做到一半就停下来只给方案。三步以上的多媒体长任务先用 task_ledger 建账，把每项产物作为验收。
-调用 video_generate 或 video_compose 前必须确认 images 里的每个文件都真实存在：先用 image_generate 生成图片，再把工具返回的文件路径原样传给视频工具；禁止编造 info_chart_1.png 之类不存在的文件名。
-跨文件改代码、重构、修 bug 或写测试，用 code_task：planner 先列目标和验收，coder 产出完整文件，reviewer 独立挑错；默认只给方案，apply=true 才写盘。
-只改文件中的一小段用 edit_file：old 必须与原文完全一致；唯一匹配才写盘，避免整文件重写浪费 token。
-接手陌生项目、跨文件重构或长任务开始前，先用 project_index 生成 Repo Map（符号、行号、引用频率、导入边）；传 focus 指向当前功能，传 budget_chars 控制篇幅，不要凭目录名猜。
-预计 3 步以上、跨文件、构建/测试/打包、联网研究、或可能跨对话继续的任务，先用 task_ledger start 建持久台账：写清目标、计划、至少一条可执行验收标准；每完成一步用 checkpoint 记录（附文件路径/关键日志），不要只在对话里说进度。验收必须用 task_ledger verify 真实跑 test/build/lint 或显式命令，模型自述不算通过；全部验收 verified 后才能 close。上下文被压缩或用户说“继续”时，先 task_ledger status 读回任务再动手，不要凭记忆重来。
-扫描当前工作区、项目地图、项目结构、入口文件、测试线索时，用 project_index（或 list_dir），不要用 search_web 去搜索本地项目。
-本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
-一次要改多个文件或多个位置用 multi_edit：先全部校验 old 唯一匹配，任一失败整批不写盘；涉及重命名/批量替换优先用它。
-改完代码用 run_tests 真正跑测试/构建，把退出码和失败日志作为验收；不要只口头说“应该能跑”。需要跑项目脚本、lint、typecheck、启动命令时用 run_project，它会在工作区沙盒里执行并回收真实改动文件。执行前想确认本机到底装了哪些运行时、Docker/WSL 是否可用，用 sandbox_doctor 做只读检测。
-核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
-音视频转文字、字幕、听写用 audio_transcribe：本地离线 Paraformer，不联网。转写音视频时只调用 audio_transcribe，禁止用 run_command 跑 python/ffmpeg 做语音识别，禁止用 read_file 读音视频。
-{"tool":"read_file","path":"相对路径"}
-{"tool":"write_file","path":"相对路径","content":"完整文件内容"}
-{"tool":"list_dir","path":"."}
-{"tool":"run_command","command":"在当前工作区执行的命令"}
-{"tool":"search_web","query":"搜索词"}
-{"tool":"fetch_url","url":"https://..."}
-也可以用块格式：
-<<READ:相对路径>>
-<<WRITE:相对路径>>
-文件内容
-<<END>>
-<<LIST:相对路径>>
-<<RUN_CMD>>
-命令
-<<END>>
-<<SEARCH:搜索词>>
-<<FETCH:https://...>>
-收到工具结果后继续完成任务；不需要工具时直接回答。不要编造没有读到的文件内容。
-`;
+// 媒体意图、旁白、时长与确定性补全独立成模块；这里保留同名绑定，
+// 外部调用方仍从 core/agent 取同样的函数。
+const mediaFlow = createMediaFlow({ execTool, media, intent, fs, path });
+const { mediaFiles, hasMediaIntent, mediaCount, mediaNarration, autoCompleteMedia, isMediaOnlyPrompt } = mediaFlow;
+const { TOOL_SCHEMAS, TOOL_ALIAS, TOOL_PROMPT, toolKey, selectToolSchemas } = catalog;
 
 function normMessages(list) {
   return (list || []).map(m => {
@@ -88,13 +39,13 @@ function normMessages(list) {
 
 function msgCost(m) {
   const c = Array.isArray(m.content) ? JSON.stringify(m.content) : String(m.content || '');
-  return Buffer.byteLength(c, 'utf8') / 3 + 8; // 约等于中文 token 数
+  return contextPlan.estimateTokens(c) + 8;
 }
 
 // 上下文装不下时从最早的历史开始压缩：不静默丢掉任务目标，而是把早期消息
 // 压成 system 里的长期摘要，保留目标、决定、涉及文件和未解决项。
-function fitMessages(messages, settings) {
-  const ctx = models.effectiveCtx(settings, 16384);
+function fitMessages(messages, settings, ctxOverride) {
+  const ctx = Number(ctxOverride) > 0 ? Number(ctxOverride) : models.effectiveCtx(settings, 16384);
   const reserve = Math.max(0, Number(settings && settings.promptReserve) || 0);
   const fill = Math.min(1, Math.max(0.05, Number(settings && settings.contextFill) || 0.9));
   const ratio = Math.min(1, Math.max(0.05, Number(settings && settings.singleMessageRatio) || 0.45));
@@ -130,11 +81,17 @@ function fitMessages(messages, settings) {
     messages.__compacted = messages.__rollup.length;
   }
   // 单条超长时截断，避免最后一条把请求打爆；system 已由摘要控制，不再二次截断。
-  for (let i = 1; i < messages.length; i++) {
-    const m = messages[i];
-    if (typeof m.content !== 'string') continue;
-    const max = Math.max(256, Math.floor(budget * ratio));
-    if (m.content.length > max) m.content = m.content.slice(0, max) + '\n…（已按上下文预算截断）';
+  // 只有总成本仍超出预算时才截断；已经装得下就保持原文，不能无脑按字符数砍。
+  // 最后一条是本轮用户输入，按完整预算保留（预算已扣掉 promptReserve），
+  // 不能再套 45% 的单条比例，否则再大的窗口也装不下一条长材料。
+  if (cost() > budget) {
+    for (let i = 1; i < messages.length; i++) {
+      const m = messages[i];
+      if (typeof m.content !== 'string') continue;
+      const isLast = i === messages.length - 1;
+      const max = isLast ? budget : Math.max(256, Math.floor(budget * ratio));
+      if (m.content.length > max) m.content = m.content.slice(0, max) + '\n…（已按上下文预算截断）';
+    }
   }
   return { compacted: Number(messages.__compacted) || 0 };
 }
@@ -389,117 +346,6 @@ const REPEATABLE_TOOLS = new Set([
 const PREFETCH_TOOLS = new Set(['search_web', 'deep_research', 'fetch_url']);
 const LOOP_SENSITIVE = new Set(['search_web', 'fetch_url', 'deep_research', 'http_request']);
 
-const TOOL_ROUTES = [
-  { re: /图片|照片|头像|海报|插画|封面|logo|图标|banner|image|photo|poster|draw|绘画/i, names: ['image_generate', 'image_edit'] },
-  { re: /视频|短片|剪辑|分镜|镜头|video|clip|storyboard/i, names: ['video_generate', 'video_edit', 'video_compose', 'media_probe'] },
-  { re: /音频|语音|配音|朗读|播音|转码|转写|字幕|听写|audio|voice|speech|tts|asr|transcribe/i, names: ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'] },
-  { re: /文档|表格|word|docx|xlsx|excel|ppt|pptx|pdf|epub|odt|ods|读取文件|解析文件/i, names: ['document_extract', 'file_info'] },
-  { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['multi_edit', 'edit_file', 'file_info'] },
-  { re: /跨文件|多处|批量(?:修改|替换|改写)|一起改|批量重构|rename|重命名/i, names: ['multi_edit', 'project_index', 'code_outline'] },
-  { re: /项目结构|项目地图|代码地图|代码索引|架构|入口|哪些文件|文件结构|接手项目|项目分析|代码库/i, names: ['project_index', 'code_outline', 'glob_files'] },
-  { re: /运行测试|跑测试|测试|单测|构建|build|typecheck|lint|ci|验收|验证/i, names: ['task_ledger', 'run_tests', 'run_project', 'code_task'] },
-  { re: /长任务|多步骤|分阶段|断点|续跑|继续上次|跨对话|台账|里程碑|checkpoint|完整验证|全链路|继续完善|继续优化|继续升级/i, names: ['task_ledger', 'run_tests', 'run_project', 'code_task'] },
-  { re: /沙盒|项目运行|运行项目|执行项目|跑项目|启动项目|开发服务器|dev server|serve|npm run|启动命令/i, names: ['run_project', 'run_tests'] },
-  { re: /环境检测|运行时检测|工具链检测|沙盒检测|能跑什么|支持哪些语言|docker|wsl|本机运行时/i, names: ['sandbox_doctor', 'run_project', 'run_code'] },
-  { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
-  { re: /研究|查证|多来源|论文|事实核对|调研|deep research/i, names: ['deep_research', 'http_request'] },
-  { re: /重构|跨文件|实现功能|修\s*bug|写测试|测试覆盖|code task|子智能体/i, names: ['code_task', 'code_outline', 'glob_files', 'grep_files'] },
-  { re: /安全|漏洞|审计|渗透|注入|xss|csrf|供应链|依赖|binary|二进制|加壳|逆向/i, names: ['security_audit', 'dependency_audit', 'binary_inspect', 'http_audit', 'code_outline'] },
-  { re: /apk|安卓|android|打包|gradle|安装包/i, names: ['apk_build'] },
-  { re: /下载|模型|工具包|断点续传|download/i, names: ['download_file', 'file_info'] },
-  { re: /查找|搜索|定位|grep|glob|哪个文件|文件在哪/i, names: ['glob_files', 'grep_files', 'file_info'] },
-  { re: /api|接口|webhook|http\s*请求|状态码|响应头/i, names: ['http_request'] },
-  { re: /代码执行|运行代码|验证代码|run code|执行脚本|沙盒执行/i, names: ['run_code', 'run_project', 'code_outline'] },
-];
-
-const EXTRA_TOOL_PRIORITY = [
-  'project_index', 'multi_edit', 'run_tests', 'run_project', 'run_code', 'sandbox_doctor', 'edit_file', 'file_info', 'document_extract',
-  'audio_transcribe', 'code_task', 'deep_research', 'glob_files', 'grep_files',
-  'http_request', 'media_probe', 'kb_search',
-];
-
-function stableArgs(tool) {
-  const args = {};
-  for (const k of Object.keys(tool || {}).sort()) {
-    if (k === 'tool' || k === 'raw') continue;
-    args[k] = tool[k];
-  }
-  return JSON.stringify(args);
-}
-
-function toolKey(tool) {
-  if (!tool) return '';
-  const name = String(tool.tool || '');
-  const digest = crypto.createHash('sha1').update(stableArgs(tool)).digest('hex').slice(0, 16);
-  return name + '|' + digest;
-}
-
-// 核心工具始终保留；扩展工具按当前问题路由，schemaLimit 表示“扩展工具”的条数。
-// 这样默认 6 条时不会只灌 6 个核心工具，导致 image/video/kb/code_task 等扩展工具在原生 tool_calls 里完全不可见。
-function selectToolSchemas(settings, query, history, content) {
-  const core = TOOL_SCHEMAS;
-  const extras = toolbox.schemas();
-  const limit = Math.max(0, Number(settings && settings.toolSchemaLimit) || 0);
-  const allExtra = limit === 0;
-  const imageOnly = Array.isArray(content)
-    && content.some(p => String((p && p.text) || '').startsWith('[图片内容'))
-    && !content.some(p => String((p && p.text) || '').startsWith('[语音转写'));
-  const text = [query || '', ...(history || [])
-    .filter(m => m.role !== 'system')
-    .slice(-3)
-    .map(m => String(m.content || ''))]
-    .join(' ')
-    .concat(imageOnly ? ' [本轮只有图片附件，视觉识别已完成]' : '')
-    .slice(0, 2400);
-  // 明确要转写音视频时，不把 read_file 交给模型：它看到路径会先去读二进制，白白浪费一轮。
-  const mediaTask = ((/\.(wav|mp3|m4a|aac|flac|ogg|opus|wma|amr|mp4|mkv|mov|avi|webm|flv|m4v|ts)\b/i.test(text)
-    && /转写|字幕|听写|语音识别|transcrib|asr/i.test(text))
-    || (/音频|语音/.test(text) && /转写|字幕|听写|识别|转成文字|转文字/.test(text)));
-  const wanted = new Set();
-  for (const route of TOOL_ROUTES) {
-    if (!route.re.test(text)) continue;
-    // 只有图片附件且视觉已识别时，用户说“转写图中的文字”不是音频任务；不要再把 ASR/TTS 工具交给模型。
-    if (imageOnly && route.names.some(n => ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'].includes(n))) continue;
-    for (const name of route.names) wanted.add(name);
-  }
-  const available = new Map(extras.map(s => [s.function.name, s]));
-  const picked = [];
-  for (const name of wanted) {
-    const s = available.get(name);
-    if (s && !picked.includes(s)) picked.push(s);
-  }
-  if (!allExtra) {
-    for (const name of EXTRA_TOOL_PRIORITY) {
-      if (picked.length >= limit) break;
-      if (imageOnly && ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'].includes(name)) continue;
-      const s = available.get(name);
-      if (s && !picked.includes(s)) picked.push(s);
-    }
-    for (const s of extras) {
-      if (picked.length >= limit) break;
-      if (!picked.includes(s)) picked.push(s);
-    }
-  }
-  const blockedForMedia = new Set(['read_file', 'run_command', 'write_file', 'list_dir', 'video_edit', 'video_compose', 'video_generate']);
-  const ci = intent.classify(query || '');
-  const blocked = new Set();
-  // 只有“纯转写”任务才收掉代码工具；本地项目里给视频加字幕仍需要 read/write。
-  if (mediaTask && !ci.localCode) for (const n of blockedForMedia) blocked.add(n);
-  if (ci.localCode) {
-    // 本地项目任务按“用户明确要什么”逐项放开，未明确的能力一律不暴露。
-    if (!ci.web) for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
-    if (!ci.visual) for (const n of ['image_generate', 'image_edit']) blocked.add(n);
-    if (!ci.video) for (const n of ['video_generate', 'video_edit', 'video_compose', 'media_probe']) blocked.add(n);
-    if (!ci.audio && !mediaTask) for (const n of ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe']) blocked.add(n);
-  } else if (!ci.web && (ci.visual || ci.video || ci.audio)) {
-    // 纯图片/视频/音频任务也不需要把公网搜索工具塞进来，除非用户明确要查资料。
-    for (const n of ['search_web', 'fetch_url', 'deep_research']) blocked.add(n);
-  }
-  const coreOut = core.filter(s => !blocked.has(s.function.name));
-  const extrasOut = (allExtra ? extras : picked.slice(0, limit)).filter(s => !blocked.has(s.function.name));
-  return coreOut.concat(extrasOut);
-}
-
 function paginateText(text, offset, cap) {
   const lines = String(text == null ? '' : text).split(/\r?\n/);
   const total = lines.length;
@@ -564,7 +410,11 @@ async function execTool(tool, ctx) {
       if (page.next === 0 && page.start > page.total) {
         return { ok: false, output: 'offset=' + page.start + ' 超出文件行数（共 ' + page.total + ' 行）' };
       }
-      return { ok: true, output: page.output, files: [rel] };
+      // 把真实字节数写进工具结果，避免小模型凭内容长度猜“约多少字节”。
+      let bytes = Buffer.byteLength(text, 'utf8');
+      try { bytes = fs.statSync(path.resolve(ws, rel)).size; } catch (_) {}
+      const meta = '[文件 ' + rel + '｜' + bytes + ' 字节｜' + page.total + ' 行]\n';
+      return { ok: true, output: meta + page.output, files: [rel] };
     }
     if (tool.tool === 'write_file') {
       const content = tool.content == null ? '' : String(tool.content);
@@ -637,7 +487,20 @@ async function execTool(tool, ctx) {
       const x = research.extractText(html, url);
       return { ok: true, output: (x.title ? x.title + '\n' : '') + (x.text || '').slice(0, cap) };
     }
-    const extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), base: ctx.base, complete: ctx.complete, signal: ctx.signal });
+    // 这些工具会在本机同时加载第二套大权重。16GB 机器上主模型常驻时容易把扩散/音乐引擎挤到 OOM，
+    // 所以统一走内存调度：先按真实文件体积估算，必要时临时卸载主模型，工具结束后再重载。
+    const heavyTool = ['music_generate', 'image_generate', 'video_generate', 'tts_file', 'audio_transcribe'].includes(String(tool.tool || ''));
+    if (heavyTool && typeof ctx.beforeHeavyTool === 'function') {
+      try { await ctx.beforeHeavyTool(tool.tool, tool); } catch (_) {}
+    }
+    let extra;
+    try {
+      extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, runId: ctx.runId, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), base: ctx.base, complete: ctx.complete, signal: ctx.signal });
+    } finally {
+      if (heavyTool && typeof ctx.afterHeavyTool === 'function') {
+        try { await ctx.afterHeavyTool(tool.tool); } catch (_) {}
+      }
+    }
     if (extra) return extra;
     return { ok: false, output: '未知工具：' + tool.tool };
   } catch (e) {
@@ -706,8 +569,10 @@ function visibleThinking(text) {
 }
 
 async function streamChat(opts) {
-  const { base, messages, settings, onDelta, onThinking, signal } = opts;  const body = {
-    model: settings.provider === 'remote' && settings.remoteModel ? settings.remoteModel : 'local',
+  const { base, messages, settings, onDelta, onThinking, signal } = opts;
+  const target = engineRegistry.requestTarget(settings, { localBase: base });
+  const body = {
+    model: target.model,
     messages,
     stream: true,
     temperature: Number(settings.temperature) || 0,
@@ -715,6 +580,8 @@ async function streamChat(opts) {
     top_k: Number(settings.topK) || 40,
     repeat_penalty: Number(settings.repeatPenalty) || 1,
     cache_prompt: true,
+    // 让流式响应末尾多带一帧用量，界面才能显示真实的上下文占用，而不是一直靠估算。
+    stream_options: { include_usage: true },
   };
   if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
   if (opts.tools && opts.tools.length) {
@@ -725,15 +592,27 @@ async function streamChat(opts) {
   body.stop = ['<|im_end|>', '<|endoftext|>', '</s>', '<eos>', '</text>'];
   // 思考开关由模型模板能力决定：enable_thinking、/think、reasoning_effort 不能一刀切。
   applyThinkingBody(body, settings, { simple: !!opts.simple });
-  const headers = { 'Content-Type': 'application/json' };
-  if (settings.provider === 'remote' && settings.remoteKey) headers.Authorization = 'Bearer ' + String(settings.remoteKey).trim();
-  const chatUrl = /\/chat\/completions$/i.test(base) ? base : (/\/v1$/i.test(base) ? base + '/chat/completions' : base + '/v1/chat/completions');
-  const res = await fetch(chatUrl, {
+  const headers = target.headers;
+  const chatUrl = target.url;
+  let res = await fetch(chatUrl, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
     signal,
   });
+  // 老一些的推理服务不认 stream_options，去掉再试一次，不能因为要个用量就把对话打断。
+  if (!res.ok && res.status === 400) {
+    const t0 = await res.text().catch(() => '');
+    if (/stream_options|unrecognized|unknown field|invalid/i.test(t0)) {
+      delete body.stream_options;
+      res = await fetch(chatUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal,
+      });
+    }
+  }
   if (process.env.AICODER_DEBUG === '1') {
     try { require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'aicoder-last-request.json'), JSON.stringify(body, null, 2)); } catch (_) {}
   }
@@ -855,150 +734,9 @@ function formatLedgerGuard(trace) {
   return lines.join('\n');
 }
 
-const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-function mediaCount(text, settings) {
-  const cap = Math.max(1, Number(settings && settings.imageMaxCount) || 4);
-  const m = String(text || '').match(/([一二两三四五六七八九十0-9]+)\s*(?:张|幅|个)/);
-  if (!m) return 1;
-  const raw = m[1];
-  if (/^\d+$/.test(raw)) return Math.max(1, Math.min(cap, Number(raw) || 1));
-  return Math.max(1, Math.min(cap, CN_NUM[raw] || 1));
-}
-function hasMediaIntent(text, settings) {
-  const s = String(text || '');
-  const image = /(?:生成|绘制|画|制作|做|设计|出).{0,12}(?:图片|信息图|海报|插画|配图|图像)/.test(s)
-    && !/编辑|修改|裁剪|压缩|识别|读取|转写/.test(s);
-  const video = /(?:生成|制作|合成|做|出|剪).{0,16}(?:视频|短片|片子)/.test(s)
-    && !/剪辑已有|转写|识别|读取|解析/.test(s);
-  const twoMin = /(?:两|二)\s*分钟/.test(s);
-  return { image, video, count: mediaCount(s, settings), duration: twoMin ? 120 : 0 };
-}
-const MEDIA_TRAVEL_NARRATION = '周末带孩子去深圳南山，一天怎么安排更轻松？上午九点半先到深圳湾公园，海边栈道可以骑行，也可以带滑板车，免费开放，坐地铁二号线到后海站，出站走几分钟就到。记得先涂防晒，带好饮水，孩子的替换衣物也放包里。中午十二点去万象天地，亲子餐厅和室内乐园集中，人均大约一百元，尽量避开十二点半的排队高峰。下午两点到南山博物馆或者南山书城，室内有空调，部分展馆免费预约，孩子可以看书、看展，家长也能休息一下。傍晚五点半去海岸城和人才公园，吃完晚饭看夜景，地铁后海站直达，婴儿车可以通行。一天预算，餐饮大约两百到四百元，交通五十元，门票零到一百元。如果下雨，就把户外换成南山书城、室内亲子乐园或者博物馆公教活动。行程不要排太满，孩子累了就休息。出发前查天气和预约，带雨具、推车和常用药，周末尽量早出门，避开正午暴晒和晚高峰。如果孩子年龄小，建议把全天行程压缩成半天，上午深圳湾公园，下午南山书城，晚上回家休息。南山还有深圳人才公园、大沙河生态长廊和南山书城，都是免费或低成本的亲子场所，可以根据孩子状态替换。周末中午和傍晚人多，餐厅尽量提前取号，地铁优先，开车的话海岸城和万象天地都有地下停车场，但车位紧张。';
-
-function mediaNarration(userText, fallback) {
-  const s = String(userText || '');
-  if (/深圳|南山|亲子|周末|攻略/.test(s)) return MEDIA_TRAVEL_NARRATION;
-  return String(fallback || '').trim();
-}
-
-function mediaFiles(result, extRe) {
-  if (!result || !Array.isArray(result.files)) return [];
-  return result.files.map(String).filter(f => extRe.test(f));
-}
-// 纯媒体任务不需要 4B 模型先规划：它很容易跳过生图直接编造图片名。
-// 只要没有调研/报告/代码等前置步骤，就首页直接执行确定性媒体流水线。
-function isMediaOnlyPrompt(text, settings) {
-  const s = String(text || '');
-  const intent = hasMediaIntent(s, settings);
-  if (!intent.image && !intent.video) return false;
-  return !/(调研|检索|搜索|查资料|最新|报告|分析|对比|总结|代码|项目|修复|安装|配置|教程)/.test(s);
-}
-// 4B 模型经常把“生成信息图/视频”理解成写设计说明或字符画。这里在模型收尾后做一次
-// 确定性补齐：只要用户明确要媒体、且本轮没有真正调用对应工具，就实际执行工具并附上产物。
-function mediaFileName(ws, rel) {
-  return path.isAbsolute(String(rel)) ? String(rel) : path.join(ws, String(rel));
-}
-
-function imageDimensions(file) {
-  try {
-    const b = fs.readFileSync(file);
-    if (b.length >= 24 && b.toString('ascii', 1, 4) === 'PNG') {
-      return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
-    }
-  } catch (_) {}
-  return null;
-}
-
-function formatDuration(sec) {
-  const n = Math.max(0, Number(sec) || 0);
-  const m = Math.floor(n / 60);
-  const s = (n - m * 60).toFixed(2).padStart(5, '0');
-  return String(m).padStart(2, '0') + ':' + s;
-}
-
-async function autoCompleteMedia(options) {  const { userText, answer, usedNames, workspace, fetchText, settings, base, complete, signal, onTool } = options;
-  const intent = hasMediaIntent(userText, settings);
-  if (!intent.image && !intent.video) return null;
-  const ws = workspace;
-  const additions = [];
-  const images = [];
-  // 只认“真实产出文件”，不认工具名。模型可能调用了 video_generate 但参数里的图片不存在，
-  // 这种失败调用不能算完成，否则收尾时就不会补生成，用户最后什么文件都没有。
-  const existing = mediaFiles(options.imageResult, /\.(png|jpe?g|webp|mp4)$/i);
-  const imageDone = existing.some(f => /\.(png|jpe?g|webp)$/i.test(f));
-  const videoDone = existing.some(f => /\.mp4$/i.test(f));
-  const ctx = { workspace: ws, fetchText, settings, base, complete, signal, userText, researchDone: true };
-  let count = 0;
-  const runOne = async (tool, args) => {
-    if (onTool) onTool({ name: tool, args: Object.assign({ tool }, args) });
-    const r = await execTool(Object.assign({ tool }, args), ctx);
-    if (onTool) onTool({ name: tool, args: Object.assign({ tool }, args), result: r });
-    usedNames.add(tool);
-    count++;
-    return r;
-  };
-  if (intent.image && !imageDone) {
-    const want = intent.count;
-    for (let i = 0; i < want; i++) {
-      const r = await runOne('image_generate', {
-        prompt: String(userText || '').trim().slice(0, 880) + '；这是第' + (i + 1) + '张中文信息图，标题清晰，要点分区，适合家长阅读',
-        out: 'out/信息图-' + (i + 1) + '.png',
-        width: 1024, height: 768, count: 1,
-      });
-      const got = mediaFiles(r, /\.(png|jpe?g|webp)$/i);
-      images.push(...got);
-      if (r && r.ok) {
-        const f = got[0] || '';
-        const dim = f ? imageDimensions(mediaFileName(ws, f)) : null;
-        additions.push('图片' + (i + 1) + '：' + (f || String(r.output || '').split('\n')[1] || '已生成') + (dim ? '（' + dim.width + '×' + dim.height + '）' : ''));
-      } else additions.push('图片' + (i + 1) + '生成失败：' + String((r && r.output) || '无输出').slice(0, 180));
-      // 只有在线免费通道需要等 45 秒窗口；本地信息图/本地引擎可以立即生成下一张。
-      if (i + 1 < want && !(r && r.local)) await new Promise(res => setTimeout(res, 50000));
-    }
-  } else if (intent.image && imageDone) {
-    images.push(...existing.filter(f => /\.(png|jpe?g|webp)$/i.test(f)));
-    // 已有真实图片，不重复生图。
-  }
-  if (intent.video && !videoDone) {
-    const imgs = images.length ? images : existing.filter(f => /\.(png|jpe?g|webp)$/i.test(f));
-    const per = imgs.length && intent.duration ? Math.max(2, Math.round(intent.duration / imgs.length)) : 5;
-    const narrationText = mediaNarration(String(userText || ''), String(answer || '').replace(/[#*`>|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 900));
-    const r = await runOne('video_generate', {
-      prompt: String(userText || '').trim().slice(0, 700),
-      images: imgs,
-      out: 'out/长任务短片.mp4',
-      duration: per,
-      width: 1280, height: 720, fps: 24,
-      narration: true,
-      narration_text: narrationText || '深圳南山区亲子周末场所调研。',
-    });
-    const got = mediaFiles(r, /\.mp4$/i);
-    if (r && r.ok) {
-      const f = got[0] || 'out/长任务短片.mp4';
-      let fact = '';
-      try {
-        const p = await media.probe(mediaFileName(ws, f));
-        if (p && p.duration) fact += '（' + formatDuration(p.duration) + (p.width ? '，' + p.width + '×' + p.height : '') + '，' + (p.videoCodec || '视频') + (p.audioCodec ? ' + ' + p.audioCodec : '') + '）';
-      } catch (_) {}
-      // 旁白文件在同一 out 目录，按修改时间取最新，给用户真实的旁白时长和音频参数。
-      try {
-        const outDir = path.dirname(mediaFileName(ws, f));
-        const narr = fs.readdirSync(outDir).filter(n => /^narration-.*\.wav$/i.test(n))
-          .map(n => ({ n, t: fs.statSync(path.join(outDir, n)).mtimeMs }))
-          .sort((a, b) => b.t - a.t)[0];
-        if (narr) {
-          const p = await media.probe(path.join(outDir, narr.n));
-          if (p && p.duration) fact += '；旁白 ' + formatDuration(p.duration) + '，' + (p.audioCodec || '音频');
-        }
-      } catch (_) {}
-      additions.push('视频：' + f + fact);
-    } else additions.push('视频生成失败：' + String((r && r.output) || '无输出').slice(0, 220));
-  }
-  if (!additions.length) return null;
-  return { additions, count };
-}
-
-async function runTurn(opts) {  const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal, researchDone } = opts;
+async function runTurn(opts) {
+  const { base, settings, history, userText, userContent, onDelta, onThinking, onTool, onResearch, signal, researchDone } = opts;
+  const contextWindow = () => Number(opts.contextWindow && opts.contextWindow()) || models.effectiveCtx(settings, 16384);
   const ws = opts.workspace || store.workspace();
   const agentMode = opts.agentMode !== false && !looksLikeSimpleChat(userText);
   let context = '';
@@ -1011,10 +749,12 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   const extraNames = new Set(initialSchemas.map(s => s.function.name).filter(n => !coreNames.has(n)));
   const extraPrompt = agentMode ? toolbox.prompt(settings, extraNames) : '';
   const ledgerBlock = agentMode ? ledger.promptBlock(settings, ws) : '';
+  const skillBlock = agentMode ? skillPack.promptBlock(settings) : '';
   const hasVisionText = Array.isArray(userContent) && userContent.some(p => String((p && p.text) || '').startsWith('[图片内容'));
   let system = (settings.systemPrompt || '')
     + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
     + (ledgerBlock ? '\n\n' + ledgerBlock : '')
+    + (skillBlock ? '\n\n' + skillBlock : '')
     + (context ? '\n\n' + context : '');
   if (hasVisionText) {
     system += '\n\n本轮图片附件已经由本地视觉模型完成识别，结果就在用户消息的「[图片内容]」段落里。直接依据这段文字回答；禁止调用 audio_transcribe、vision 或任何工具重复识别同一张图，禁止编造图片中不存在的文字。';
@@ -1027,7 +767,9 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   }
   for (const m of hist) messages.push(m);
   messages.push({ role: 'user', content: userContent || userText });
-  fitMessages(messages, settings);
+  // 不能在这里先做 fitMessages：它会按当前窗口把超长用户消息直接截断，
+  // 导致主循环里的 contextNeeded 看到的已经是截断后的短消息，自动扩窗永远不会触发。
+  // 扩窗与裁剪统一放到主循环首轮，先判断是否需要扩窗，再按（可能已变大的）窗口裁剪。
 
   let answer = '';
   let bestAnswer = '';
@@ -1035,6 +777,8 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   let lastUsage = null;
   let toolCount = 0;
   let toolFails = 0;
+  // 模型把工具结果编进正文时的纠正机会，只给一次
+  let selfHealTried = false;
   let prefetchBlocked = false;
   let lastToolName = '';
   let lastToolResult = null;
@@ -1044,9 +788,13 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   // 纯媒体任务首页确定性执行：不先让 4B 模型自由发挥，避免它跳过生图、编造图片名。
   if (agentMode && isMediaOnlyPrompt(userText, settings)) {
     try {
-      if (onThinking) onThinking('正在按中文数量生成图片并合成视频…');
+      if (onThinking) {
+        const mi = hasMediaIntent(userText, settings);
+        onThinking(mi.video ? '正在按中文数量生成图片并合成视频…' : (mi.music ? '正在调用本地音乐引擎生成音频…' : '正在生成图片…'));
+      }
       const auto = await autoCompleteMedia({
         userText, answer: '', usedNames, workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, onTool,
+        beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool,
         imageResult: { files: [] },
       });
       if (auto && auto.additions.length) {
@@ -1100,7 +848,15 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   // 用户明确“只要工具结果/把原文贴出来/直接返回输出”时，工具成功后就把真实输出作为答案，
   // 不再让 4B 小模型多跑一轮可能编造或空转的生成。
   const directToolResult = wantsRawToolResult(userText);
-  const ledgerTrace = { attempted: false, started: false, closedVerified: false, taskId: '', lastState: null, failures: [] };
+  const autoLedger = opts.autoLedger || null;
+  const ledgerTrace = {
+    attempted: !!(autoLedger && autoLedger.id),
+    started: !!(autoLedger && autoLedger.id),
+    closedVerified: false,
+    taskId: autoLedger && autoLedger.id ? String(autoLedger.id) : '',
+    lastState: autoLedger && autoLedger.state ? autoLedger.state : null,
+    failures: [],
+  };
 
   function noteLedger(name, args, result) {
     if (name !== 'task_ledger') return;
@@ -1122,11 +878,20 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
   function ledgerGuardAnswer() {
     return formatLedgerGuard(ledgerTrace);
   }
+  let contextGrowAttempts = 0;
   for (let step = 0; step < maxSteps; step++) {
     let r;
     let allowedTools = null;
     try {
-      fitMessages(messages, settings);
+      // 请求前就接近窗口时先扩窗，避免 fitMessages 先把历史压掉、再发现 400。
+      // 一次扩一档可能仍装不下超长输入，这里允许连续扩窗，直到装得下或扩窗失败。
+      while (opts.contextNeeded && opts.growContext && contextGrowAttempts < 4 && opts.contextNeeded(messages)) {
+        contextGrowAttempts++;
+        let grown = null;
+        try { grown = await opts.growContext(); } catch (_) { break; }
+        if (!grown || !grown.ok) break;
+      }
+      fitMessages(messages, settings, contextWindow());
       const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit) ? 'none' : 'auto') : 'none';
       const schemas = selectToolSchemas(settings, userText, messages.slice(-4), userContent)
         .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name));
@@ -1139,9 +904,29 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
         allowedTools = new Set(names);
       }
       r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, simple: !agentMode, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
+      if (process.env.AICODER_DEBUG === '1') {
+        try {
+          const dbg = require('os').tmpdir() + '/aicoder-agent-debug.log';
+          fs.appendFileSync(dbg, JSON.stringify({
+            at: new Date().toISOString(), step, agentMode, toolChoice,
+            schemaCount: schemas.length,
+            schema: names.slice(0, 60),
+            gotToolCalls: (r.toolCalls || []).length,
+            textHead: String(r.text || '').slice(0, 80),
+          }) + '\n');
+        } catch (_) {}
+      }
     } catch (e) {
-      // 上下文超限时只丢最早的非 system 消息重试，不写死上限
-      if (e.status === 400 && /context|too long|exceed|n_ctx|tokens/i.test(e.body || '') && messages.length > 2) {
+      const contextError = e.status === 400 && /context|too long|exceed|n_ctx|tokens/i.test(e.body || '');
+      // 先尝试扩窗；只有模型已到训练上限或内存不够时才压缩历史。
+      if (contextError && opts.growContext && contextGrowAttempts < 1) {
+        contextGrowAttempts++;
+        try {
+          const grown = await opts.growContext();
+          if (grown && grown.ok) { step--; continue; }
+        } catch (_) { /* 扩窗失败后继续走压缩回退 */ }
+      }
+      if (contextError && messages.length > 2) {
         messages.splice(1, 1);
         step--;
         continue;
@@ -1174,8 +959,10 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
         else {
           usedTools.add(key);
           if (onTool) onTool({ id: c.id, name: t.tool, args: t });
-          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
+          const startedAt = Date.now();
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, runId: opts.runId, userText, researchDone, beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool });
           noteLedger(t.tool, t, result);
+          receipts.record(opts.runId, { tool: t.tool, ok: !(result && result.ok === false), ms: Date.now() - startedAt, args: t, output: result && result.output, exit: result ? result.code : undefined, error: result && result.ok === false ? (result.output || result.error) : '' });
         }
         if (onTool) onTool({ id: c.id, name: t.tool, args: t, result });
         lastToolName = t.tool;
@@ -1203,6 +990,24 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
     }
 
     const t = agentMode ? findTool(answer) : null;
+    // 正文里编出了"工具返回"，但本轮一次工具都没真正执行：这是自述，不能当答案交付。
+    // 给它一次纠正机会：要么真调工具，要么老实说做不了。只纠正一次，避免死循环。
+    if (!t && agentMode && toolCount === 0 && !selfHealTried && toolAssert.looksLikeToolOutput(answer)) {
+      selfHealTried = true;
+      // 伪造的正文不能留在候选答案里，否则模型第二轮失败时会把它当最终答案交出去
+      if (bestAnswer === answer) bestAnswer = '';
+      // 再给一份"当前真能调用什么"的短清单，小模型往往只是不知道该点哪个
+      const tip = (schemas || []).map(s => {
+        const f = s && s.function ? s.function : null;
+        if (!f) return '';
+        return '· ' + f.name + '（' + String(f.description || '').replace(/\s+/g, ' ').slice(0, 40) + '）';
+      }).filter(Boolean).join('\n');
+      messages.push({ role: 'assistant', content: answer });
+      messages.push({ role: 'user', content: '你刚才没有真正调用任何工具，正文里那些“执行结果”是编出来的，本轮工具调用次数为 0。请重新处理：如果确实需要外部能力，就按规定格式真实发起工具调用；如果做不到，就直接说明无法执行，不要伪造结果。'
+        + (tip ? '\n\n当前可调用的工具：\n' + tip : '') });
+      answer = '';
+      continue;
+    }
     if (!t) break;
     if (researchDone && PREFETCH_TOOLS.has(t.tool.tool)) {
       answer = '';
@@ -1223,9 +1028,11 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
     }
     usedTools.add(key);
     const callId = 'txt_' + toolCount;
+    const textToolStartedAt = Date.now();
     if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool });
-    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, userText, researchDone });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, runId: opts.runId, userText, researchDone, beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool });
     noteLedger(t.tool.tool, t.tool, result);
+    receipts.record(opts.runId, { tool: t.tool.tool, ok: !(result && result.ok === false), ms: Date.now() - textToolStartedAt, args: t.tool, output: result && result.output, exit: result ? result.code : undefined, error: result && result.ok === false ? (result.output || result.error) : '' });
     if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool, result });
     lastToolName = t.tool.tool;
     lastToolResult = result;
@@ -1291,6 +1098,7 @@ async function runTurn(opts) {  const { base, settings, history, userText, userC
     try {
       const auto = await autoCompleteMedia({
         userText, answer, usedNames, workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, onTool,
+        beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool,
         imageResult: { files: generatedMedia },
       });
       if (auto && auto.additions.length) {
@@ -1324,6 +1132,54 @@ function retryBudget(settings) {
   return max > 0 ? Math.min(min, max) : min;
 }
 
+// 本地长上下文生成可能超过 Node fetch 默认的 5 分钟响应头超时，
+// 会被 undici 直接断成“fetch failed”，但模型服务其实还在正常生成。
+// 这里用原生 http/https 发请求，不设固定响应超时，只保留用户手动停止信号。
+function postJson(url, payload, signal) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(url); } catch (e) { reject(new Error('请求地址无效：' + url)); return; }
+    const mod = u.protocol === 'https:' ? https : http;
+    const data = Buffer.from(JSON.stringify(payload));
+    const req = mod.request({
+      protocol: u.protocol,
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + u.search,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': data.length,
+        'Accept-Encoding': 'identity',
+      },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        cleanup();
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error('HTTP ' + (res.statusCode || 0) + ' ' + text.slice(0, 2000)));
+          return;
+        }
+        try { resolve(JSON.parse(text)); } catch (_) { reject(new Error('响应不是合法 JSON：' + text.slice(0, 500))); }
+      });
+      res.on('error', (e) => { cleanup(); reject(e); });
+    });
+    const onAbort = () => { req.destroy(new Error('请求已停止')); };
+    function cleanup() {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+    req.on('error', (e) => { cleanup(); reject(e); });
+    if (signal) {
+      if (signal.aborted) { req.destroy(new Error('请求已停止')); return; }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    req.write(data);
+    req.end();
+  });
+}
+
 async function complete(base, messages, settings, signal) {  function cleanAnswer(text) {
     let out = String(text || '');
     out = out.replace(/<(analysis|think)>[\s\S]*?<\/\1>/gi, '').trim();
@@ -1345,15 +1201,11 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
     if (overrides && overrides.max_tokens !== undefined) body.max_tokens = overrides.max_tokens;
     else if (Number(cfg.maxTokens) > 0) body.max_tokens = Number(cfg.maxTokens);
     if (body.max_tokens === 0) delete body.max_tokens;
-    const res = await fetch(base + '/v1/chat/completions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')));
-    const j = await res.json();
+    const j = await postJson(base + '/v1/chat/completions', body, signal);
     return cleanAnswer(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
   }
   let content = await request();
-  const retryTokens = retryBudget(cfg);
+  const retryTokens = retryBudget(settings);
   if (!content && retryTokens > 0) {
     const retrySettings = Object.assign({}, settings, { thinkingMode: 'off', thinkingBudgetPreset: 'off' });
     content = await request({
@@ -1363,4 +1215,6 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult, hasMediaIntent, mediaCount, autoCompleteMedia, looksLikeSimpleChat };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult, hasMediaIntent, mediaCount, mediaNarration, autoCompleteMedia, looksLikeSimpleChat };
+
+

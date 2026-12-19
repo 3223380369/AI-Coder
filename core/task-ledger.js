@@ -174,6 +174,7 @@ function rebuildFromEvents(id, events) {
     acceptance: Array.isArray(start.acceptance) ? start.acceptance : [],
     risks: Array.isArray(start.risks) ? start.risks : [],
     next: start.next || '', checkpoints: [],
+    verified_state: { at: '', command: '', code: null, outputHash: '', acceptance: [], ok: false },
     createdAt: events[0].at, updatedAt: events[0].at,
     lastSeq: 0, lastHash: '', closedAt: '', recovered: false,
   };
@@ -194,19 +195,33 @@ function rebuildFromEvents(id, events) {
         const a = state.acceptance.find(x => x.id === aid);
         if (!a) continue;
         a.status = r.ok ? 'verified' : 'failed';
-        a.verifiedBy = r.ok ? 'command' : '';
+        a.verifiedBy = r.ok ? (r.command ? 'command' : 'workspace') : '';
         a.evidence = a.evidence || [];
         a.evidence.push({ at: r.at, command: r.command, code: r.code, outputHash: r.outputHash });
       }
       state.checkpoints.push({
         id: 'C' + (state.checkpoints.length + 1), at: r.at,
         step: '真实验收：' + (ev.data.acceptance_ids || []).join(','), status: r.ok ? 'done' : 'failed',
-        note: r.ok ? '命令退出码 0' : '命令失败，验收未通过', evidence: [String(r.outputTail || '')].filter(Boolean), files: [],
+        note: r.ok ? (r.command ? '命令退出码 0' : '工作区文件变化已核实') : '验收未通过', evidence: [String(r.outputTail || '')].filter(Boolean), files: [],
       });
+      state.verified_state = {
+        at: r.at, command: String(r.command || ''), code: r.code,
+        outputHash: String(r.outputHash || ''), ok: !!r.ok,
+        acceptance: (ev.data.acceptance_ids || []).map(id => {
+          const a = state.acceptance.find(x => x.id === id);
+          return { id, status: a ? a.status : 'unknown' };
+        }),
+      };
       if (!r.ok) state.status = 'blocked';
     } else if (ev.type === 'close') {
       state.status = 'done';
       state.closedAt = ev.at;
+      const planStates = ev.data && Array.isArray(ev.data.plan) ? ev.data.plan : [];
+      for (const p of planStates) {
+        const item = state.plan.find(x => x.id === p.id);
+        if (item) item.status = p.status === 'failed' ? 'failed' : 'done';
+      }
+      if (ev.data && ev.data.next != null) state.next = String(ev.data.next || '');
     }
     state.lastSeq = Number(ev.seq || 0);
     state.lastHash = String(ev.hash || '');
@@ -299,6 +314,7 @@ function create(input, settings, workspace) {
     risks: normStrings(input && input.risks, 20, 300),
     next: oneLine(input && input.next, 300),
     checkpoints: [], createdAt: nowIso(), updatedAt: nowIso(),
+    verified_state: { at: '', command: '', code: null, outputHash: '', acceptance: [], ok: false },
     lastSeq: 0, lastHash: '', closedAt: '',
   };
   appendEvent(dir, state, 'start', { title, goal, plan, acceptance, risks: state.risks, next: state.next, workspace: state.workspace });
@@ -395,15 +411,23 @@ function recordVerify(id, input, result, settings, workspace) {
     };
     for (const a of targets) {
       a.status = entry.ok ? 'verified' : 'failed';
-      a.verifiedBy = entry.ok ? 'command' : '';
+      a.verifiedBy = entry.ok ? (entry.command ? 'command' : 'workspace') : '';
+      // 验收时实际执行的命令要回填到验收项，避免出现“by=command 但 command 为空”。
+      if (entry.command) a.command = entry.command;
       a.evidence = a.evidence || [];
       a.evidence.push({ at: entry.at, command: entry.command, code: entry.code, outputHash: entry.outputHash });
     }
+    const proofLabel = entry.command ? '命令退出码 0' : '工作区文件变化已核实';
     state.checkpoints.push({
       id: 'C' + (state.checkpoints.length + 1), at: entry.at,
       step: '真实验收：' + targets.map(a => a.id).join(','), status: entry.ok ? 'done' : 'failed',
-      note: entry.ok ? '命令退出码 0' : '命令失败，验收未通过', evidence: [entry.outputTail].filter(Boolean), files: [],
+      note: entry.ok ? proofLabel : '验收未通过', evidence: [entry.outputTail].filter(Boolean), files: [],
     });
+    state.verified_state = {
+      at: entry.at, command: entry.command, code: entry.code,
+      outputHash: entry.outputHash, ok: !!entry.ok,
+      acceptance: targets.map(a => ({ id: a.id, status: a.status })),
+    };
     if (!entry.ok) state.status = 'blocked';
     appendEvent(dir, state, 'verify', { acceptance_ids: targets.map(a => a.id), result: entry, next: state.next });
     return {
@@ -434,9 +458,16 @@ function close(id, settings, workspace) {
         state,
       };
     }
+    // 关闭代表任务已完成：已通过真实验收，未失败的计划项应同步收口，避免台账出现“完成但计划仍待办”。
+    for (const p of state.plan || []) if (p.status !== 'failed') p.status = 'done';
     state.status = 'done';
+    state.next = '';
     state.closedAt = nowIso();
-    appendEvent(dir, state, 'close', { acceptance: state.acceptance.map(a => ({ id: a.id, status: a.status, verifiedBy: a.verifiedBy })) });
+    appendEvent(dir, state, 'close', {
+      acceptance: state.acceptance.map(a => ({ id: a.id, status: a.status, verifiedBy: a.verifiedBy })),
+      plan: state.plan.map(p => ({ id: p.id, status: p.status })),
+      next: '',
+    });
     return { ok: true, task_id: tid, state, output: '任务已关闭：' + tid + '；全部 ' + state.acceptance.length + ' 条验收均已由真实命令通过' };
   } finally { unlock(); }
 }
@@ -474,10 +505,14 @@ function promptBlock(settings, workspace) {
   const plan = (s.plan || []).map(p => `${p.id}:${p.status === 'done' ? '✓' : p.status === 'failed' ? '✗' : '○'} ${p.text}`).join('\n');
   const acc = (s.acceptance || []).map(a => `${a.id}:${a.status === 'verified' ? '✓' : a.status === 'failed' ? '✗' : '○'} ${a.text}`).join('\n');
   const last = (s.checkpoints || []).slice(-3).map(c => `- ${c.at} ${c.step} [${c.status}] ${c.note || ''}`).join('\n');
+  const verified = s.verified_state && s.verified_state.at
+    ? `最近真实验收：${s.verified_state.ok ? '通过' : '未通过'}｜${s.verified_state.command || '文件级'}｜退出码 ${s.verified_state.code == null ? '无' : s.verified_state.code}｜${s.verified_state.at}`
+    : '';
   const text = '## 长任务台账（磁盘持久化，跨轮/跨对话有效）\n'
     + `任务 ${s.id}：${s.title}\n目标：${s.goal}\n状态：${s.status}\n`
     + (plan ? `计划：\n${plan}\n` : '')
     + `验收：\n${acc}\n`
+    + (verified ? verified + '\n' : '')
     + (s.next ? `下一步：${s.next}\n` : '')
     + (last ? `最近检查点：\n${last}\n` : '')
     + '规则：当前文件和真实命令输出是唯一事实源；验收必须用 task_ledger verify 真实执行，不能只在文字里说“已完成”；全部验收通过后才能 close。';

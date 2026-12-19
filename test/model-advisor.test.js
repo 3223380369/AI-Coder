@@ -55,4 +55,13 @@ const rerank06 = a.advise({ profile: 'cpu16' }).roles.find(x => x.key === 'reran
 if (!/zhiqian99\/Qwen3-Reranker-0\.6B-GGUF-llama_cpp/.test(rerank06.downloadUrl)) throw new Error('0.6B reranker must use classifier-head conversion');
 const rerank8b = a.advise({ profile: 'gpu80' }).roles.find(x => x.key === 'rerank');
 if (!/ebasking\/Qwen3-Reranker-8B-GGUF-llama_cpp/.test(rerank8b.downloadUrl)) throw new Error('8B reranker must use classifier-head conversion');
+
+// 7) 有精确字节数和 SHA256 的直链必须固定提交；其余不得再用漂移的 /resolve/main。
+for (const profile of ['cpu16', 'cpu32', 'gpu8', 'gpu16', 'gpu24', 'gpu32', 'gpu48', 'gpu80', 'gpu160', 'gpu320']) {
+  const roles = Object.values(a.advise({ profile }).roles);
+  const drift = roles.filter(x => /\/resolve\/main\//.test(x.downloadUrl || '')).map(x => x.key);
+  if (drift.length) throw new Error(`${profile} has drifting /resolve/main: ${drift.join(',')}`);
+}
+const main9b = a.advise({ profile: 'cpu16' }).roles.find(x => x.key === 'main');
+if (!/resolve\/3885219b6810b007914f3a7950a8d1b469d598a5\/Qwen3\.5-9B-Q4_K_M\.gguf/.test(main9b.downloadUrl)) throw new Error('9B main must use pinned commit');
 console.log('model advisor checks passed');

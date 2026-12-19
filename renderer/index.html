@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI码匠</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="role-matrix.css" />
 </head>
 <body>
 <div id="app">
@@ -108,7 +109,7 @@
               </div>
             </div>
             <aside class="run-panel" id="runPanel">
-              <div class="run-head"><span>执行轨迹</span><span id="runStatus">待命</span></div>
+              <div class="run-head"><span>执行轨迹</span><span id="runStatus">待命</span><button id="btnCheckpoints" class="small-btn" title="查看并回滚文件检查点">检查点</button><button id="btnReceipts" class="small-btn" title="按请求查看工具耗时与成败">收据</button></div>
               <div class="run-body" id="runList"><div class="run-empty">发消息后显示工具调用和步骤</div></div>
             </aside>
           </div>
@@ -138,12 +139,21 @@
                   <button id="btnAskNote" class="small-btn">注释</button>
                   <button id="btnDeleteFile" class="small-btn danger">删除</button>
                   <button id="btnSaveFile" class="small-btn">保存</button>
+                  <button id="btnPreviewHtml" class="small-btn" title="把当前网页在沙箱里渲染，脚本能跑但读不到本机文件">预览网页</button>
                   <button id="btnRunJs" class="small-btn">运行 JS</button>
                   <button id="btnRunCmd" class="small-btn">运行命令</button>
                 </div>
               </div>
               <div class="editor-body">
                 <div id="editor" class="monaco-host"></div>
+                <div id="htmlPreview" class="html-preview hidden">
+                  <div class="hp-head">
+                    <span>网页预览 · 沙箱内运行（脚本能跑，但读不到本机文件，也碰不到应用界面）</span>
+                    <button id="btnClosePreview" class="small-btn">关闭预览</button>
+                  </div>
+                  <iframe id="htmlPreviewFrame" class="hp-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>
+                  <div class="hp-note">只渲染当前这一份文件：同目录里的样式表、图片、字体已自动内联，预览和真实打开一致；跨出工作区或网络上的地址按原样加载。</div>
+                </div>
               </div>
               <div class="console-head"><span>终端 / 输出</span><button id="btnClearOut" class="small-btn">清空</button></div>
               <pre class="console" id="console"></pre>
@@ -178,8 +188,10 @@
               <button class="settings-nav-btn" data-target="card-special">专用模型</button>
               <button class="settings-nav-btn" data-target="card-library">模型库</button>
               <button class="settings-nav-btn" data-target="card-remote">远程通道</button>
+              <button class="settings-nav-btn" data-target="card-engine">推理引擎</button>
               <button class="settings-nav-btn" data-target="card-inference">推理参数</button>
               <button class="settings-nav-btn" data-target="card-tools">工具</button>
+              <button class="settings-nav-btn" data-target="card-skills">技能包</button>
               <button class="settings-nav-btn" data-target="card-exec">执行与媒体</button>
               <button class="settings-nav-btn" data-target="card-search">联网检索</button>
               <button class="settings-nav-btn" data-target="card-workspace">工作区</button>
@@ -189,474 +201,7 @@
                 <span class="settings-save-hint" id="saveHint">改动后点保存生效</span>
               </div>
             </aside>
-            <div class="settings-main">
-              <div class="setting-card" id="card-model">
-                <div class="card-head"><h3>模型</h3><button id="btnScanModels" class="small-btn">重新扫描</button></div>
-                <div class="model-dirs" id="modelDirs"></div>
-                <div class="advisor-box">
-                  <div class="card-head"><h3 style="font-size:13px">项目模型方案</h3><span class="muted">按功能角色选全网最优，不按已安装文件凑</span></div>
-                  <div class="row">
-                    <label>硬件档位</label>
-                    <select id="setModelProfile" class="grow">
-                      <option value="auto">自动判断</option>
-                      <option value="cpu16">CPU / 16GB 内存</option>
-                      <option value="cpu32">CPU / 32GB 内存</option>
-                      <option value="gpu8">8GB 显存 / 16GB 内存</option>
-                      <option value="gpu16">16GB 显存 / 32GB 内存</option>
-                      <option value="gpu24">24GB 显存 / 32GB+ 内存</option>
-                      <option value="gpu32">32GB+ 显存 / 64GB 内存</option>
-                      <option value="gpu48">48GB 显存 / 64GB+ 内存（高性能）</option>
-                      <option value="gpu80">80GB 显存 / 128GB 内存（工作站）</option>
-                      <option value="gpu160">160GB 显存 / 256GB 内存（大工作站）</option>
-                      <option value="gpu320">320GB+ 显存 / 512GB 内存（不限性能）</option>
-                      <option value="cloud">云端旗舰 / 不限本地硬件</option>
-                    </select>
-                    <button id="btnModelAdvice" class="small-btn">重新评估</button>
-                    <button id="btnApplyAdvice" class="small-btn">填入同名已安装文件（可选）</button>
-                  </div>
-                  <div id="modelPlan" class="model-plan"><div class="run-empty">正在评估项目功能与模型…</div></div>
-                  <details class="advisor-details">
-                    <summary>查看完整理由、下载项与本机状态</summary>
-                    <pre class="model-eval advisor-out" id="advisorOut">正在读取硬件与已安装模型…</pre>
-                  </details>
-                </div>
-                <div class="row">
-                  <label>对话模型</label>
-                  <select id="setChatModel" class="grow"></select>
-                </div>
-                <div class="row">
-                  <label>视觉投影 mmproj</label>
-                  <select id="setMmproj" class="grow"></select>
-                </div>
-                <div class="row">
-                  <label>辅助多模态模型</label>
-                  <select id="setAuxModel" class="grow"></select>
-                </div>
-                <div class="row">
-                  <label>辅助模型 mmproj</label>
-                  <select id="setAuxMmproj" class="grow"></select>
-                </div>
-                <div class="row">
-                  <label>图片理解引擎</label>
-                  <select id="setMediaEngine" class="grow">
-                    <option value="auto">自动：主模型有 mmproj 就用主模型，否则用辅助模型</option>
-                    <option value="aux">始终用辅助多模态模型</option>
-                    <option value="main">始终用主模型（必须配 mmproj）</option>
-                  </select>
-                </div>
-                <div class="row">
-                  <label>联网研究辅助模型</label>
-                  <select id="setSearchModel" class="grow"></select>
-                </div>
-                <div class="row">
-                  <label>搜索模型 mmproj</label>
-                  <select id="setSearchMmproj" class="grow"></select>
-                </div>
-                <div class="row">
-                  <label>研究规划引擎</label>
-                  <select id="setSearchPlanner" class="grow">
-                    <option value="auto">自动：配了搜索模型就用它拆题，否则用主模型</option>
-                    <option value="main">始终用主模型</option>
-                  </select>
-                </div>
-                <div class="row">
-                  <label>嵌入模型</label>
-                  <select id="setEmbedModel" class="grow"></select>
-                </div>
-                <div class="grid2">
-                  <div class="row"><label>本机服务端口</label><input id="setPort" type="number" min="1024" max="65535" step="1" /></div>
-                  <div class="row"><label>辅助模型端口</label><input id="setAuxPort" type="number" min="1024" max="65535" step="1" /></div>
-                  <div class="row"><label>嵌入上下文</label><input id="setEmbedCtx" type="number" min="0" step="512" /><span class="unit">0=默认</span></div>
-                  <div class="row"><label>辅助模型上下文</label><input id="setAuxCtx" type="number" min="2048" step="1024" /></div>
-                  <div class="row"><label>嵌入批大小</label><input id="setEmbedBatch" type="number" min="0" step="64" /><span class="unit">0=默认</span></div>
-                  <div class="row"><label>辅助加载超时（秒）</label><input id="setAuxLoadTimeout" type="number" min="1" step="30" /></div>
-                  <div class="row"><label>模型扫描深度</label><input id="setScanDepth" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>辅助请求超时（秒）</label><input id="setAuxTimeout" type="number" min="5" step="30" /></div>
-                  <div class="row"><label>模型扫描上限</label><input id="setScanLimit" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>搜索模型端口</label><input id="setSearchPort" type="number" min="1024" max="65535" step="1" /></div>
-                  <div class="row"><label>模型加载超时（秒）</label><input id="setModelLoadTimeout" type="number" min="1" step="30" /></div>
-                  <div class="row"><label>搜索模型上下文</label><input id="setSearchCtx" type="number" min="2048" step="1024" /></div>
-                  <div class="row"><label>停止等待（秒）</label><input id="setModelStopTimeout" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>搜索模型加载超时（秒）</label><input id="setSearchLoadTimeout" type="number" min="1" step="30" /></div>
-                  <div class="row"><label>搜索模型请求超时（秒）</label><input id="setSearchTimeout" type="number" min="5" step="30" /></div>
-                </div>
-                <div class="model-list" id="modelList"></div>
-                <div class="row actions">
-                  <button id="btnAddModelDir" class="small-btn">添加模型目录</button>
-                  <button id="btnAddModelFile" class="small-btn">添加模型文件</button>
-                  <button id="btnLoadModel" class="small-btn primary">加载模型</button>
-                  <button id="btnUnloadModel" class="small-btn">卸载</button>
-                  <button id="btnModelEval" class="small-btn">适配评估</button>
-                  <span class="status-text" id="modelStatus"></span>
-                </div>
-                <pre class="model-eval" id="modelEvalOut"></pre>
-              </div>
-
-              <div class="setting-card" id="card-special">
-                <div class="card-head">
-                  <h3>专用子模型 <span class="muted" style="font-size:11px;font-weight:400">每个角色独立选择 · 留空自动复用</span></h3>
-                  <button id="btnSpecialAdvice" class="small-btn">按本机自动推荐</button>
-                  <button id="btnSpecialAddFile" class="small-btn">添加模型文件</button>
-                  <button id="btnSpecialAddDir" class="small-btn">添加模型目录</button>
-                  <button id="btnSpecialTest" class="small-btn">自检专用模型</button>
-                </div>
-                <div class="muted" style="line-height:1.65;margin-bottom:8px">视觉读取、语音转写、翻译、音乐理解、音乐生成、语音合成、图片生成各自独立路由。上下文填 0 时按模型原生上下文与可用内存自动推导；端口、超时、最大输出都可由你调整，没有写死上限。模型下拉只显示已扫描到的文件；没有你的文件时，先用上面的「添加模型文件」或「添加模型目录」接入。</div>
-                <div class="model-plan" id="specialPlan"></div>
-                <div class="muted hidden" id="specialTestOut" style="white-space:pre-wrap;line-height:1.7;margin:8px 0"></div>
-
-                <div class="special-block">
-                  <h4>视觉读取 <span>图片/截图 → 文字</span></h4>
-                  <div class="grid2">
-                    <div class="row"><label>路由</label><select id="setVisionEngine"><option value="auto">自动</option><option value="main">主模型 mmproj</option><option value="aux">辅助多模态</option><option value="vision">专用视觉模型</option></select></div>
-                    <div class="row"><label>专用模型</label><select id="setVisionModel"></select></div>
-                    <div class="row"><label>视觉 mmproj</label><select id="setVisionMmproj"></select></div>
-                    <div class="row"><label>上下文</label><input id="setVisionCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
-                    <div class="row"><label>端口</label><input id="setVisionPort" type="number" min="1024" step="1" /></div>
-                    <div class="row"><label>加载超时（秒）</label><input id="setVisionLoadTimeout" type="number" min="1" step="30" /></div>
-                    <div class="row"><label>请求超时（秒）</label><input id="setVisionTimeout" type="number" min="5" step="30" /></div>
-                    <div class="row"><label>最大输出 tokens</label><input id="setVisionMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
-                  </div>
-                </div>
-
-                <div class="special-block">
-                  <h4>语音转写 <span>音频/视频 → 文字，可接翻译</span></h4>
-                  <div class="grid2">
-                    <div class="row"><label>引擎</label><select id="setAsrEngine"><option value="auto">自动（专用优先，否则内置）</option><option value="sherpa">内置 Paraformer</option><option value="asr">专用语音模型</option><option value="aux">辅助多模态</option></select></div>
-                    <div class="row"><label>专用模型</label><select id="setAsrModel"></select></div>
-                    <div class="row"><label>音频 mmproj</label><select id="setAsrMmproj"></select></div>
-                    <div class="row"><label>上下文</label><input id="setAsrCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
-                    <div class="row"><label>端口</label><input id="setAsrPort" type="number" min="1024" step="1" /></div>
-                    <div class="row"><label>加载超时（秒）</label><input id="setAsrLoadTimeout" type="number" min="1" step="30" /></div>
-                    <div class="row"><label>请求超时（秒）</label><input id="setAsrTimeout" type="number" min="5" step="30" /></div>
-                    <div class="row"><label>最大输出 tokens</label><input id="setAsrMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
-                  </div>
-                </div>
-
-                <div class="special-block">
-                  <h4>翻译 <span>文本/字幕 → 目标语言</span></h4>
-                  <div class="grid2">
-                    <div class="row"><label>路由</label><select id="setTranslateEngine"><option value="auto">自动</option><option value="main">主模型</option><option value="translate">专用翻译模型</option></select></div>
-                    <div class="row"><label>专用模型</label><select id="setTranslateModel"></select></div>
-                    <div class="row"><label>mmproj</label><select id="setTranslateMmproj"></select></div>
-                    <div class="row"><label>上下文</label><input id="setTranslateCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
-                    <div class="row"><label>端口</label><input id="setTranslatePort" type="number" min="1024" step="1" /></div>
-                    <div class="row"><label>加载超时（秒）</label><input id="setTranslateLoadTimeout" type="number" min="1" step="30" /></div>
-                    <div class="row"><label>请求超时（秒）</label><input id="setTranslateTimeout" type="number" min="5" step="30" /></div>
-                    <div class="row"><label>最大输出 tokens</label><input id="setTranslateMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
-                  </div>
-                </div>
-
-                <div class="special-block">
-                  <h4>音乐理解 <span>曲风/情绪/乐器/歌词</span></h4>
-                  <div class="grid2">
-                    <div class="row"><label>路由</label><select id="setMusicEngine"><option value="auto">自动</option><option value="aux">辅助多模态</option><option value="music">专用音乐模型</option></select></div>
-                    <div class="row"><label>专用模型</label><select id="setMusicModel"></select></div>
-                    <div class="row"><label>音频 mmproj</label><select id="setMusicMmproj"></select></div>
-                    <div class="row"><label>上下文</label><input id="setMusicCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
-                    <div class="row"><label>端口</label><input id="setMusicPort" type="number" min="1024" step="1" /></div>
-                    <div class="row"><label>加载超时（秒）</label><input id="setMusicLoadTimeout" type="number" min="1" step="30" /></div>
-                    <div class="row"><label>请求超时（秒）</label><input id="setMusicTimeout" type="number" min="5" step="30" /></div>
-                    <div class="row"><label>最大输出 tokens</label><input id="setMusicMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
-                  </div>
-                </div>
-
-                <div class="special-block">
-                  <h4>音乐生成 <span>文字 → 音频</span></h4>
-                  <div class="grid2">
-                    <div class="row"><label>生成服务 URL</label><input id="setMusicGenUrl" type="text" placeholder="MusicGen / ACE-Step / 自建 HTTP 服务" /></div>
-                    <div class="row"><label>服务 Token</label><input id="setMusicGenKey" type="text" placeholder="可选 Bearer token" /></div>
-                    <div class="row"><label>生成模型名</label><input id="setMusicGenModel" type="text" placeholder="服务端模型，如 musicgen-medium" /></div>
-                    <div class="row"><label>输出格式</label><input id="setMusicGenFormat" type="text" placeholder="mp3 / wav / flac" /></div>
-                    <div class="row"><label>生成超时（秒）</label><input id="setMusicGenTimeout" type="number" min="5" step="30" /></div>
-                  </div>
-                </div>
-
-                <div class="special-block">
-                  <h4>语音合成 <span>文字 → 语音</span></h4>
-                  <div class="grid2">
-                    <div class="row"><label>引擎</label><select id="setTtsEngine"><option value="auto">自动（API 优先，否则系统）</option><option value="sapi">Windows 离线语音</option><option value="api">TTS API</option></select></div>
-                    <div class="row"><label>API 地址</label><input id="setTtsApiUrl" type="text" placeholder="OpenAI 兼容 …/v1 或完整 /audio/speech" /></div>
-                    <div class="row"><label>API Key</label><input id="setTtsApiKey" type="text" placeholder="可选 Bearer token" /></div>
-                    <div class="row"><label>TTS 模型</label><input id="setTtsApiModel" type="text" placeholder="服务端模型名" /></div>
-                    <div class="row"><label>音色</label><input id="setTtsVoice" type="text" placeholder="alloy / 服务端音色名" /></div>
-                    <div class="row"><label>输出格式</label><input id="setTtsFormat" type="text" placeholder="mp3 / wav" /></div>
-                    <div class="row"><label>API 超时（秒）</label><input id="setTtsApiTimeout" type="number" min="5" step="30" /></div>
-                  </div>
-                </div>
-
-                <div class="special-block">
-                  <h4>检索重排 <span>网页 / 知识库结果 → 相关性排序</span></h4>
-                  <div class="grid2">
-                    <div class="row"><label>本地重排模型</label><select id="setRerankModel"></select></div>
-                    <div class="row"><label>上下文</label><input id="setRerankCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
-                    <div class="row"><label>端口</label><input id="setRerankPort" type="number" min="1024" step="1" /></div>
-                    <div class="row"><label>加载超时（秒）</label><input id="setRerankLoadTimeout" type="number" min="1" step="30" /></div>
-                    <div class="row"><label>请求超时（秒）</label><input id="setRerankTimeout" type="number" min="3" step="10" /></div>
-                    <div class="row"><label>外部地址（优先）</label><input id="setRerankUrl" type="url" placeholder="http://127.0.0.1:18090/rerank" /><span class="unit">留空用本地模型</span></div>
-                  </div>
-                  <div class="row"><label class="check"><input id="setRerankAutoStart" type="checkbox" /> 联网检索时自动启动本地重排（首次检索会等待加载）</label></div>
-                  <div class="row actions"><button id="btnRerankTest" class="small-btn">启动并自检</button><button id="btnRerankStop" class="small-btn">停止重排</button><span id="rerankHint" class="muted">没有配置模型时保持规则打分</span></div>
-                </div>
-
-                <div class="special-block">
-                  <h4>图片生成 <span>与视觉读取完全分离</span></h4>
-                  <div class="row"><label>引擎</label><select id="setImageEngine"><option value="auto">自动（本地 SD 优先，否则在线）</option><option value="sdwebui">本地 SD WebUI</option><option value="pollinations">Pollinations 在线</option></select><span class="unit">URL / 模型 / 步数在「执行与媒体」里调</span></div>
-                </div>
-              </div>
-
-              <div class="setting-card" id="card-library">
-                <div class="card-head">
-                  <h3>模型库 <span class="muted" style="font-size:11px;font-weight:400">内置清单 · 真实下载/扫描后可选</span></h3>
-                  <div class="pane-actions">
-                    <button id="btnModelLibImportKnown" class="small-btn" title="把本机 AI Workflow Studio 的模型目录加入扫描">导入本机模型</button>
-                    <button id="btnOpenModelDir" class="small-btn">打开目录</button>
-                  </div>
-                </div>
-                <div class="model-lib-meta">
-                  <span>下载到</span><code id="modelLibDir">—</code>
-                  <span id="modelLibHint" class="muted">先下载或用「添加模型目录」接入已有 GGUF；下载不设大小上限。</span>
-                </div>
-                <div id="modelLibrary" class="model-grid"><div class="run-empty">读取模型清单…</div></div>
-                <div class="source-block">
-                  <div class="source-head"><span>全网高配模型真实源</span><span class="muted">HF 镜像页面内可选量化与分片，解压/合并后加入模型目录</span></div>
-                  <div class="source-links">
-                    <a href="https://hf-mirror.com/unsloth/Qwen3.6-27B-GGUF" target="_blank" rel="noreferrer">Qwen3.6-27B</a>
-                    <a href="https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF" target="_blank" rel="noreferrer">Qwen3.5-397B-A17B</a>
-                    <a href="https://hf-mirror.com/unsloth/Qwen3-Coder-Next-GGUF" target="_blank" rel="noreferrer">Qwen3-Coder-Next 80B</a>
-                    <a href="https://hf-mirror.com/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF" target="_blank" rel="noreferrer">Qwen3-Coder-480B</a>
-                    <a href="https://hf-mirror.com/unsloth/Kimi-K2.5-GGUF" target="_blank" rel="noreferrer">Kimi-K2.5</a>
-                    <a href="https://hf-mirror.com/Qwen/Qwen3-Embedding-8B-GGUF" target="_blank" rel="noreferrer">Qwen3-Embedding-8B</a>
-                    <a href="https://hf-mirror.com/zhiqian99/Qwen3-Reranker-0.6B-GGUF-llama_cpp" target="_blank" rel="noreferrer">Qwen3-Reranker-0.6B（带分类头）</a>
-                    <a href="https://hf-mirror.com/ebasking/Qwen3-Reranker-8B-GGUF-llama_cpp" target="_blank" rel="noreferrer">Qwen3-Reranker-8B（带分类头）</a>
-                  </div>
-                </div>
-              </div>
-
-              <div class="setting-card" id="card-remote">
-                <div class="card-head"><h3>远程模型（OpenAI 兼容）</h3><span class="muted">本地模型之外的可选通道</span></div>
-                <div class="grid2">
-                  <div class="row"><label>快速预设</label><select id="setRemotePreset"><option value="">手动填写</option><option value="deepseek">DeepSeek（deepseek-chat）</option><option value="qwen">阿里百炼（qwen-plus）</option><option value="glm">智谱 GLM-4.6</option><option value="openrouter">OpenRouter（Claude/GPT/Gemini）</option></select></div>
-                  <div class="row"><label>模型通道</label><select id="setProvider"><option value="local">本地 llama.cpp</option><option value="remote">远程 API</option></select></div>
-                  <div class="row"><label>远程地址</label><input id="setRemoteBase" type="text" placeholder="https://api.example.com/v1" /></div>
-                  <div class="row"><label>远程 Key</label><input id="setRemoteKey" type="password" placeholder="Bearer token，可空" /></div>
-                  <div class="row"><label>远程模型名</label><input id="setRemoteModel" type="text" placeholder="例如 qwen3.5-4b" /></div>
-                </div>
-                <div class="muted">选择远程后不会启动本地 llama-server；工具调用仍走本地智能体循环，远程模型只负责生成。</div>
-              </div>
-
-              <div class="setting-card" id="card-inference">
-                <div class="card-head"><h3>推理参数</h3><span class="muted">全部可覆盖，不设人为上限</span></div>
-                <div class="grid2">
-                  <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=按模型与内存自动</span></div>
-                  <div class="row"><label>GPU 层数</label><input id="setGpu" type="number" step="1" /><span class="unit">-1=自动（有可用后端才全 offload）</span></div>
-                  <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" step="1" /><span class="unit">0=智能（物理核+2）· -1=全部逻辑核</span></div>
-                  <div class="row"><label>批大小</label><input id="setBatch" type="number" min="0" step="64" /><span class="unit">0=自动</span></div>
-                  <div class="row"><label>温度</label><input id="setTemp" type="number" step="0.01" min="0" max="2" /></div>
-                  <div class="row"><label>Top P</label><input id="setTopP" type="number" step="0.01" min="0" max="1" /></div>
-                  <div class="row"><label>Top K</label><input id="setTopK" type="number" step="1" min="0" /></div>
-                  <div class="row"><label>重复惩罚</label><input id="setRepeat" type="number" step="0.01" min="0" /></div>
-                  <div class="row"><label>最大生成</label><input id="setMaxTokens" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>思考模式</label><select id="setThinkingMode"><option value="auto">自动（跟随模型默认）</option><option value="on">强制开启</option><option value="off">关闭思考</option></select><span class="unit">按模型模板能力映射</span></div>
-                  <div class="row"><label>思考预算</label><select id="setThinkingBudgetPreset"><option value="auto">自动推荐</option><option value="off">关闭（0）</option><option value="minimal">极简 256</option><option value="low">低 1024</option><option value="medium">中 2048</option><option value="high">高 4096</option><option value="xhigh">极高 8192</option><option value="max">不限 -1</option><option value="custom">自定义</option></select><span id="thinkingBudgetHint" class="unit">自动</span></div>
-                  <div class="row" id="reasoningBudgetCustomRow"><label>自定义预算</label><input id="setReasoningBudget" type="number" min="-1" step="128" /><span class="unit">tokens；-1=不限</span></div>
-                  <div class="row"><label>推理强度</label><select id="setReasoningEffort"><option value="default">模型默认</option><option value="minimal">极简</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">极高</option><option value="max">最大</option></select><span id="thinkingEffortHint" class="unit"></span></div>
-                  <div class="row"><label class="check"><input id="setReasoningPreserve" type="checkbox" /> 跨轮保留思考（只有部分模板支持，会增加上下文）</label></div>
-                  <div class="row"><label>空回答重试预算</label><input id="setMinAnswerTokens" type="number" min="0" step="128" /><span class="unit">0=关闭</span></div>
-                  <div class="row"><label>智能体步数</label><input id="setAgentSteps" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>上下文填充率</label><input id="setContextFill" type="number" min="0.1" max="1" step="0.01" /><span class="unit">0.9=90%</span></div>
-                  <div class="row"><label>系统/工具保留 tokens</label><input id="setPromptReserve" type="number" min="0" step="128" /></div>
-                  <div class="row"><label>单条消息占预算比例</label><input id="setSingleRatio" type="number" min="0.1" max="1" step="0.05" /></div>
-                  <div class="row"><label>长期摘要占上下文比例</label><input id="setMemorySummaryRatio" type="number" min="0.01" max="0.5" step="0.01" /><span class="unit">0.2=20%</span></div>
-                  <div class="row"><label>长对话摘要触发条数</label><input id="setMemoryCompactAfter" type="number" min="0" step="4" /><span class="unit">0=只按上下文预算</span></div>
-                </div>
-                <div class="row"><label class="check"><input id="setMemorySummary" type="checkbox" /> 长对话压缩摘要（保留早期目标/决定/文件，不静默丢弃）</label></div>
-                <div class="row" id="thinkingProfileOut">思考能力：选择主模型后自动识别。</div>
-                <div class="row"><label class="check"><input id="setShowThinking" type="checkbox" /> 显示思考过程（可折叠）</label></div>
-                <div class="row"><label>系统提示词</label><textarea id="setSystem" rows="5"></textarea></div>
-              </div>
-
-              <div class="setting-card" id="card-tools">
-                <div class="card-head"><h3>工具与动态参数</h3><span class="muted">bundle + 首次启动下载</span></div>
-                <div class="grid2">
-                  <div class="row"><label>工具包清单 URL</label><input id="setToolPackUrl" type="text" placeholder="https://…/tools.json（留空不联网）" /></div>
-                  <div class="row"><label>工具包最大文件数</label><input id="setToolPackMaxFiles" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>单个工具上限（MB）</label><input id="setToolPackMaxMb" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>扩展工具 schema 上限</label><input id="setToolSchemaLimit" type="number" min="0" step="1" /><span class="unit">核心 6 个始终保留；0=全部扩展工具</span></div>
-                  <div class="row"><label>工具说明字数上限</label><input id="setToolPromptChars" type="number" min="0" step="20" /><span class="unit">0=全文</span></div>
-                  <div class="row"><label>工具输出上限（字）</label><input id="setToolOutCap" type="number" min="0" step="1000" /><span class="unit">0=不截断</span></div>
-                  <div class="row"><label>工具兜底摘要（字）</label><input id="setToolFallbackChars" type="number" min="0" step="500" /><span class="unit">模型空答时直接展示；0=全文</span></div>
-                  <div class="row"><label>工具包下载超时（秒）</label><input id="setToolPackTimeout" type="number" min="1" step="10" /></div>
-                  <div class="row"><label>写入上限（MB）</label><input id="setWriteCap" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="0" step="50" /><span class="unit">0=默认</span></div>
-                  <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>代码大纲最多文件</label><input id="setCodeMaxFiles" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>Repo Map 预算（字）</label><input id="setRepoMapBudget" type="number" min="0" step="2000" /><span class="unit">0=按 ctx 动态推导</span></div>
-                  <div class="row"><label>单次批量编辑上限</label><input id="setMultiEditMaxOps" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>研究档位</label><select id="setResearchPreset"><option value="auto">自动（按机器/模型推荐）</option><option value="fast">快速</option><option value="deep">深度</option><option value="ultra">极致</option></select><span class="unit">可被下方字段覆盖</span></div>
-                  <div class="row"><label>联网说明</label><span class="unit">输入「深度研究」会自动联网，不依赖输入框的「联网」按钮；该按钮只控制普通网页预取。</span></div>
-                  <div class="row"><label>reader 并发</label><input id="setResearchConcurrency" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
-                  <div class="row"><label>缺口补搜轮数</label><input id="setResearchGapRounds" type="number" min="-1" step="1" /><span class="unit">-1=按档位，0=关闭</span></div>
-                  <div class="row"><label>每轮补搜问题</label><input id="setResearchGapQueries" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
-                  <div class="row"><label>研究总预算（字）</label><input id="setResearchBudget" type="number" min="0" step="1000" /><span class="unit">0=按上下文/档位推导</span></div>
-                  <div class="row"><label>研究最大子问题</label><input id="setResearchDepth" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
-                  <div class="row"><label>研究最大来源</label><input id="setResearchSources" type="number" min="0" step="1" /><span class="unit">每个子问题；0=自动</span></div>
-                  <div class="row"><label>研究引用修复轮数</label><input id="setResearchCitationRepair" type="number" min="0" step="1" /><span class="unit">0=只校验不修复</span></div>
-                  <div class="row"><label>研究批判复核轮数</label><input id="setResearchCriticRounds" type="number" min="0" step="1" /><span class="unit">0=关闭；每轮只找无证据断言/矛盾/缺失视角</span></div>
-                  <div class="row"><label>本地知识库证据条数</label><input id="setResearchKbResults" type="number" min="0" step="1" /><span class="unit">0=按子问题数动态推导</span></div>
-                  <div class="row"><label>本地知识库可用于远程模型</label><input id="setResearchKbToRemote" type="checkbox" /><span class="unit">默认关闭，本地资料不出本机</span></div>
-                  <div class="row"><label>研究单页正文字符</label><input id="setResearchPageChars" type="number" min="1" step="500" /></div>
-                  <div class="row"><label>研究抓取字符预算</label><input id="setResearchFetchChars" type="number" min="1" step="1000" /></div>
-                  <div class="row"><label>来源摘录字符</label><input id="setResearchSnippetChars" type="number" min="1" step="100" /></div>
-                  <div class="row"><label>长任务台账注入（字）</label><input id="setTaskLedgerInjectChars" type="number" min="500" step="500" /><span class="unit">0=默认 6000</span></div>
-                  <div class="row"><label>长任务台账目录</label><input id="setTaskLedgerDir" type="text" placeholder="留空=数据目录/tasks" /><span class="unit">支持绝对路径与变量</span></div>
-                </div>
-                <div class="row"><label>MCP 服务器 JSON</label><textarea id="setMcpServers" rows="4" placeholder='[{"name":"filesystem","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","D:\\codeagent"]}]'></textarea></div>
-                <div class="row"><label>MCP 请求超时（秒）</label><input id="setMcpTimeout" type="number" min="1" step="30" /></div>
-                <div class="row"><label class="check"><input id="setTaskLedgerEnabled" type="checkbox" /> 长任务台账（跨轮/跨对话保存目标、计划、验收和检查点）</label></div>
-                <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><button id="btnTaskLedger" class="small-btn">查看长任务台账</button><span class="muted" id="toolListHint"></span></div>
-                <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>
-                <div class="muted">只填可信的 https 清单；远程工具会在本机执行，等同安装插件。</div>
-              </div>
-
-              <div class="setting-card" id="card-exec">
-                <div class="card-head"><h3>执行、媒体与构建</h3><span>高风险能力默认关闭</span></div>
-                <div class="row"><label>JDK 目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setJdkHome" type="text" class="grow" placeholder="JDK 17 根目录，含 bin\java.exe" /><button id="btnPickJdk" class="small-btn" style="white-space:nowrap">选择</button></div></div>
-                <div class="row"><label>Android SDK 目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setAndroidSdk" type="text" class="grow" placeholder="含 build-tools / platforms / platform-tools" /><button id="btnPickSdk" class="small-btn" style="white-space:nowrap">选择</button></div></div>
-                <div class="row"><label>Gradle 缓存目录</label><input id="setGradleHome" type="text" placeholder="可选，留空用默认 ~/.gradle" /></div>
-                <div class="row"><label>运行时资源目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setRuntimeDir" type="text" class="grow" placeholder="可选，留空自动找随包 runtime；含 llama / ffmpeg / asr" /><button id="btnPickRuntime" class="small-btn" style="white-space:nowrap">选择</button><button id="btnClearRuntime" class="small-btn" style="white-space:nowrap">清空</button></div></div>
-                <div class="row"><label>构建工具链</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnToolchainDoctor" class="small-btn">检测构建工具链</button><span id="toolchainDoctorHint" class="muted">检查 JDK / Android SDK / build-tools / platforms / Gradle Wrapper</span></div></div>
-                <pre id="toolchainDoctorOut" class="doctor-out hidden"></pre>
-                <div class="grid2">
-                  <div class="row"><label>下载上限（MB）</label><input id="setDownloadCap" type="number" min="0" step="100" placeholder="0 = 按磁盘余量" /></div>
-                  <div class="row"><label>下载总超时（秒）</label><input id="setDownloadTimeout" type="number" min="0" step="60" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>下载磁盘预留（MB）</label><input id="setDownloadReserve" type="number" min="0" step="128" /><span class="unit">0=不预留</span></div>
-                  <div class="row"><label>模型下载空闲超时（秒）</label><input id="setModelDownloadIdle" type="number" min="0" step="10" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>朗读字数上限</label><input id="setTtsMaxChars" type="number" min="0" step="5000" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>朗读超时（秒）</label><input id="setTtsTimeout" type="number" min="10" step="60" /></div>
-                  <div class="row"><label>代码执行超时（秒）</label><input id="setCodeTimeout" type="number" min="1" step="10" /></div>
-                  <div class="row"><label>测试/构建超时（秒）</label><input id="setTestTimeout" type="number" min="10" step="30" /></div>
-                  <div class="row"><label>代码任务自动修复轮数</label><input id="setCodeTaskRepairAttempts" type="number" min="0" step="1" /><span class="unit">0=只验收不修复</span></div>
-                  <div class="row"><label>Gradle 任务</label><input id="setApkTask" type="text" placeholder="assembleDebug" /></div>
-                  <div class="row"><label>APK 构建超时（秒）</label><input id="setApkTimeout" type="number" min="30" step="30" /></div>
-                  <div class="row"><label>图像生成服务 URL</label><input id="setImageApiUrl" type="text" placeholder="http://127.0.0.1:7860" /></div>
-                  <div class="row"><label>图像服务 Token</label><input id="setImageApiKey" type="text" placeholder="可选 Bearer token" /></div>
-                  <div class="row"><label class="check"><input id="setImageFallback" type="checkbox" /> 未配置本地 SD 时使用免密在线生成（提示词会发到 image.pollinations.ai）</label></div>
-                  <div class="row"><label>在线模型</label><input id="setImageFallbackModel" type="text" placeholder="flux" /></div>
-                  <div class="row"><label>在线生成 Token</label><input id="setImageFallbackKey" type="text" placeholder="可选，免费通道每 45 秒 1 张" /></div>
-                  <div class="row"><label>在线生成超时（秒）</label><input id="setImageTimeout" type="number" min="10" step="10" /></div>
-                  <div class="row"><label class="check"><input id="setImageInfoChartLocal" type="checkbox" /> 中文信息图优先本地排版（PNG，避免在线模型画成照片）</label></div>
-                </div>
-                <div class="grid2">
-                  <div class="row"><label>图像最大边长</label><input id="setImageMaxSide" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>图像最大张数</label><input id="setImageMaxCount" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>SD 最大步数</label><input id="setImageMaxSteps" type="number" min="1" step="10" /></div>
-                  <div class="row"><label>视频最大宽</label><input id="setVideoMaxW" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>视频最大高</label><input id="setVideoMaxH" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>视频最大帧率</label><input id="setVideoMaxFps" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>视频最大秒数</label><input id="setVideoMaxDuration" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>分镜最大张数</label><input id="setVideoMaxScenes" type="number" min="1" step="1" /></div>
-                </div>
-                <div class="row"><label>APK 工程目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setApkDir" type="text" class="grow" placeholder="含 gradlew.bat 的 Android 工程根目录" /><button id="btnPickApkDir" class="small-btn" style="white-space:nowrap">选择</button></div></div>
-                <div class="row"><label>图像模型 / 采样器</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setImageModel" type="text" class="grow" placeholder="模型 checkpoint（可空）" /><input id="setImageSampler" type="text" placeholder="采样器 Euler a" style="max-width:160px" /></div></div>
-                <div class="row"><label class="check"><input id="setAllowCodeExec" type="checkbox" /> 允许沙盒执行项目与代码（高风险，仅在你信任的代码上使用）</label></div>
-                <div class="grid2">
-                  <div class="row"><label class="check"><input id="setSandboxIsolateEnv" type="checkbox" /> 隔离 HOME/TEMP/包缓存，避免污染用户配置</label></div>
-                  <div class="row"><label class="check"><input id="setSandboxTrackChanges" type="checkbox" /> 记录每次执行真实改动/新增/删除的文件</label></div>
-                  <div class="row"><label class="check"><input id="setSandboxBlockNetwork" type="checkbox" /> 拦截常见联网/安装命令（curl、git clone、npm install 等）</label></div>
-                  <div class="row"><label class="check"><input id="setSandboxScrubSecrets" type="checkbox" /> 清除 API Key/Token/密码等敏感环境变量</label></div>
-                  <div class="row"><label>改动扫描文件上限</label><input id="setSandboxTrackLimit" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>单条命令长度上限</label><input id="setSandboxCommandMaxChars" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>内联代码上限（KB）</label><input id="setSandboxMaxCodeKb" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>脚本参数个数上限</label><input id="setSandboxMaxArgs" type="number" min="0" step="10" /><span class="unit">0=不限</span></div>
-                </div>
-                <div class="row"><label>沙盒运行时</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnSandboxDoctor" class="small-btn">检测本机运行时</button><span id="sandboxDoctorHint" class="muted">检测 Node / Python / .NET / Docker / WSL 等是否可用</span></div></div>
-                <pre id="sandboxDoctorOut" class="doctor-out hidden"></pre>
-                <div class="muted">沙盒是工作区级隔离：锁定 cwd 与路径、过滤系统级破坏命令、隔离 HOME/TEMP、回收退出码与改动；仍以当前用户权限运行，不等于虚拟机/容器。每次执行会写本地审计日志。</div>
-              </div>
-
-              <div class="setting-card" id="card-search">
-                <div class="card-head"><h3>联网与检索</h3><span class="muted">多路并发 · 一手源优先</span></div>
-                <div class="grid2">
-                  <div class="row"><label>默认引擎</label><select id="setEngine"><option value="bing">Bing</option><option value="so">360 搜索</option><option value="ddg">DuckDuckGo</option></select></div>
-                  <div class="row"><label>代理</label><input id="setProxy" placeholder="http://127.0.0.1:7890（留空走系统代理）" /></div>
-                  <div class="row"><label>每路翻页</label><input id="setSearchPages" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>最多抓取页</label><input id="setSearchMaxPages" type="number" min="1" step="1" /></div>
-                  <div class="row"><label>GitHub Token</label><input id="setGithubToken" placeholder="可选，提高 API 限额" /></div>
-                  <div class="row"><label>Semantic Scholar Key</label><input id="setSemanticKey" placeholder="可选；不填时该源可能 429，可改用 OpenAlex" /></div>
-                </div>
-                <div class="row"><label>检索通道</label><div class="src-grid">
-                  <label class="check"><input id="srcBing" type="checkbox" /> Bing</label>
-                  <label class="check"><input id="srcSo" type="checkbox" /> 360</label>
-                  <label class="check"><input id="srcDdg" type="checkbox" /> DuckDuckGo</label>
-                  <label class="check"><input id="srcHn" type="checkbox" /> Hacker News</label>
-                  <label class="check"><input id="srcStack" type="checkbox" /> Stack Overflow</label>
-                  <label class="check"><input id="srcGithub" type="checkbox" /> GitHub</label>
-                  <label class="check"><input id="srcArxiv" type="checkbox" /> arXiv</label>
-                  <label class="check"><input id="srcSemantic" type="checkbox" /> Semantic Scholar</label>
-                  <label class="check"><input id="srcOpenalex" type="checkbox" /> OpenAlex</label>
-                  <label class="check"><input id="srcPubmed" type="checkbox" /> PubMed</label>
-                  <label class="check"><input id="srcSearxng" type="checkbox" /> SearXNG（本地元搜索，优先）</label>
-                  <label class="check"><input id="setSearchRss" type="checkbox" /> RSS 补量</label>
-                </div></div>
-                <div class="row"><label>SearXNG 地址</label><input id="setSearxngUrl" type="url" placeholder="http://127.0.0.1:8080" /><span class="unit">留空不启用；填实例根地址</span></div>
-                <div class="row"><label>站点黑名单</label><textarea id="setBlacklist" rows="3" placeholder="每行一个域名或路径片段，例如 360doc.com"></textarea></div>
-                <div class="row"><label class="check"><input id="setAdblock" type="checkbox" /> 浏览器广告拦截（完整 EasyList China）</label></div>
-                <div class="row"><label class="check"><input id="setUseKb" type="checkbox" /> 对话自动使用知识库</label></div>
-                <div class="row actions"><button id="btnCheck" class="small-btn">一键自检</button><button id="btnResearchHealth" class="small-btn">检测检索通道</button><span class="muted" id="checkHint"></span></div>
-                <pre class="check-out" id="checkOut"></pre>
-              </div>
-
-              <div class="setting-card" id="card-workspace">
-                <div class="card-head"><h3>工作区与数据</h3></div>
-                <div class="row"><label>工作区</label><span class="grow path" id="setWorkspace"></span><button id="btnChangeWorkspace" class="small-btn">更改</button></div>
-                <div class="row"><label>工作区来源</label><span class="grow muted" id="setWorkspaceHint"></span></div>
-                <div class="row"><label>路径与资源</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnPathsDoctor" class="small-btn">检测路径与资源</button><span id="pathsDoctorHint" class="muted">按设置 → 环境变量 → 随包目录 → local.properties 动态定位</span></div></div>
-                <pre id="pathsDoctorOut" class="doctor-out hidden"></pre>
-                <div class="row"><label class="check"><input id="setTts" type="checkbox" /> 语音朗读</label></div>
-                <div class="row"><label class="check"><input id="setLocalApi" type="checkbox" /> 开启本地 API</label><span class="muted" id="apiHint"></span></div>
-                <div class="grid2">
-                  <div class="row"><label>API 端口</label><input id="setApiPort" type="number" min="1024" max="65535" step="1" /></div>
-                  <div class="row"><label>API Token</label><input id="setApiToken" type="password" placeholder="可选 Bearer token" /></div>
-                  <div class="row"><label>监听地址</label><input id="setApiHost" type="text" placeholder="0.0.0.0 或 127.0.0.1" /></div>
-                  <div class="row"><label>读取文件上限（MB）</label><input id="setReadCap" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
-                  <div class="row"><label>单页读取字符</label><input id="setReadPageChars" type="number" min="0" step="1000" /><span class="unit">0=整文件</span></div>
-                  <div class="row"><label>备份工作区上限（MB）</label><input id="setBackupCap" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
-                </div>
-                <div class="row"><label class="check"><input id="setAutoStart" type="checkbox" /> 启动时自动加载上次模型</label></div>
-                <div class="row"><label class="check"><input id="setBackupWorkspace" type="checkbox" /> 备份时包含工作区（受上面的上限约束）</label></div>
-                <div class="row actions">
-                  <button id="btnOpenData" class="small-btn">打开数据目录</button>
-                  <button id="btnBackup" class="small-btn">备份</button>
-                  <button id="btnRestore" class="small-btn">导入备份</button>
-                  <button id="btnLogs" class="small-btn">日志</button>
-                </div>
-              </div>
-
-              <div class="setting-card" id="card-kb">
-                <div class="card-head"><h3>知识库</h3><span class="muted" id="kbStats"></span></div>
-                <div class="row actions kb-actions">
-                  <button id="btnAddKbFile" class="small-btn">添加文件（可多选）</button>
-                  <button id="btnAddKbText" class="small-btn">粘贴文本</button>
-                  <button id="btnOpenKbDir" class="small-btn">打开资料目录</button>
-                  <button id="btnClearKb" class="small-btn danger">清空知识库</button>
-                  <button id="btnRefreshKb" class="small-btn">刷新</button>
-                  <input id="kbQuery" class="grow" placeholder="搜索知识库…" />
-                  <button id="btnKbSearch" class="small-btn">搜索</button>
-                </div>
-                <div class="kb-list" id="kbList"></div>
-                <pre class="check-out" id="kbResult"></pre>
-              </div>
-
-              <div class="about-card about-inline">
-                <div class="about-logo">AI</div>
-                <div>
-                  <div class="about-name">AI 码匠 PC <span class="about-ver" id="aboutVer">v0.1.1</span></div>
-                  <div class="about-line">本地推理 · 内置 llama.cpp · 对话 / 代码 / 浏览器 / 知识库</div>
-                  <div class="about-line" id="aboutHw">检测硬件…</div>
-                </div>
-                <div class="about-line muted about-note">模型由用户选择，不设上限</div>
-              </div>
-            </div>
+            <div class="settings-main" id="settingsMain"></div>
           </div>
         </section>
       </main>
@@ -672,7 +217,7 @@
     <div class="status-right">
       <span class="status-item" id="statusWs">工作区 —</span>
       <span class="status-item">Ctrl+K 命令</span>
-      <span class="status-item">llama.cpp · 本地</span>
+      <span class="status-item" id="footEngine">llama.cpp · 本地</span>
       <span class="status-item" id="footVer">v0.1.2</span>
     </div>
   </footer>
@@ -722,9 +267,38 @@
   </div>
 </div>
 
-<div id="toast" class="toast hidden"></div>
-<audio id="ttsAudio" class="hidden"></audio>
+<!-- 文件检查点 -->
+<div class="modal hidden" id="checkpointModal">
+  <div class="modal-card">
+    <div class="modal-head"><h2>文件检查点</h2><button class="icon-btn" data-close="checkpointModal">✕</button></div>
+    <p class="hint" id="checkpointHint">每次工具真正改文件都会留一个快照。选一个检查点即可把当时的文件整体恢复（回滚前会自动再存一份）。</p>
+    <div class="history-list" id="checkpointList"></div>
+  </div>
+</div>
+
+<!-- 请求收据 -->
+<div class="modal hidden" id="receiptModal">
+  <div class="modal-card">
+    <div class="modal-head"><h2>请求收据</h2><button class="icon-btn" data-close="receiptModal">✕</button></div>
+    <p class="hint" id="receiptHint">每次发消息算一个请求，这里能看到这次请求调了哪些工具、各花多久、哪个失败。点一条看明细。</p>
+    <div class="history-list" id="receiptList"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div><audio id="ttsAudio" class="hidden"></audio>
 <script src="../assets/monaco/vs/loader.js"></script>
+<script src="modules/browser.js"></script>
+<script src="modules/knowledge.js"></script>
+<script src="modules/workspace.js"></script>
+<script src="modules/model-library.js"></script>
+<script src="modules/model-roles.js"></script>
+<script src="modules/media-tools.js"></script>
+<script src="modules/chat-render.js"></script>
+<script src="modules/chat-flow.js"></script>
+<script src="modules/settings-form.js"></script>
+<script src="modules/engines.js"></script>
+<script src="modules/sessions.js"></script>
+<script src="boot-panels.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

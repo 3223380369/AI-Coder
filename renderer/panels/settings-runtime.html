@@ -1,0 +1,187 @@
+<!-- 设置 · 引擎、推理参数、工具、执行与媒体 -->
+              <div class="setting-card" id="card-engine">
+                <div class="card-head"><h3>推理引擎</h3><span class="muted">统一接口 · 能力由注册表声明</span></div>
+                <div class="muted" style="margin-bottom:8px">同一套智能体循环只认“角色 + 能力”，不绑死某个后端。本地 llama.cpp 可生成、嵌入、重排、读图；远程 OpenAI 兼容端点只承担生成，文件与命令仍在本机。</div>
+                <div id="engineList" class="engine-grid"><div class="run-empty">读取引擎注册表…</div></div>
+                <div class="engine-subhead"><strong>GPU 运行时包</strong><span class="unit">官方 llama.cpp 完整运行时 · 下载后校验 SHA256 · 可切回 CPU</span></div>
+                <div id="gpuPackList" class="engine-grid"><div class="run-empty">读取 GPU 包清单…</div></div>
+                <div id="gpuPackProgress" class="unit" style="min-height:18px"></div>
+                <div class="row" style="margin-top:10px">
+                  <button id="btnEngineProbe" class="small-btn">探测当前引擎</button>
+                  <span id="engineProbeHint" class="unit">探测只读：本地看运行时与加载状态，远程请求 /models。</span>
+                </div>
+              </div>
+
+              <div class="setting-card" id="card-inference">
+                <div class="card-head"><h3>推理参数</h3><span class="muted">全部可覆盖，不设人为上限</span></div>
+                <div class="grid2">
+                  <div class="row"><label>上下文长度</label><input id="setCtx" type="number" min="0" step="512" /><span class="unit">0=按模型与内存自动</span></div>
+                  <div class="row"><label>GPU 层数</label><input id="setGpu" type="number" step="1" /><span class="unit">-1=自动（有可用后端才全 offload）</span></div>
+                  <div class="row"><label>CPU 线程</label><input id="setThreads" type="number" step="1" /><span class="unit">0=智能（物理核+2）· -1=全部逻辑核</span></div>
+                  <div class="row"><label>批大小</label><input id="setBatch" type="number" min="0" step="64" /><span class="unit">0=自动</span></div>
+                  <div class="row"><label>温度</label><input id="setTemp" type="number" step="0.01" min="0" max="2" /></div>
+                  <div class="row"><label>Top P</label><input id="setTopP" type="number" step="0.01" min="0" max="1" /></div>
+                  <div class="row"><label>Top K</label><input id="setTopK" type="number" step="1" min="0" /></div>
+                  <div class="row"><label>重复惩罚</label><input id="setRepeat" type="number" step="0.01" min="0" /></div>
+                  <div class="row"><label>最大生成</label><input id="setMaxTokens" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>思考模式</label><select id="setThinkingMode"><option value="auto">自动（跟随模型默认）</option><option value="on">强制开启</option><option value="off">关闭思考</option></select><span class="unit">按模型模板能力映射</span></div>
+                  <div class="row"><label>思考预算</label><select id="setThinkingBudgetPreset"><option value="auto">自动推荐</option><option value="off">关闭（0）</option><option value="minimal">极简 256</option><option value="low">低 1024</option><option value="medium">中 2048</option><option value="high">高 4096</option><option value="xhigh">极高 8192</option><option value="max">不限 -1</option><option value="custom">自定义</option></select><span id="thinkingBudgetHint" class="unit">自动</span></div>
+                  <div class="row" id="reasoningBudgetCustomRow"><label>自定义预算</label><input id="setReasoningBudget" type="number" min="-1" step="128" /><span class="unit">tokens；-1=不限</span></div>
+                  <div class="row"><label>推理强度</label><select id="setReasoningEffort"><option value="default">模型默认</option><option value="minimal">极简</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">极高</option><option value="max">最大</option></select><span id="thinkingEffortHint" class="unit"></span></div>
+                  <div class="row"><label class="check"><input id="setReasoningPreserve" type="checkbox" /> 跨轮保留思考（只有部分模板支持，会增加上下文）</label></div>
+                  <div class="row"><label>空回答重试预算</label><input id="setMinAnswerTokens" type="number" min="0" step="128" /><span class="unit">0=关闭</span></div>
+                  <div class="row"><label>智能体步数</label><input id="setAgentSteps" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>上下文填充率</label><input id="setContextFill" type="number" min="0.1" max="1" step="0.01" /><span class="unit">0.9=90%</span></div>
+                  <div class="row"><label>上下文告警阈值（%）</label><input id="setCtxWarnPct" type="number" min="1" max="100" step="1" /><span class="unit">占用超此值状态栏变色；默认 85</span></div>
+                  <div class="row"><label>检查点保留个数</label><input id="setCheckpointKeep" type="number" min="1" max="500" step="1" /><span class="unit">每个工作区保留最近几次工具改动；默认 50</span></div>
+                  <div class="row"><label>工具收据保留天数</label><input id="setReceiptKeepDays" type="number" min="1" max="365" step="1" /><span class="unit">过期收据自动清理；默认 14</span></div>
+                  <div class="row"><label>系统/工具保留 tokens</label><input id="setPromptReserve" type="number" min="0" step="128" /></div>
+                  <div class="row"><label>单条消息占预算比例</label><input id="setSingleRatio" type="number" min="0.1" max="1" step="0.05" /></div>
+                  <div class="row"><label>长期摘要占上下文比例</label><input id="setMemorySummaryRatio" type="number" min="0.01" max="0.5" step="0.01" /><span class="unit">0.2=20%</span></div>
+                  <div class="row"><label>长对话摘要触发条数</label><input id="setMemoryCompactAfter" type="number" min="0" step="4" /><span class="unit">0=只按上下文预算</span></div>
+                </div>
+                <div class="row"><label class="check"><input id="setMemorySummary" type="checkbox" /> 长对话压缩摘要（保留早期目标/决定/文件，不静默丢弃）</label></div>
+                <div class="row" id="thinkingProfileOut">思考能力：选择主模型后自动识别。</div>
+                <div class="row"><label class="check"><input id="setShowThinking" type="checkbox" /> 显示思考过程（可折叠）</label></div>
+                <div class="row"><label>系统提示词</label><textarea id="setSystem" rows="5"></textarea></div>
+              </div>
+
+              <div class="setting-card" id="card-tools">
+                <div class="card-head"><h3>工具与动态参数</h3><span class="muted">bundle + 首次启动下载</span></div>
+                <div class="grid2">
+                  <div class="row"><label>工具包清单 URL</label><input id="setToolPackUrl" type="text" placeholder="https://…/tools.json（留空不联网）" /></div>
+                  <div class="row"><label>工具包最大文件数</label><input id="setToolPackMaxFiles" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>单个工具上限（MB）</label><input id="setToolPackMaxMb" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>扩展工具 schema 上限</label><input id="setToolSchemaLimit" type="number" min="0" step="1" /><span class="unit">核心 6 个始终保留；0=全部扩展工具</span></div>
+                  <div class="row"><label>工具说明字数上限</label><input id="setToolPromptChars" type="number" min="0" step="20" /><span class="unit">0=全文</span></div>
+                  <div class="row"><label>工具输出上限（字）</label><input id="setToolOutCap" type="number" min="0" step="1000" /><span class="unit">0=不截断</span></div>
+                  <div class="row"><label>工具兜底摘要（字）</label><input id="setToolFallbackChars" type="number" min="0" step="500" /><span class="unit">模型空答时直接展示；0=全文</span></div>
+                  <div class="row"><label>工具包下载超时（秒）</label><input id="setToolPackTimeout" type="number" min="1" step="10" /></div>
+                  <div class="row"><label>写入上限（MB）</label><input id="setWriteCap" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="0" step="50" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>代码大纲最多文件</label><input id="setCodeMaxFiles" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>Repo Map 预算（字）</label><input id="setRepoMapBudget" type="number" min="0" step="2000" /><span class="unit">0=按 ctx 动态推导</span></div>
+                  <div class="row"><label>单次批量编辑上限</label><input id="setMultiEditMaxOps" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>研究档位</label><select id="setResearchPreset"><option value="auto">自动（按机器/模型推荐）</option><option value="fast">快速</option><option value="deep">深度</option><option value="ultra">极致</option></select><span class="unit">可被下方字段覆盖</span></div>
+                  <div class="row"><label>联网说明</label><span class="unit">输入「深度研究」会自动联网，不依赖输入框的「联网」按钮；该按钮只控制普通网页预取。</span></div>
+                  <div class="row"><label>reader 并发</label><input id="setResearchConcurrency" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
+                  <div class="row"><label>缺口补搜轮数</label><input id="setResearchGapRounds" type="number" min="-1" step="1" /><span class="unit">-1=按档位，0=关闭</span></div>
+                  <div class="row"><label>每轮补搜问题</label><input id="setResearchGapQueries" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
+                  <div class="row"><label>研究总预算（字）</label><input id="setResearchBudget" type="number" min="0" step="1000" /><span class="unit">0=按上下文/档位推导</span></div>
+                  <div class="row"><label>研究最大子问题</label><input id="setResearchDepth" type="number" min="0" step="1" /><span class="unit">0=按档位动态推导</span></div>
+                  <div class="row"><label>研究最大来源</label><input id="setResearchSources" type="number" min="0" step="1" /><span class="unit">每个子问题；0=自动</span></div>
+                  <div class="row"><label>研究引用修复轮数</label><input id="setResearchCitationRepair" type="number" min="0" step="1" /><span class="unit">0=只校验不修复</span></div>
+                  <div class="row"><label>研究批判复核轮数</label><input id="setResearchCriticRounds" type="number" min="0" step="1" /><span class="unit">0=关闭；每轮只找无证据断言/矛盾/缺失视角</span></div>
+                  <div class="row"><label>本地知识库证据条数</label><input id="setResearchKbResults" type="number" min="0" step="1" /><span class="unit">0=按子问题数动态推导</span></div>
+                  <div class="row"><label>本地知识库可用于远程模型</label><input id="setResearchKbToRemote" type="checkbox" /><span class="unit">默认关闭，本地资料不出本机</span></div>
+                  <div class="row"><label>研究单页正文字符</label><input id="setResearchPageChars" type="number" min="1" step="500" /></div>
+                  <div class="row"><label>研究抓取字符预算</label><input id="setResearchFetchChars" type="number" min="1" step="1000" /></div>
+                  <div class="row"><label>来源摘录字符</label><input id="setResearchSnippetChars" type="number" min="1" step="100" /></div>
+                  <div class="row"><label>长任务台账注入（字）</label><input id="setTaskLedgerInjectChars" type="number" min="500" step="500" /><span class="unit">0=默认 6000</span></div>
+                  <div class="row"><label>长任务台账目录</label><input id="setTaskLedgerDir" type="text" placeholder="留空=数据目录/tasks" /><span class="unit">支持绝对路径与变量</span></div>
+                </div>
+                <div class="row"><label>MCP 服务器 JSON</label><textarea id="setMcpServers" rows="4" placeholder='本机命令：[{"name":"filesystem","command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","D:\\codeagent"]}]；远程端点：[{"name":"远端","url":"https://example.com/mcp","headers":{"Authorization":"Bearer 你的令牌"}}]'></textarea></div>
+                <div class="muted" style="font-size:12px;line-height:1.7">远程端点用 url（http/https）走网络传输，可带自定义请求头；本机命令仍用 command。两类服务器的工具都默认逐次询问，弹窗会标出这次属于只读 / 联网 / 写文件 / 执行命令 / 删除，其中只有只读类可以一键放行整台服务器。</div>
+                <div class="row"><label>MCP 请求超时（秒）</label><input id="setMcpTimeout" type="number" min="1" step="30" /></div>
+                <div class="row"><button id="btnMcpAllow" class="small-btn">查看 MCP 审批记录</button><button id="btnMcpAllowClear" class="small-btn">清空本项目</button><button id="btnMcpSelfTest" class="small-btn">走一次真实审批（自检）</button><button id="btnMcpProbe" class="small-btn">按已保存配置连一次</button></div>
+                <div class="muted" id="mcpProbeBox" style="white-space:pre-wrap;line-height:1.8;font-size:12px"></div>
+                <div class="muted" id="mcpSelfTestBox" style="white-space:pre-wrap;line-height:1.8;font-size:12px"></div>
+                <div class="row"><span class="muted">外部工具首次调用会弹窗确认，并按项目记住</span></div>
+                <div class="muted" id="mcpAllowBox" style="white-space:pre-wrap;line-height:1.8;font-size:12px"></div>
+                <div class="row"><label class="check"><input id="setTaskLedgerEnabled" type="checkbox" /> 长任务台账（跨轮/跨对话保存目标、计划、验收和检查点）</label></div>
+                <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><button id="btnTaskLedger" class="small-btn">查看长任务台账</button><span class="muted" id="toolListHint"></span></div>
+                <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>
+                <div class="muted">只填可信的 https 清单；远程工具会在本机执行，等同安装插件。</div>
+              </div>
+
+              <div class="setting-card" id="card-skills">
+                <div class="card-head"><h3>技能包</h3><span>本地目录，不联网</span></div>
+                <div class="row"><label class="check"><input id="setSkillPackEnabled" type="checkbox" /> 把已装技能的名字和用途放进对话上下文</label></div>
+                <div class="row"><label>注入条数上限</label><input id="setSkillPromptLimit" type="number" min="0" step="1" /><span class="unit">0=全部</span></div>
+                <div class="row"><label>每条用途字数</label><input id="setSkillPromptChars" type="number" min="0" step="20" /><span class="unit">0=全文</span></div>
+                <div class="row">
+                  <button id="btnSkillImportDir" class="small-btn">导入技能目录</button>
+                  <button id="btnSkillImportZip" class="small-btn">导入技能压缩包</button>
+                  <button id="btnSkillImportFile" class="small-btn">导入单个说明文件</button>
+                  <button id="btnSkillOpenRoot" class="small-btn">打开技能目录</button>
+                  <button id="btnSkillRefresh" class="small-btn">刷新</button>
+                </div>
+                <div class="muted" id="skillHint" style="line-height:1.8"></div>
+                <div id="skillList" style="display:flex;flex-direction:column;gap:8px;margin-top:6px"></div>
+                <div class="muted">技能里带的脚本不会自动执行；用的时候仍走沙盒，受路径锁、命令过滤和审计约束。</div>
+              </div>
+
+              <div class="setting-card" id="card-exec">
+                <div class="card-head"><h3>执行、媒体与构建</h3><span>高风险能力默认关闭</span></div>
+                <div class="row"><label>JDK 目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setJdkHome" type="text" class="grow" placeholder="JDK 17 根目录，含 bin\java.exe" /><button id="btnPickJdk" class="small-btn" style="white-space:nowrap">选择</button></div></div>
+                <div class="row"><label>Android SDK 目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setAndroidSdk" type="text" class="grow" placeholder="含 build-tools / platforms / platform-tools" /><button id="btnPickSdk" class="small-btn" style="white-space:nowrap">选择</button></div></div>
+                <div class="row"><label>Gradle 缓存目录</label><input id="setGradleHome" type="text" placeholder="可选，留空用默认 ~/.gradle" /></div>
+                <div class="row"><label>运行时资源目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setRuntimeDir" type="text" class="grow" placeholder="可选，留空自动找随包 runtime；含 llama / ffmpeg / asr" /><button id="btnPickRuntime" class="small-btn" style="white-space:nowrap">选择</button><button id="btnClearRuntime" class="small-btn" style="white-space:nowrap">清空</button></div></div>
+                <div class="row"><label>构建工具链</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnToolchainDoctor" class="small-btn">检测构建工具链</button><span id="toolchainDoctorHint" class="muted">检查 JDK / Android SDK / build-tools / platforms / Gradle Wrapper</span></div></div>
+                <pre id="toolchainDoctorOut" class="doctor-out hidden"></pre>
+                <div class="row"><label>容器执行</label>
+                  <select id="setContainerBackend">
+                    <option value="auto">自动（有 Docker/Podman/WSL 里的 Docker 就用）</option>
+                    <option value="docker">只用 Docker</option>
+                    <option value="wsl-docker">只用 WSL 里的 Docker</option>
+                    <option value="podman">只用 Podman</option>
+                    <option value="off">关闭，只用工作区沙盒</option>
+                  </select>
+                </div>
+                <div class="row"><label>容器镜像</label><input id="setContainerImage" type="text" placeholder="留空则不启用；例如 node:20-slim（需本机已有，不会自动拉取）" /></div>
+                <div class="row"><label>后端状态</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnContainerDoctor" class="small-btn">检测容器后端</button><span id="containerDoctorHint" class="muted">看本机到底有没有能用的容器运行时</span></div></div>
+                <pre id="containerDoctorOut" class="doctor-out hidden"></pre>
+                <div class="row"><label class="check"><input id="setContainerNetwork" type="checkbox" /> 容器内允许联网（默认断网，只挂载工作区）</label></div>
+                <div class="row"><label>容器额外参数</label><input id="setContainerArgs" type="text" placeholder="可选，例如 --memory 2g --cpus 2；不填就不限制" /></div>
+                <div class="row"><label>换机自备</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnContainerProvision" class="small-btn">准备容器环境</button><span id="containerProvisionHint" class="muted">把程序拿到新电脑后点这里：自动装好子系统发行版、容器引擎和基础镜像，不用另装 Docker，也不用联网拉镜像</span></div></div>
+                <pre id="containerProvisionOut" class="doctor-out hidden"></pre>
+                <div class="row"><label>本机验收</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnAcceptance" class="small-btn">生成本机验收报告</button><span id="acceptanceHint" class="muted">换机器后点一次：查硬件、推理引擎、模型、语音、容器，报告写到工作区</span></div></div>
+                <pre id="acceptanceOut" class="doctor-out hidden"></pre>
+                <div class="grid2">
+                  <div class="row"><label>下载上限（MB）</label><input id="setDownloadCap" type="number" min="0" step="100" placeholder="0 = 按磁盘余量" /></div>
+                  <div class="row"><label>下载总超时（秒）</label><input id="setDownloadTimeout" type="number" min="0" step="60" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>下载磁盘预留（MB）</label><input id="setDownloadReserve" type="number" min="0" step="128" /><span class="unit">0=不预留</span></div>
+                  <div class="row"><label>模型下载空闲超时（秒）</label><input id="setModelDownloadIdle" type="number" min="0" step="10" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>朗读字数上限</label><input id="setTtsMaxChars" type="number" min="0" step="5000" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>朗读超时（秒）</label><input id="setTtsTimeout" type="number" min="10" step="60" /></div>
+                  <div class="row"><label>代码执行超时（秒）</label><input id="setCodeTimeout" type="number" min="1" step="10" /></div>
+                  <div class="row"><label>测试/构建超时（秒）</label><input id="setTestTimeout" type="number" min="10" step="30" /></div>
+                  <div class="row"><label>代码任务自动修复轮数</label><input id="setCodeTaskRepairAttempts" type="number" min="0" step="1" /><span class="unit">0=只验收不修复</span></div>
+                  <div class="row"><label>Gradle 任务</label><input id="setApkTask" type="text" placeholder="assembleDebug" /></div>
+                  <div class="row"><label>APK 构建超时（秒）</label><input id="setApkTimeout" type="number" min="30" step="30" /></div>
+                  <div class="row"><label>图像生成服务 URL</label><input id="setImageApiUrl" type="text" placeholder="http://127.0.0.1:7860" /></div>
+                  <div class="row"><label>图像服务 Token</label><input id="setImageApiKey" type="text" placeholder="可选 Bearer token" /></div>
+                  <div class="row"><label class="check"><input id="setImageFallback" type="checkbox" /> 未配置本地 SD 时使用免密在线生成（提示词会发到 image.pollinations.ai）</label></div>
+                  <div class="row"><label>在线模型</label><input id="setImageFallbackModel" type="text" placeholder="flux" /></div>
+                  <div class="row"><label>在线生成 Token</label><input id="setImageFallbackKey" type="text" placeholder="可选，免费通道每 45 秒 1 张" /></div>
+                  <div class="row"><label>在线生成超时（秒）</label><input id="setImageTimeout" type="number" min="10" step="10" /></div>
+                  <div class="row"><label class="check"><input id="setImageInfoChartLocal" type="checkbox" /> 中文信息图优先本地排版（PNG，避免在线模型画成照片）</label></div>
+                </div>
+                <div class="grid2">
+                  <div class="row"><label>图像最大边长</label><input id="setImageMaxSide" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>图像最大张数</label><input id="setImageMaxCount" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>SD 最大步数</label><input id="setImageMaxSteps" type="number" min="1" step="10" /></div>
+                  <div class="row"><label>视频最大宽</label><input id="setVideoMaxW" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>视频最大高</label><input id="setVideoMaxH" type="number" min="0" step="64" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>视频最大帧率</label><input id="setVideoMaxFps" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>视频最大秒数</label><input id="setVideoMaxDuration" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>分镜最大张数</label><input id="setVideoMaxScenes" type="number" min="1" step="1" /></div>
+                </div>
+                <div class="row"><label>APK 工程目录</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setApkDir" type="text" class="grow" placeholder="含 gradlew.bat 的 Android 工程根目录" /><button id="btnPickApkDir" class="small-btn" style="white-space:nowrap">选择</button></div></div>
+                <div class="row"><label>图像模型 / 采样器</label><div style="display:flex;gap:6px;flex:1;min-width:0"><input id="setImageModel" type="text" class="grow" placeholder="模型 checkpoint（可空）" /><input id="setImageSampler" type="text" placeholder="采样器 Euler a" style="max-width:160px" /></div></div>
+                <div class="row"><label class="check"><input id="setAllowCodeExec" type="checkbox" /> 允许沙盒执行项目与代码（高风险，仅在你信任的代码上使用）</label></div>
+                <div class="grid2">
+                  <div class="row"><label class="check"><input id="setSandboxIsolateEnv" type="checkbox" /> 隔离 HOME/TEMP/包缓存，避免污染用户配置</label></div>
+                  <div class="row"><label class="check"><input id="setSandboxTrackChanges" type="checkbox" /> 记录每次执行真实改动/新增/删除的文件</label></div>
+                  <div class="row"><label class="check"><input id="setSandboxBlockNetwork" type="checkbox" /> 拦截常见联网/安装命令（curl、git clone、npm install 等）</label></div>
+                  <div class="row"><label class="check"><input id="setSandboxScrubSecrets" type="checkbox" /> 清除 API Key/Token/密码等敏感环境变量</label></div>
+                  <div class="row"><label>改动扫描文件上限</label><input id="setSandboxTrackLimit" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>单条命令长度上限</label><input id="setSandboxCommandMaxChars" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>内联代码上限（KB）</label><input id="setSandboxMaxCodeKb" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>脚本参数个数上限</label><input id="setSandboxMaxArgs" type="number" min="0" step="10" /><span class="unit">0=不限</span></div>
+                </div>
+                <div class="row"><label>沙盒运行时</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnSandboxDoctor" class="small-btn">检测本机运行时</button><span id="sandboxDoctorHint" class="muted">检测 Node / Python / .NET / Docker / WSL 等是否可用</span></div></div>
+                <pre id="sandboxDoctorOut" class="doctor-out hidden"></pre>
+                <div class="muted">沙盒是工作区级隔离：锁定 cwd 与路径、过滤系统级破坏命令、隔离 HOME/TEMP、回收退出码与改动；仍以当前用户权限运行，不等于虚拟机/容器。每次执行会写本地审计日志。</div>
+              </div>

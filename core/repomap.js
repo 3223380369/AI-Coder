@@ -4,6 +4,7 @@
 // No native/tree-sitter dependency, so it works on a fresh Windows machine.
 const fs = require('fs');
 const path = require('path');
+const indexCache = require('./index-cache');
 
 const CODE_EXT = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py', '.java', '.kt', '.kts',
@@ -176,9 +177,41 @@ function build(root, opts) {
   const files = Array.isArray(opts.files) ? opts.files : [];
   const fileSet = new Set(files.map(f => path.resolve(f)));
   const scanned = [];
-  for (const f of files) {
-    const s = scanFile(f);
-    if (s) scanned.push(s);
+  let cacheInfo = null;
+  if (opts.cache === false) {
+    for (const f of files) {
+      const s = scanFile(f);
+      if (s) scanned.push(s);
+    }
+  } else {
+    // 增量：指纹没变就直接复用上次解析结果，只重扫新增和改动过的文件。
+    const prior = indexCache.load(root, opts);
+    const nextMap = {};
+    let reused = 0;
+    let rescanned = 0;
+    for (const f of files) {
+      let st;
+      try { st = fs.statSync(f); } catch (_) { continue; }
+      const rel = path.relative(root, f).replace(/\\/g, '/');
+      const fp = indexCache.fingerprint(st);
+      const old = prior.files[rel];
+      if (old && old.fp === fp && old.lang) {
+        const dec = indexCache.decodeEntry(old, f);
+        dec.fp = fp;
+        scanned.push(dec);
+        nextMap[rel] = old;
+        reused++;
+        continue;
+      }
+      const s = scanFile(f);
+      if (!s) continue;
+      s.fp = fp;
+      scanned.push(s);
+      nextMap[rel] = indexCache.encodeEntry(s);
+      rescanned++;
+    }
+    const saved = indexCache.save(root, nextMap, opts);
+    cacheInfo = { reused, rescanned, hit: prior.hit, saved: !!saved.ok, cacheFile: saved.path, removed: Object.keys(prior.files).filter(k => !nextMap[k]).length };
   }
   const globalFreq = new Map();
   for (const f of scanned) {
@@ -221,7 +254,7 @@ function build(root, opts) {
   for (const f of scanned) for (const s of f.symbols) symbolFreq.push({ name: s.name, kind: s.kind, rel: path.relative(root, f.abs).replace(/\\/g, '/'), freq: globalFreq.get(s.name) || 0, line: s.line });
   symbolFreq.sort((a, b) => b.freq - a.freq || a.name.localeCompare(b.name));
 
-  return { files: scanned.length, symbols: symbolFreq.length, edges: Array.from(inbound.values()).reduce((a, b) => a + b, 0), rows, symbolFreq };
+  return { files: scanned.length, symbols: symbolFreq.length, edges: Array.from(inbound.values()).reduce((a, b) => a + b, 0), rows, symbolFreq, cache: cacheInfo };
 }
 
 function render(built, opts) {

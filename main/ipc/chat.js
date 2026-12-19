@@ -1,0 +1,525 @@
+'use strict';
+
+const heavyBudget = require('../../core/heavy-budget');
+const receipts = require('../../core/tool-receipts');
+const toolAssert = require('../../core/tool-assert');
+
+// 对话 IPC：一次对话的检索、知识库、研究、长任务编排、流式回传与中止。
+// 主进程只负责注入服务与状态，不在这里重新创建模型或窗口。
+
+function registerChatIpc({
+  ipcMain, store, path, fs, dialog,
+  getWin, getChatSvc, startChat, ensureChat, ensureRerank,
+  growChatContext, chatBase, embedBase,
+  models, agent, research, deepResearch, kb, intent,
+  contextPlan, orchestrator, auxModel, enginePacks,
+  fetchText, tzFor, plainMath, kbRefs, dataDir,
+  outsideWriteApproved, aborts,
+}) {
+  ipcMain.handle('chat:send', async (e, payload) => {
+    const win = getWin();
+    if (!payload || (typeof payload.text !== 'string' && !(Array.isArray(payload.attachments) && payload.attachments.length))) {
+      return { id: (payload && payload.id) || ('r' + Date.now()), error: '请求格式错误：缺少 text' };
+    }
+    const id = payload.id || ('r' + Date.now());
+    const s = store.getSettings();
+    // 收据与轨迹在 try 外声明：finally 里要用到，块级作用域跨不过去。
+    const runId = receipts.newRunId();
+    const turnStartedAt = Date.now();
+    let toolLog = [];
+    let base = chatBase();
+    try {
+      if (s.provider === 'remote' && s.remoteBase) {
+        base = s.remoteBase.replace(/\/+$/, '');
+      } else {
+        base = await ensureChat();
+      }
+      if (!base) throw new Error('模型没有启动，去设置里加载模型');
+      const tz = tzFor(payload.text);
+      let extra = '\n\n[系统时间]\n当前本机时间：' + new Intl.DateTimeFormat('zh-CN', {
+        timeZone: tz.zone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false,
+      }).format(new Date()) + `（${tz.label}，时区 ${tz.zone}）。日期/时间类问题以这个时间为准。`
+        + '\n\n[格式] 数学与价格换算不要使用 LaTeX、$、\\frac、\\text；直接用普通文字和 × ÷ ≈ 写出来。';
+      let sources = [];
+      let researchResult = null;
+      let researchContext = '';
+      let directLocalSources = [];
+      let researchDone = false;
+      let quickFact = false;
+      // 纯时间问题不需要联网：早上问“纽约现在几点”时不能拿北京时间硬答。
+      const timeOnly = /现在几点|几点|现在时间|当前时间|今天几号|今天星期几|今天日期|日期是|星期几/i.test(payload.text);
+      if (timeOnly) quickFact = true;
+      // 本地代码/项目任务不应该因为“联网”开关被提前抓网页：会污染上下文，还会让模型误以为这是公网检索。
+      // 但用户在同一轮明确要求查最新资料/官方文档/开源实现时，仍允许联网预取。
+      const scenario = intent.classify(payload.text);
+      const localOnly = scenario.localCode && !scenario.web && !scenario.visual && !scenario.video && !scenario.audio;
+      const localMedia = scenario.localCode && !scenario.web && (scenario.visual || scenario.video || scenario.audio);
+      // 明确点名“深度研究”时必须直接走多子问题研究链；不能让普通网页预取先跑，
+      // 否则会先花几分钟抓一堆泛化网页，再把 researchDone 置真，导致真正的 deep_research 被跳过。
+      const explicitDeepInput = /\bdeep_research\b|深度研究|多源研究/i.test(payload.text);
+      const wantResearch = !explicitDeepInput && (scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text))));
+      // 本地重排只在真正需要检索时启动，避免每次“你好”都加载 0.6B 重排模型。
+      if (wantResearch && !s.rerankUrl && s.rerankModel && s.rerankAutoStart !== false) {
+        try {
+          const base = await ensureRerank();
+          if (base) s.rerankUrl = base + '/rerank';
+        } catch (e) {
+          console.warn('[rerank]', e.message);
+        }
+      }
+      if (wantResearch) {
+        const ctxTokens = models.effectiveCtx(s, 16384);
+        // 混合任务只把真正的网页检索部分交给检索器；不要把“扫描项目结构”整句当搜索词。
+        const researchText = scenario.web ? intent.extractWebQuery(payload.text) : payload.text;
+        // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
+        // 这样既不会把无关网页塞进上下文，也不会让用户等几分钟才看到第一句回答。
+        const quickFinance = /金价|黄金|银价|白银|xau|xag/i.test(payload.text);
+        const quickExchange = !quickFinance && /美元兑人民币|美元.*人民币|usd.*cny|人民币兑美元/i.test(payload.text);
+        const quickWeather = !quickFinance && !quickExchange && /天气|气温|下雨|降雨|温度|晴天|阴天/i.test(payload.text);
+        const quickDate = !quickFinance && !quickExchange && !quickWeather && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
+        quickFact = quickFinance || quickExchange || quickWeather || quickDate;
+        const r = quickFact
+          ? await research.collect(researchText, {
+            fetchText, settings: s, sources: [],
+            maxPages: 1, pages: 1, budget: 4000, siteBlacklist: s.siteBlacklist,
+            financeOnly: quickFinance || quickExchange || quickWeather,
+          })
+          : await research.collect(researchText, {
+            fetchText, settings: s, sources: s.searchSources,
+            maxPages: Math.max(1, Number(s.searchMaxPages) || 5),
+            pages: Math.max(1, Number(s.searchPages) || 3),
+            budget: Math.max(12000, ctxTokens * 2), siteBlacklist: s.siteBlacklist,
+          });
+        sources = r.items;
+        researchResult = r;
+        if (quickExchange) extra += '\n\n[汇率来源规则] 本轮汇率资料来自 Frankfurter（欧洲央行参考汇率），不是中国人民银行中间价或外汇交易中心报价；回答里不要写错机构名。';
+        if (quickWeather) extra += '\n\n[天气来源规则] 本轮天气资料来自 Open-Meteo 实时接口；回答里不要写成中国气象局官方预报。';
+        if (quickFact) researchDone = true;
+        if (r.items.length) {
+          researchDone = true;
+          const sourceText = research.sourceBlock(r.items, {
+            maxCharsPerItem: Number(s.researchSnippetChars) || 1200,
+            maxBytes: Math.max(5000, Math.round(models.effectiveCtx(s, 16384) * 0.85)),
+          });
+          extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n这些资料已经由系统检索完成，直接基于上面的资料作答，不要再调用 search_web 或 deep_research；回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
+          researchContext = sourceText;
+        } else if (quickDate) {
+          researchDone = true;
+          extra += '\n\n[日期规则]\n日期问题直接使用上面的[系统时间]，不要再去搜索网页，也不要编制农历/节日信息（除非资料里明确写了）。';
+        } else if (quickWeather) {
+          researchDone = true;
+          extra += '\n\n[天气规则]\n本轮天气接口没有返回可用城市数据。请直接说明“没有解析到具体城市或天气接口暂时不可用”，不要编造气温和降水。';
+        } else if (quickFinance || quickExchange) {
+          researchDone = true;
+          extra += '\n\n[行情规则]\n实时行情接口本轮没有返回可用数据。请直接说明“实时行情接口暂时没有返回数据”，日期仍以[系统时间]为准；不要用旧网页价格充数，也不要编造价格。';
+        } else {
+          extra += '\n\n[联网检索]\n本轮没有抓到可用资料。请直接说明“没有检索到可用结果”，不要编造来源。';
+        }
+        if (win) win.webContents.send('chat:event', { id, type: 'research', items: r.items, health: r.ledger.sources, issues: r.issues });
+      }
+      let kbHits = [];
+      if (payload.useKb && s.useKb) {
+        const hits = kb.search(payload.text, embedBase(), 4);
+        kbHits = hits;
+        if (hits.length) {
+          extra += '\n\n[本地知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}${h.doc.source ? '（' + h.doc.source + '）' : ''}\n${h.text}`).join('\n\n')
+            + '\n\n回答时用 [K1] [K2] 标注对应的知识库资料；知识库没有写到的内容不要编造。';
+        }
+      }
+      const ctrl = new AbortController();
+      aborts.set(id, ctrl);
+      // 用户明确点名 deep_research/深度研究时，直接走研究子智能体链，不再让主模型自行选工具：
+      // 小模型在“研究”这种长任务上容易误选 run_command/read_file，反复失败后正文为空。
+      const explicitDeep = !researchDone && explicitDeepInput;
+      if (explicitDeep && !s.rerankUrl && s.rerankModel && s.rerankAutoStart !== false) {
+        try {
+          const base = await ensureRerank();
+          if (base) s.rerankUrl = base + '/rerank';
+        } catch (e) {
+          console.warn('[rerank]', e.message);
+        }
+      }
+      let directResearch = null;
+      if (explicitDeep) {
+        if (win) win.webContents.send('chat:event', {
+          id, type: 'tool', tool: { id: 'deep_research', name: 'deep_research', result: null, label: '启动研究链' },
+        });
+        try {
+          directResearch = await deepResearch.run(
+            {
+              question: payload.text.replace(/\bdeep_research\b/ig, '').trim() || payload.text,
+              // 研究深度/来源数完全取用户设置，不在代码里写死 3 个子问题、6 条来源。
+              depth: Number(s.deepResearchDepth) > 0 ? Number(s.deepResearchDepth) : undefined,
+              max_sources: Number(s.deepResearchSources) > 0 ? Number(s.deepResearchSources) : undefined,
+            },
+            {
+              base,
+              settings: s,
+              signal: ctrl.signal,
+              fetchText,
+              complete: async (b, messages, overrides, sig) => {
+                const rr = await agent.streamChat({
+                  base: b,
+                  messages,
+                  settings: Object.assign({}, s, overrides || {}),
+                  signal: sig || ctrl.signal,
+                  tools: null,
+                  onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+                });
+                return rr.text || '';
+              },
+            },
+          );
+          if (directResearch) {
+            sources = Array.isArray(directResearch.sources) ? directResearch.sources : [];
+            directLocalSources = Array.isArray(directResearch.localSources) ? directResearch.localSources : [];
+            if (directResearch.ledger) researchResult = { ledger: directResearch.ledger, items: sources, localSources: directLocalSources };
+            researchContext = String(directResearch.output || '').trim();
+          }
+          if (win) win.webContents.send('chat:event', {
+            id, type: 'tool', tool: {
+              id: 'deep_research', name: 'deep_research',
+              result: { ok: !!directResearch.ok, output: String(directResearch.output || '').slice(0, 1600) },
+              label: '研究链完成',
+            },
+          });
+        } catch (e) {
+          directResearch = { ok: false, output: '研究链启动失败：' + (e.message || e) };
+          if (win) win.webContents.send('chat:event', {
+            id, type: 'tool', tool: { id: 'deep_research', name: 'deep_research', result: { ok: false, output: directResearch.output }, label: '研究链失败' },
+          });
+        }
+      }
+      let userContent = payload.text;
+      if (payload.attachments && payload.attachments.length) {
+        const parts = [];
+        if (payload.text) parts.push({ type: 'text', text: payload.text });
+        for (const a of payload.attachments) {
+          if (a.type === 'image') {
+            const url = auxModel.normalizeImage(a.data);
+            // 视觉读取按「专用视觉模型 → 主模型 mmproj → 辅助多模态」的顺序动态路由。
+            // visionEngine 显式指定时优先；未指定时兼容旧的 mediaEngine。
+            const rawEngine = String(s.visionEngine || 'auto');
+            const engine = rawEngine !== 'auto' ? rawEngine : String(s.mediaEngine || 'auto');
+            const dedicated = !!String(s.visionModel || '').trim() && (engine === 'auto' || engine === 'vision');
+            const useMain = !!s.mmproj && (engine === 'main' || (engine === 'auto' && !dedicated));
+            const useAux = !!s.auxModel && !dedicated && !useMain && (engine === 'aux' || engine === 'auto' || engine === 'vision' || (engine === 'main' && !s.mmproj));
+            if (dedicated) {
+              try {
+                const desc = await auxModel.describeImage(url, s, undefined, 'vision');
+                parts.push({ type: 'text', text: '[图片内容（由专用视觉模型识别）]\n' + desc });
+              } catch (e) {
+                parts.push({ type: 'text', text: '[图片识别失败]\n' + (e.message || e) + '\n不要编造图片内容。' });
+              }
+            } else if (useAux) {
+              try {
+                const desc = await auxModel.describeImage(url, s, undefined, 'media');
+                parts.push({ type: 'text', text: '[图片内容（由本地辅助多模态模型识别）]\n' + desc });
+              } catch (e) {
+                parts.push({ type: 'text', text: '[图片识别失败]\n' + (e.message || e) + '\n不要编造图片内容。' });
+              }
+            } else {
+              parts.push({ type: 'image_url', image_url: { url } });
+            }
+          } else if (a.type === 'audio') {
+            const engine = String(s.asrEngine || 'auto');
+            const dedicated = !!String(s.asrModel || '').trim() && (engine === 'auto' || engine === 'asr');
+            if (dedicated || s.auxModel) {
+              try {
+                const text = await auxModel.transcribeAudio(a.data, s, a.mime, dedicated ? 'asr' : 'media');
+                parts.push({ type: 'text', text: '[语音转写（由本地' + (dedicated ? '专用语音模型' : '辅助多模态模型') + '识别）]\n' + text });
+              } catch (e) {
+                parts.push({ type: 'text', text: '[语音转写失败]\n' + (e.message || e) + '\n不要编造语音内容。' });
+              }
+            } else {
+              parts.push({ type: 'input_audio', input_audio: { data: String(a.data).replace(/^data:[^,]*,/, ''), format: (a.mime || 'audio/wav').split('/')[1] || 'wav' } });
+            }
+          }
+        }
+        userContent = parts;
+      }
+      // 一次用户请求＝一个 runId：本次请求里所有工具调用的耗时/成败都落到这张收据上，便于按请求回放。
+      receipts.begin(runId, {
+        workspace: store.workspace(),
+        mode: payload.agentMode === false ? 'chat' : 'agent',
+        model: (s && (s.model || s.modelPath)) || '',
+        text: payload.text,
+      });
+      let heavyUnloaded = false;
+      const pushTool = (t) => {
+        const i = t && t.id ? toolLog.findIndex(x => x && x.id === t.id) : -1;
+        if (i >= 0) toolLog[i] = t; else toolLog.push(t);
+        if (win) win.webContents.send('chat:event', { id, type: 'tool', tool: t });
+      };
+      const opts = {
+        base,
+        settings: s,
+        runId,
+        history: researchDone ? [] : (payload.history || []),
+        userText: payload.text,
+        userContent,
+        workspace: store.workspace(),
+        agentMode: payload.agentMode !== false,
+        outsideWriteApproved,
+        confirmOutsideWrite: async (target) => {
+          if (!win) return 'no';
+          const r = await dialog.showMessageBox(win, {
+            type: 'warning',
+            title: '工作区外写入',
+            message: '模型要写入工作区外的文件：',
+            detail: target + '\n\n只允许这一次，还是本会话都允许？',
+            buttons: ['仅此次', '本会话', '拒绝'],
+            defaultId: 0,
+            cancelId: 2,
+            noLink: true,
+          });
+          return r.response === 0 ? 'once' : r.response === 1 ? 'session' : 'no';
+        },
+        fetchText,
+        signal: ctrl.signal,
+        context: extra,
+        researchDone,
+        beforeHeavyTool: async (name, toolArgs) => {
+          const heavyNames = ['music_generate', 'image_generate', 'video_generate', 'tts_file', 'audio_transcribe'];
+          const svc = getChatSvc();
+          if (!heavyNames.includes(name) || !svc || !svc.info().alive) return;
+          const fileGB = (p) => {
+            try { return fs.statSync(String(p || '')).size / 1073741824; } catch (_) { return 0; }
+          };
+          let needGB = 0;
+          let budget = null;
+          const hw = models.hardware();
+          try {
+            const gpu = enginePacks && enginePacks.detectGpu ? enginePacks.detectGpu() : null;
+            if (gpu && Number(gpu.vramMB) > 0) {
+              hw.gpu = Object.assign({}, hw.gpu || {}, { available: true, detected: gpu });
+              if (!hw.gpuMem) {
+                const totalGB = Number(gpu.vramMB) / 1024;
+                hw.gpuMem = { totalGB: Math.round(totalGB * 10) / 10, freeGB: Math.round(totalGB * 0.9 * 10) / 10, estimated: true };
+              }
+            }
+          } catch (_) {}
+          if (name === 'video_generate') {
+            // 视频必须按视频三件套真实体积、真实分辨率和后端估算，不能沿用图片模型。
+            budget = heavyBudget.estimateVideoBudget(s, toolArgs || {}, null, hw);
+            if (!budget) return;
+            needGB = budget.needGB;
+          } else if (name === 'music_generate') {
+            const modelGB = fileGB(s.musicLocalModel);
+            if (!modelGB) return;
+            // audio.cpp 的 ACE Music 需要权重之外的图工作区和音频缓存；按真实模型体积动态估算。
+            needGB = Math.max(4, modelGB * 1.55 + 2.5);
+          } else if (name === 'tts_file') {
+            // 本地语音合成会在主模型之外再加载一套 TTS 权重；API/系统语音不走这条。
+            if (String(s.ttsEngine || 'auto') !== 'local') return;
+            const modelGB = fileGB(s.ttsLocalModel);
+            if (!modelGB) return;
+            needGB = Math.max(3, modelGB * 1.6 + 1.2);
+          } else if (name === 'audio_transcribe') {
+            // 本地转写加载 ASR 权重；开着词级时间戳时还要再加一个对齐器。
+            if (String(s.asrEngine || 'auto') !== 'local') return;
+            const modelGB = fileGB(s.asrLocalModel);
+            if (!modelGB) return;
+            let alignGB = 0;
+            if (s.asrLocalWords !== false) {
+              const cfg = String(s.asrAlignModel || '').trim();
+              // 没显式配置时，运行时按内置位置找 Qwen3-ForcedAligner-0.6B Q8，约 1.1 GB。
+              alignGB = cfg ? fileGB(cfg) : 1.1;
+            }
+            needGB = Math.max(3, modelGB * 1.5 + 1.2 + alignGB);
+          } else {
+            const engine = String(s.imageEngine || 'auto');
+            const family = String(s.imageLocalFamily || 'sd15').toLowerCase();
+            const modelGB = fileGB(s.imageLocalModel);
+            if (!modelGB || (engine !== 'local' && engine !== 'auto')) return;
+            let weightsGB = modelGB;
+            if (family === 'z-image') weightsGB += fileGB(s.imageLocalLlm) + fileGB(s.imageLocalVae);
+            // Z-Image 的 Qwen3 文本编码器和扩散图同时驻留；SD1.5 主要吃一份权重和采样激活。
+            needGB = Math.max(4, weightsGB * (family === 'z-image' ? 1.35 : 1.6) + 2.5);
+          }
+          const freeGB = hw.freeGB;
+          const freeVramGB = hw.gpuMem ? hw.gpuMem.freeGB : 0;
+          const vramShort = Boolean(budget && (budget.vramUnfit || (budget.vramNeedGB > 0 && budget.vramNeedGB > freeVramGB)));
+          if (freeGB >= needGB && !vramShort) return;
+          heavyUnloaded = true;
+          await svc.stop();
+          if (win) win.webContents.send('chat:event', {
+            id,
+            type: 'tool',
+            tool: {
+              id: 'mem-' + Date.now(),
+              name: '内存调度',
+              label: '已临时卸载主模型',
+              args: {
+                工具: name,
+                需要GB: Number(needGB.toFixed(1)),
+                当时空闲GB: freeGB,
+                显存需要GB: budget && budget.vramNeedGB ? Number(budget.vramNeedGB.toFixed(1)) : 0,
+                显存空闲GB: freeVramGB,
+                估算: budget ? budget.detail : '',
+              },
+              result: { ok: true, output: '本次生成预计需要 ' + needGB.toFixed(1) + ' GB，当前空闲 ' + freeGB + ' GB' + (budget && budget.vramNeedGB ? '；显存预计 ' + budget.vramNeedGB.toFixed(1) + ' GB，空闲 ' + freeVramGB + ' GB' : '') + '；已卸载主模型腾出内存，生成结束会自动重载。' },
+            },
+          });
+        },
+        afterHeavyTool: async (name) => {
+          if (!['music_generate', 'image_generate', 'video_generate', 'tts_file', 'audio_transcribe'].includes(name) || !heavyUnloaded) return;
+          heavyUnloaded = false;
+          try { await startChat(); } catch (e) {
+            if (win) win.webContents.send('chat:event', { id, type: 'tool', tool: { id: 'mem-reload-' + Date.now(), name: '内存调度', label: '主模型重载失败', result: { ok: false, output: (e && e.message) || String(e) } } });
+          }
+        },
+        growContext: growChatContext,
+        contextWindow: () => { const svc = getChatSvc(); return (svc && svc.info().nCtx) || models.effectiveCtx(s, 16384); },
+        contextNeeded: (messages) => {
+          const svc = getChatSvc();
+          const cur = (svc && svc.info().nCtx) || models.effectiveCtx(s, 16384);
+          return contextPlan.needsGrowth(messages, cur, {
+            reserve: Number(s.promptReserve) || 0,
+            fill: Number(s.contextFill) || 0.9,
+          }).needed;
+        },
+        onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
+        onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+        onTool: pushTool,
+        complete: agent.complete,
+      };
+      // 简单事实查询已经由主流程拿到资料，直接做一次无工具回答，避免模型在工具/长历史里绕圈。
+      // 复杂任务（写文件、跨文件改代码、图片/视频、明确联网研究等）仍交给完整智能体。
+      const localTaskNow = scenario.localCode || scenario.visual || scenario.video || scenario.audio;
+      const simpleResearch = !orchestrator.shouldBridge({ text: payload.text, researchDone, sources })
+        && (quickFact || (!localTaskNow && researchDone && (payload.text.length < 40 || /日期|时间|几点|金价|黄金|银价|价格|天气|汇率|股价|新闻|热搜|行情/i.test(payload.text))));
+      let r;
+      if (directResearch && !orchestrator.shouldBridge({ text: payload.text, researchDone: true, sources })) {
+        r = { answer: directResearch.output || '', tools: [] };
+      } else if (simpleResearch) {
+        const directSystem = (s.systemPrompt || '')
+          + '\n\n' + extra
+          + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号；来源机构名必须与资料标题/正文一致，不能把 Frankfurter 写成中国人民银行，也不能编造机构。';
+        const directSettings = Object.assign({}, s, {
+          temperature: 0.2, topP: 0.9, thinkingMode: 'off', thinkingBudgetPreset: 'off',
+          maxTokens: Math.max(1024, Number(s.minAnswerTokens) || 768),
+        });
+        const rr = await agent.streamChat({
+          base, messages: [{ role: 'system', content: directSystem }, { role: 'user', content: payload.text }],
+          settings: directSettings, signal: ctrl.signal, tools: null,
+          onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
+          onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+        });
+        r = { answer: rr.text || '', tools: [], usage: rr.usage };
+      } else if (orchestrator.shouldBridge({ text: payload.text, researchDone, sources })) {
+        // 研究已经完成，且用户要求“补到项目/落地/实现”：直接进入长任务编排，不再让主模型只写一段总结。
+        const bridgeResearch = researchContext || (sources.length ? research.sourceBlock(sources, {
+          maxCharsPerItem: Number(s.researchSnippetChars) || 1200,
+          maxBytes: Math.max(5000, Math.round(models.effectiveCtx(s, 16384) * 0.85)),
+        }) : '');
+        r = await orchestrator.run({
+          userText: payload.text,
+          researchText: bridgeResearch,
+          sources,
+          base,
+          settings: s,
+          workspace: store.workspace(),
+          signal: ctrl.signal,
+          complete: agent.complete,
+          onTool: pushTool,
+        });
+      } else if (orchestrator.shouldAutoRun({ text: payload.text, settings: s, workspace: store.workspace() })) {
+        // 普通长任务：只要项目里有真实验收命令，就自动进入 Manager-Executor-Auditor；
+        // 不再依赖模型自己想起来建台账或主动改文件。
+        r = await orchestrator.run({
+          userText: payload.text,
+          base,
+          settings: s,
+          workspace: store.workspace(),
+          signal: ctrl.signal,
+          complete: agent.complete,
+          onTool: pushTool,
+        });
+      } else {
+        const auto = orchestrator.ensureLedger({
+          userText: payload.text, settings: s, workspace: store.workspace(),
+        });
+        if (auto) opts.autoLedger = auto;
+        r = await agent.runTurn(opts);
+      }
+      // 智能体内部调用 deep_research / search_web 时也要把真实来源带到 UI；已有预取来源时保持原编号。
+      if (!sources.length && Array.isArray(r.sources) && r.sources.length) sources = r.sources;
+      r.answer = plainMath(r.answer);
+      r.toolList = toolLog;
+      // 如果模型没有按提示写来源编号，直接把真实来源清单附在答案末尾，避免 UI 显示“引用需复核”。
+      if (r.answer && sources.length && !/[\[【]\d+[\]】]/.test(r.answer)) {
+        r.answer += '\n\n来源：\n' + sources.slice(0, 5).map((it, i) => `[${i + 1}] ${it.title || it.url}${it.url ? ' - ' + it.url : ''}`).join('\n');
+      }
+      const localSources = Array.isArray(r.localSources) && r.localSources.length
+        ? r.localSources
+        : (directLocalSources.length
+          ? directLocalSources
+          : (researchResult && Array.isArray(researchResult.localSources) ? researchResult.localSources : []));
+      const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger, localSources);
+      if (researchResult) {
+        research.appendLedger(path.join(dataDir(), 'ledger'), {
+          ts: new Date().toISOString(), sessionId: payload.sessionId || '', query: payload.text || '',
+          sources: researchResult.ledger.sources, items: researchResult.ledger.items,
+          cited: validation.cited, validation, answer: String(r.answer || '').slice(0, 2000),
+        });
+      }
+      let assertInfo = null;
+      try { assertInfo = toolAssert.analyze({ text: r.answer, tools: toolLog }); } catch (_) { assertInfo = null; }
+      // 上下文占用：优先用推理服务的真实 prompt_tokens，拿不到再按历史消息估算。
+      let ctxInfo = null;
+      try {
+        const svc0 = getChatSvc();
+        const curCtx = (svc0 && svc0.info && svc0.info().alive ? svc0.info().nCtx : 0) || models.effectiveCtx(s, 16384);
+        const realPrompt = Number(r && r.usage && r.usage.prompt_tokens) || 0;
+        let est = 0;
+        try {
+          const hist = Array.isArray(payload.history) ? payload.history : [];
+          est = contextPlan.promptTokens(hist)
+            + contextPlan.estimateTokens(typeof userContent === 'string' ? userContent : JSON.stringify(userContent || payload.text || ''));
+        } catch (_) { est = 0; }
+        const used = realPrompt > 0 ? realPrompt : est;
+        ctxInfo = {
+          nCtx: curCtx,
+          used,
+          pct: curCtx > 0 ? Math.min(100, Math.round((used / curCtx) * 100)) : 0,
+          source: realPrompt > 0 ? 'server' : 'estimate',
+        };
+      } catch (_) { ctxInfo = null; }
+      if (win) win.webContents.send('chat:event', {
+        id, type: 'done', text: r.answer, sources, localSources, validation,
+        ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.toolList,
+        toolAssert: assertInfo,
+        memory: r.memory || null,
+        kb: kbRefs(kbHits),
+        context: ctxInfo,
+      });
+      try {
+        fs.writeFileSync(path.join(dataDir(), 'last-turn.json'), JSON.stringify({
+          ts: new Date().toISOString(), text: payload.text, agentMode: payload.agentMode,
+          answer: r.answer, tools: r.toolList,
+        }, null, 2));
+      } catch (_) {}
+      return { id, text: r.answer, sources, validation, kb: kbRefs(kbHits), tools: r.toolList, memory: r.memory || null };
+    } catch (err) {
+      const msg = err.name === 'AbortError' ? '已停止生成' : err.message;
+      if (win) win.webContents.send('chat:event', { id, type: 'error', error: msg });
+      return { id, error: msg };
+    } finally {
+      try {
+        const fails = toolLog.filter(x => x && x.result && x.result.ok === false).length;
+        receipts.end(runId, { tools: toolLog.length, fails, ms: Date.now() - turnStartedAt });
+      } catch (_) {}
+      aborts.delete(id);
+    }
+  });
+
+  ipcMain.on('chat:abort', (e, id) => {
+    const c = aborts.get(id);
+    if (c) c.abort();
+  });
+
+}
+
+module.exports = { registerChatIpc };

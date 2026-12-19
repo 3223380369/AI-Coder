@@ -4,6 +4,9 @@ const fs = require('fs');
 const path = require('path');
 const { inside, run } = require('./_common');
 const media = require('../core/media');
+const diffusion = require('../core/diffusion');
+const imageSize = require('../core/image-size');
+const auxmodel = require('../core/auxmodel');
 
 function extFor(contentType, requested) {
   const ct = String(contentType || '').toLowerCase();
@@ -34,6 +37,44 @@ function fontFile() {
   return '';
 }
 
+// 从“第一张讲……，第二张讲……”里取出当前分图的计划片段。
+// 只靠主题关键词会退化成两张一模一样的通用卡；每张必须落到自己的时间段和地点。
+function partTexts(prompt) {
+  const out = {};
+  // 用户提示词后面会追加“；这是第1张中文信息图……”这一执行后缀。
+  // 后缀里的“第1张”会覆盖前面真正的“第一张讲……”，导致每张都退化成“中文信息图”。
+  const text = String(prompt || '').split('；这是第')[0];
+  const re = /第([一二两三四五六七八九十0-9]+)张(?:讲|说|是|展示|内容|要点)?[：:]?\s*([^；;。，,\n]+)/g;
+  let m = null;
+  while ((m = re.exec(text)) !== null) {
+    const raw = m[1];
+    const n = /^\d+$/.test(raw) ? Number(raw) : ({ 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 })[raw];
+    if (n && !out[n]) out[n] = String(m[2] || '').replace(/^[，,、\s]+/, '').trim();
+  }
+  return out;
+}
+
+function splitStops(text) {
+  return String(text || '').split(/和|与|、|，|,|；|;|及/).map(x => x.trim()).filter(Boolean).slice(0, 5);
+}
+
+function travelPartLines(segment) {
+  const stops = splitStops(segment);
+  const timeline = stops.map(t => t.replace(/^(早上|上午|中午|下午|傍晚|晚上)(.+)$/, '$1 · $2'));
+  const tips = [];
+  for (const t of stops) {
+    if (/公园|园林|户外|绿地|湖边|湖畔/.test(t)) tips.push('公园选有草地、洗手间和遮阴的地方，带水和防晒。');
+    else if (/书店|书城|阅读|图书馆/.test(t)) tips.push('书店选有儿童阅读区的门店，控制在一小时内，避免孩子疲劳。');
+    else if (/餐厅|饭馆|饭店|面馆|面店|粉店|肠粉|午饭|午餐|吃饭|小吃/.test(t)) tips.push('餐厅避开十二点到一点高峰，选有儿童座椅、上菜快的店。');
+    else if (/博物馆|展馆|科技馆|科学馆|科学中心|美术馆|天文馆/.test(t)) tips.push('场馆提前查预约、闭馆日和互动展，馆内保持安静。');
+  }
+  return [
+    '动线：' + (timeline.length ? timeline.join(' → ') : segment) + '，按时间顺序走，减少折返。',
+    '节奏：每个地点留 60–90 分钟，亲子出行中途安排休息和饮水。',
+  ].concat(tips.length ? tips.slice(0, 2) : ['贴士：先查开放时间和预约，准备一个室内备选，避开正午长时间户外。'])
+    .concat(['清单：饮水、防晒、雨具、常用药、充电宝和替换衣物。']);
+}
+
 // 中文信息图不能只复述任务要求，按主题给出可读的要点；不认识的主题用“目标/步骤/注意”通用结构。
 function infoCardContent(prompt, part) {
   const p = String(prompt || '');
@@ -61,12 +102,33 @@ function infoCardContent(prompt, part) {
     };
   }
   if (travel) {
+    const partNo = Math.max(1, Number(part) || 1);
+    const segments = partTexts(p);
+    const segment = segments[partNo] || '';
+    const total = Math.max(partNo, Object.keys(segments).length || 0);
+    if (segment) {
+      return {
+        kicker: segment + ' · 路线 ' + partNo + (total ? ' / ' + total : ''),
+        lines: travelPartLines(segment),
+      };
+    }
+    if (partNo >= 2) {
+      return {
+        kicker: '午后到返程 · 亲子路线 2',
+        lines: [
+          '动线：午餐后先安排室内场馆，再按孩子状态决定返程或加一个就近公园。',
+          '节奏：午后容易犯困，单个点控制在 60–90 分钟，中间留 20 分钟休息。',
+          '预算：餐饮和门票分开记，预留一成机动，不被临时消费打乱。',
+          '贴士：提前查预约和闭馆日；下雨就把户外换成书店、博物馆或室内乐园。',
+        ],
+      };
+    }
     return {
-      kicker: '周末出行 · 行前速览',
+      kicker: '上午出发 · 亲子路线 1',
       lines: [
-        '路线：先定一个主目的地，再配一个室内备选，减少来回折腾。',
-        '时间：上午出发、午后室内、傍晚返程，避开正午和晚高峰。',
-        '预算：交通、餐饮、门票分开算，预留 10% 机动。',
+        '动线：先到最主要的户外或场馆，再配一个就近的室内点，减少来回折腾。',
+        '时间：上午出发，十一点半前完成主项目，给午餐和午休留出余量。',
+        '预算：交通、餐饮、门票分开算，免费公园和公共场馆优先。',
         '清单：证件、雨具、饮水、常用药、充电宝，提前查预约和天气。',
       ],
     };
@@ -98,17 +160,26 @@ async function makeInfoCard(ws, out, prompt, width, height, index) {
   const title = (safe.match(/主题(?:是|为)[：:]?([^；;。，,\n]+)/) || [])[1] || safe.slice(0, 22) || '中文信息图';
   const part = Number((path.basename(out).match(/信息图-(\d+)/) || [])[1] || index || 1);
   const content = infoCardContent(safe, part);
-  const bodyLines = (content.lines || []).map(x => String(x).trim()).filter(Boolean).slice(0, 4);
+  const bodyLines = (content.lines || []).map(x => String(x).trim()).filter(Boolean).slice(0, 5);
   const titleText = title.slice(0, 40);
   const maxTextWidth = Math.round(w * 0.82);
   const baseTitleSize = Math.round(h / 18);
   const fitTitleSize = Math.max(Math.round(h / 34), Math.floor(maxTextWidth / Math.max(4, titleText.length)));
   const titleSize = Math.min(baseTitleSize, fitTitleSize);
+  const bodySize = Math.round(h / 36);
+  const bodyChars = Math.max(20, Math.floor(maxTextWidth / Math.max(11, bodySize)));
+  const bodyWrapped = [];
+  bodyLines.forEach((t) => {
+    const chars = Array.from(t);
+    for (let i = 0; i < chars.length; i += bodyChars) {
+      bodyWrapped.push((i === 0 ? '• ' : '  ') + chars.slice(i, i + bodyChars).join(''));
+    }
+  });
   const lines = [
     { text: titleText, size: titleSize, y: Math.round(h * 0.13), color: '0xffffff' },
     { text: content.kicker || ('AI 码匠 · 中文信息图 ' + part), size: Math.round(h / 38), y: Math.round(h * 0.23), color: '0x8fe3d6' },
   ];
-  bodyLines.forEach((t, i) => lines.push({ text: '• ' + t.slice(0, 40), size: Math.round(h / 32), y: Math.round(h * 0.36 + i * h * 0.13), color: '0xeaf2ff' }));
+  bodyWrapped.slice(0, 6).forEach((t, i) => lines.push({ text: t, size: bodySize, y: Math.round(h * 0.35 + i * h * 0.095), color: '0xeaf2ff' }));
   lines.push({ text: '本地生成 · 可在工作区继续编辑', size: Math.round(h / 44), y: Math.round(h * 0.88), color: '0x9db7d8' });
   const files = [];
   const filters = [
@@ -167,16 +238,17 @@ function writeLocalFallback(out, prompt, width, height) {
 
 module.exports = {
   name: 'image_generate',
-  description: '文生图并保存到工作区。优先调用设置里的 Stable Diffusion WebUI；未配置本地服务时，可按设置使用免密在线生成（image.pollinations.ai，提示词会发送到该服务）。',
+  description: '文生图并保存到工作区。优先使用本地 stable-diffusion.cpp 扩散模型；未配置本地模型时，可调用设置里的 Stable Diffusion WebUI，或按设置使用免密在线生成（image.pollinations.ai，提示词会发送到该服务）。',
   parameters: {
     type: 'object',
     properties: {
       prompt: { type: 'string', description: '正向提示词' },
-      negative: { type: 'string', description: '反向提示词（仅 SD WebUI 生效）' },
+      negative: { type: 'string', description: '反向提示词（本地扩散 / SD WebUI 生效）' },
       out: { type: 'string', description: '输出路径，默认 out/image.png' },
-      width: { type: 'integer', description: '宽，默认 512' },
-      height: { type: 'integer', description: '高，默认 512' },
-      steps: { type: 'integer', description: '采样步数，默认 20（仅 SD WebUI）' },
+      width: { type: 'integer', description: '宽，默认按比例自动选择' },
+      height: { type: 'integer', description: '高，默认按比例自动选择' },
+      aspect: { type: 'string', description: '可选比例：1:1、3:4、4:5、2:3、9:16、16:9、3:2、4:3；不填则从提示词自动识别' },
+      steps: { type: 'integer', description: '采样步数，默认 20（本地扩散 / SD WebUI）' },
       seed: { type: 'integer', description: '种子，-1 随机' },
       count: { type: 'integer', description: '生成张数，默认 1，最多 4' },
       model: { type: 'string', description: '在线生成模型，默认 flux；SD WebUI 下忽略' },
@@ -189,23 +261,39 @@ module.exports = {
     if (!prompt) return { ok: false, output: '提示词不能为空' };
     const base = String(settings.imageApiUrl || '').trim().replace(/\/+$/, '');
     const engine = String(settings.imageEngine || 'auto');
-    const useLocal = (engine === 'auto' || engine === 'sdwebui') && /^https?:\/\//i.test(base);
-    const useFallback = (engine === 'auto' || engine === 'pollinations') && !useLocal && settings.imageFallback !== false;
-    if (!useLocal && !useFallback) {
-      return { ok: false, output: '未配置可用的图片生成引擎。请在「设置 → 专用模型」选择 SD WebUI、Pollinations 或配置自己的图像 API。' };
+    const diffusionStatus = diffusion.status(settings);
+    const useDiffusion = engine === 'local' || (engine === 'auto' && diffusionStatus.available);
+    const useWebUI = !useDiffusion && (engine === 'auto' || engine === 'sdwebui') && /^https?:\/\//i.test(base);
+    const useFallback = !useDiffusion && !useWebUI && (engine === 'auto' || engine === 'pollinations') && settings.imageFallback !== false;
+    if (!useDiffusion && !useWebUI && !useFallback) {
+      return { ok: false, output: '未配置可用的图片生成引擎。请在「设置 → 专用模型」选择本地扩散模型、SD WebUI、Pollinations 或配置自己的图像 API。' };
     }
     const ws = path.resolve(ctx.workspace || '.');
     const out = inside(ws, args.out || 'out/image.png');
     const maxSide = Math.max(0, Number(settings.imageMaxSide) || 0);
     const maxCount = Math.max(1, Number(settings.imageMaxCount) || 1);
     const maxSteps = Math.max(1, Number(settings.imageMaxSteps) || 1);
-    let width = Math.max(64, Number(args.width) || 512);
-    let height = Math.max(64, Number(args.height) || 512);
-    if (maxSide > 0) { width = Math.min(width, maxSide); height = Math.min(height, maxSide); }
+    const size = imageSize.choose(settings, {
+      width: args.width,
+      height: args.height,
+      aspect: args.aspect || settings.imageAspect,
+      prompt,
+      family: diffusionStatus.family,
+      backend: settings.imageLocalBackend,
+    });
+    const fitted = imageSize.clampAspect(Math.max(64, size.width), Math.max(64, size.height), maxSide);
+    let width = fitted.width;
+    let height = fitted.height;
+    if (ctx && typeof ctx.onStatus === 'function') {
+      try { ctx.onStatus('出图尺寸：' + width + '×' + height + '（' + size.reason + '）'); } catch (_) {}
+    }
     const count = Math.min(maxCount, Math.max(1, Number(args.count) || 1));
     const seed = Number(args.seed);
     // 中文信息图/图表先走本地文字排版；在线图像模型负责插画和照片，不负责可靠排版中文。
-    if (/信息图|图表/.test(prompt) && /[\u3400-\u9fff]/.test(prompt) && settings.imageInfoChartLocal !== false) {
+    // 只有用户明确要信息图时才排版；写实/照片类请求必须交给图像模型，避免把“画只猫”做成文字海报。
+    const wantsInfoChart = /信息图|图表|信息长图|流程图|结构图|思维导图|示意图/.test(prompt)
+      && !/写实|照片|摄影|实拍|真实感|插画|卡通/.test(prompt);
+    if (wantsInfoChart && /[\u3400-\u9fff]/.test(prompt) && settings.imageInfoChartLocal !== false) {
       const infoOut = path.extname(out).toLowerCase() === '.png' ? out : out.replace(/\.(jpg|jpeg|webp)$/i, '') + '.png';
       const card = await makeInfoCard(ws, infoOut, prompt, width, height, (prompt.match(/第([一二三四五六七八九十0-9]+)张/) || [])[1] || '');
       if (card) {
@@ -217,7 +305,33 @@ module.exports = {
     }
     fs.mkdirSync(path.dirname(out), { recursive: true });
 
-    if (useLocal) {
+    if (useDiffusion) {
+      // SD1.5 的 CLIP 文本编码器不认中文；本地出图先用独立翻译子模型转成英文提示词。
+      // Z-Image 使用 Qwen3 文本编码器，原生理解中文，直接保留中文可避免翻译丢细节。
+      let diffusionPrompt = prompt;
+      if (diffusionStatus.family !== 'z-image' && /[\u3400-\u9fff]/.test(prompt)) {
+        try {
+          const translated = await auxmodel.translateText(prompt, '英文（Stable Diffusion 提示词，保留主体、材质、光线、构图和画质词）', settings);
+          const clean = String(translated || '').replace(/^["'“”]+|["'“”]+$/g, '').trim();
+          if (clean && !/[\u3400-\u9fff]/.test(clean)) diffusionPrompt = clean;
+        } catch (_) {}
+        try { await auxmodel.stop('translate'); } catch (_) {}
+      }
+      const r = await diffusion.generate(settings, {
+        prompt: diffusionPrompt, negative: args.negative, out, width, height,
+        steps: Math.min(maxSteps, Math.max(1, Number(args.steps) || Number(settings.imageLocalSteps) || 20)),
+        seed, count,
+      }, ctx);
+      if (r.ok) {
+        return {
+          ok: true, local: true, files: r.files,
+          output: r.output + '\n尺寸：' + width + '×' + height + (size.auto ? '（自动：' + size.reason + '）' : '（固定）'),
+        };
+      }
+      return { ok: false, output: r.output };
+    }
+
+    if (useWebUI) {
       const url = /\/sdapi\/v1\/txt2img$/.test(base) ? base : base + '/sdapi/v1/txt2img';
       const body = {
         prompt,
@@ -331,4 +445,5 @@ module.exports = {
         + (count > n ? '\n免费通道每 45 秒限 1 张，已先生成 1 张；要一次多张请在设置里填 Pollinations Token。' : ''),
     };
   },
+  _partTexts: partTexts,
 };

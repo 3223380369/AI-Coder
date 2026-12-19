@@ -17,6 +17,7 @@ const mimo = thinking.classify({
 assert.strictEqual(mimo.kind, 'hybrid');
 assert.strictEqual(mimo.defaultThinking, true);
 assert.strictEqual(mimo.supportsEnableThinking, true);
+assert.strictEqual(mimo.needsNoThinkTemplate, true, 'MiMo 关闭思考必须换预闭合模板，否则原生模板会直接 EOS');
 
 const qwen35 = thinking.classify({
   name: 'Qwen3.5-4B.Q8_0.gguf', arch: 'qwen35',
@@ -50,6 +51,7 @@ const off = thinking.resolve(base, mimo, { params: 9.4e9, ctx: 16384, backend: {
 assert.strictEqual(off.enabled, false);
 assert.strictEqual(off.budget, 0);
 assert.strictEqual(off.reasoningMode, 'off');
+assert.strictEqual(off.useNoThinkTemplate, true, '关闭思考时应启用预闭合模板');
 assert.deepStrictEqual(off.requestKwargs, { enable_thinking: false });
 
 const auto = thinking.resolve(Object.assign({}, base, { thinkingMode: 'auto', thinkingBudgetPreset: 'auto' }), mimo, { params: 9.4e9, ctx: 16384, backend: { available: false } });

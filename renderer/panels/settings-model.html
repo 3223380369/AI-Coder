@@ -1,0 +1,388 @@
+<!-- 设置 · 模型、专用子模型、模型库、远程通道 -->
+              <div class="setting-card" id="card-model">
+                <div class="card-head"><h3>模型</h3><button id="btnScanModels" class="small-btn">重新扫描</button></div>
+                <div class="model-dirs" id="modelDirs"></div>
+                <div class="advisor-box">
+                  <div class="card-head"><h3 style="font-size:13px">项目模型方案</h3><span class="muted">按功能角色选全网最优，不按已安装文件凑</span></div>
+                  <div class="row">
+                    <label>硬件档位</label>
+                    <select id="setModelProfile" class="grow">
+                      <option value="auto">自动判断</option>
+                      <option value="cpu16">CPU / 16GB 内存</option>
+                      <option value="cpu32">CPU / 32GB 内存</option>
+                      <option value="gpu8">8GB 显存 / 16GB 内存</option>
+                      <option value="gpu16">16GB 显存 / 32GB 内存</option>
+                      <option value="gpu24">24GB 显存 / 32GB+ 内存</option>
+                      <option value="gpu32">32GB+ 显存 / 64GB 内存</option>
+                      <option value="gpu48">48GB 显存 / 64GB+ 内存（高性能）</option>
+                      <option value="gpu80">80GB 显存 / 128GB 内存（工作站）</option>
+                      <option value="gpu160">160GB 显存 / 256GB 内存（大工作站）</option>
+                      <option value="gpu320">320GB+ 显存 / 512GB 内存（不限性能）</option>
+                      <option value="cloud">云端旗舰 / 不限本地硬件</option>
+                    </select>
+                    <button id="btnModelAdvice" class="small-btn">重新评估</button>
+                    <button id="btnApplyAdvice" class="small-btn">填入同名已安装文件（可选）</button>
+                  </div>
+                  <div class="plan-subtitle">2026-12 最新搭配 · 按本机预算自动选最强可跑模型（不设性能上限）</div>
+                  <div id="latestPlan" class="model-plan"><div class="run-empty">正在按最新模型库评估…</div></div>
+                  <div id="modelPlan" class="model-plan"><div class="run-empty">正在评估项目功能与模型…</div></div>
+                  <details class="advisor-details">
+                    <summary>查看完整理由、下载项与本机状态</summary>
+                    <pre class="model-eval advisor-out" id="advisorOut">正在读取硬件与已安装模型…</pre>
+                  </details>
+                </div>
+                <div class="row">
+                  <label>对话模型</label>
+                  <select id="setChatModel" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>视觉投影 mmproj</label>
+                  <select id="setMmproj" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>辅助多模态模型</label>
+                  <select id="setAuxModel" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>辅助模型 mmproj</label>
+                  <select id="setAuxMmproj" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>图片理解引擎</label>
+                  <select id="setMediaEngine" class="grow">
+                    <option value="auto">自动：主模型有 mmproj 就用主模型，否则用辅助模型</option>
+                    <option value="aux">始终用辅助多模态模型</option>
+                    <option value="main">始终用主模型（必须配 mmproj）</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label>联网研究辅助模型</label>
+                  <select id="setSearchModel" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>搜索模型 mmproj</label>
+                  <select id="setSearchMmproj" class="grow"></select>
+                </div>
+                <div class="row">
+                  <label>研究规划引擎</label>
+                  <select id="setSearchPlanner" class="grow">
+                    <option value="auto">自动：配了搜索模型就用它拆题，否则用主模型</option>
+                    <option value="main">始终用主模型</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <label>嵌入模型</label>
+                  <select id="setEmbedModel" class="grow"></select>
+                </div>
+                <div class="grid2">
+                  <div class="row"><label>本机服务端口</label><input id="setPort" type="number" min="1024" max="65535" step="1" /></div>
+                  <div class="row"><label>辅助模型端口</label><input id="setAuxPort" type="number" min="1024" max="65535" step="1" /></div>
+                  <div class="row"><label>嵌入上下文</label><input id="setEmbedCtx" type="number" min="0" step="512" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>辅助模型上下文</label><input id="setAuxCtx" type="number" min="2048" step="1024" /></div>
+                  <div class="row"><label>嵌入批大小</label><input id="setEmbedBatch" type="number" min="0" step="64" /><span class="unit">0=默认</span></div>
+                  <div class="row"><label>辅助加载超时（秒）</label><input id="setAuxLoadTimeout" type="number" min="1" step="30" /></div>
+                  <div class="row"><label>模型扫描深度</label><input id="setScanDepth" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>辅助请求超时（秒）</label><input id="setAuxTimeout" type="number" min="5" step="30" /></div>
+                  <div class="row"><label>模型扫描上限</label><input id="setScanLimit" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>搜索模型端口</label><input id="setSearchPort" type="number" min="1024" max="65535" step="1" /></div>
+                  <div class="row"><label>模型加载超时（秒）</label><input id="setModelLoadTimeout" type="number" min="1" step="30" /></div>
+                  <div class="row"><label>搜索模型上下文</label><input id="setSearchCtx" type="number" min="2048" step="1024" /></div>
+                  <div class="row"><label>停止等待（秒）</label><input id="setModelStopTimeout" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>搜索模型加载超时（秒）</label><input id="setSearchLoadTimeout" type="number" min="1" step="30" /></div>
+                  <div class="row"><label>搜索模型请求超时（秒）</label><input id="setSearchTimeout" type="number" min="5" step="30" /></div>
+                </div>
+                <div class="model-list" id="modelList"></div>
+                <div class="row actions">
+                  <button id="btnAddModelDir" class="small-btn">添加模型目录</button>
+                  <button id="btnAddModelFile" class="small-btn">添加模型文件</button>
+                  <button id="btnLoadModel" class="small-btn primary">加载模型</button>
+                  <button id="btnUnloadModel" class="small-btn">卸载</button>
+                  <button id="btnModelEval" class="small-btn">适配评估</button>
+                  <span class="status-text" id="modelStatus"></span>
+                </div>
+                <pre class="model-eval" id="modelEvalOut"></pre>
+              </div>
+
+              <div class="setting-card" id="card-special">
+                <div class="card-head">
+                  <h3>专用子模型 <span class="muted" style="font-size:11px;font-weight:400">每个角色独立选择 · 留空自动复用</span></h3>
+                  <button id="btnSpecialAdvice" class="small-btn">按本机自动推荐</button>
+                  <button id="btnSpecialAddFile" class="small-btn">添加模型文件</button>
+                  <button id="btnSpecialAddDir" class="small-btn">添加模型目录</button>
+                  <button id="btnSpecialTest" class="small-btn">自检专用模型</button>
+                </div>
+                <div class="muted" style="line-height:1.65;margin-bottom:8px">视觉读取、语音转写、翻译、代码子任务、音乐理解、音乐生成、语音合成、图片生成各自独立路由。上下文填 0 时按模型原生上下文与可用内存自动推导；端口、超时、最大输出都可由你调整，没有写死上限。模型下拉只显示已扫描到的文件；没有你的文件时，先用上面的「添加模型文件」或「添加模型目录」接入。</div>
+                <div class="role-matrix-head">
+                  <b>角色矩阵</b>
+                  <span class="muted">真实文件状态 · 运行态 · 缺失原因</span>
+                  <button id="btnRoleRefresh" class="small-btn">刷新状态</button>
+                  <span class="muted" id="roleMatrixHint"></span>
+                </div>
+                <div class="role-matrix" id="roleMatrix"></div>
+                <div class="model-plan" id="specialPlan"></div>
+                <div class="muted hidden" id="specialTestOut" style="white-space:pre-wrap;line-height:1.7;margin:8px 0"></div>
+
+                <div class="special-block">
+                  <h4>代码子任务 <span>planner / coder / reviewer 独立路由</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>路由</label><select id="setCoderEngine"><option value="auto">自动（填了专用模型就走专用）</option><option value="main">复用主模型</option><option value="coder">强制专用代码模型</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setCoderModel"></select></div>
+                    <div class="row"><label>上下文</label><input id="setCoderCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setCoderPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setCoderLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setCoderTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setCoderMaxTokens" type="number" step="1" /><span class="unit">0=按阶段推荐 · -1=不限</span></div>
+                  </div>
+                  <div class="muted">留空或选择“复用主模型”时，代码任务继续走主模型；配置后会真实启动独立代码服务，planner、coder、reviewer 和修复轮都走它。当前已下载的 `coder3b.gguf` 可直接在此选择。</div>
+                </div>
+
+                <div class="special-block">
+                  <h4>视觉读取 <span>图片/截图 → 文字</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>路由</label><select id="setVisionEngine"><option value="auto">自动</option><option value="main">主模型 mmproj</option><option value="aux">辅助多模态</option><option value="vision">专用视觉模型</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setVisionModel"></select></div>
+                    <div class="row"><label>视觉 mmproj</label><select id="setVisionMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setVisionCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setVisionPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setVisionLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setVisionTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setVisionMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>语音转写 <span>音频/视频 → 文字，可接翻译</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>引擎</label><select id="setAsrEngine"><option value="auto">自动（本地优先，否则专用/内置）</option><option value="local">本地 audio.cpp（Qwen3-ASR）</option><option value="sherpa">内置 Paraformer</option><option value="asr">专用语音模型</option><option value="aux">辅助多模态</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setAsrModel"></select></div>
+                    <div class="row"><label>音频 mmproj</label><select id="setAsrMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setAsrCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setAsrPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setAsrLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setAsrTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setAsrMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
+                    <div class="row"><label>本地模型</label><div style="display:flex;gap:6px"><input id="setAsrLocalModel" type="text" placeholder="可选 .gguf，留空自动扫描" style="flex:1" /><button id="btnAsrLocalBrowse" class="small-btn" type="button">选择文件</button></div></div>
+                    <div class="row"><label>模型目录</label><input id="setAsrLocalModelDir" type="text" placeholder="可选，扫描 .gguf 的目录" /></div>
+                    <div class="row"><label>识别语言</label><input id="setAsrLanguage" type="text" placeholder="auto / zh / en / yue" /></div>
+                    <div class="row"><label class="check"><input id="setAsrLocalWords" type="checkbox" /> 输出词级时间戳（需要强制对齐器）</label></div>
+                    <div class="row"><label>对齐器模型</label><input id="setAsrAlignModel" type="text" placeholder="可选，Qwen3 强制对齐器 .gguf" /></div>
+                    <div class="row"><label class="check"><input id="setAsrLocalVad" type="checkbox" /> 长音频 VAD 分块（需要 VAD 资源）</label></div>
+                    <div class="row"><label>VAD 资源</label><input id="setAsrVadModel" type="text" placeholder="可选，silero_vad 目录或模型文件" /></div>
+                    <div class="row"><label>本地后端</label><select id="setAsrLocalBackend"><option value="auto">自动（按设备）</option><option value="cpu">CPU</option><option value="vulkan">Vulkan</option><option value="cuda">CUDA</option><option value="hip">HIP / ROCm</option><option value="metal">Metal</option></select></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>翻译 <span>文本/字幕 → 目标语言</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>路由</label><select id="setTranslateEngine"><option value="auto">自动</option><option value="main">主模型</option><option value="translate">专用翻译模型</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setTranslateModel"></select></div>
+                    <div class="row"><label>mmproj</label><select id="setTranslateMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setTranslateCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setTranslatePort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setTranslateLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setTranslateTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setTranslateMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>音乐理解 <span>曲风/情绪/乐器/歌词</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>路由</label><select id="setMusicEngine"><option value="auto">自动</option><option value="aux">辅助多模态</option><option value="music">专用音乐模型</option></select></div>
+                    <div class="row"><label>专用模型</label><select id="setMusicModel"></select></div>
+                    <div class="row"><label>音频 mmproj</label><select id="setMusicMmproj"></select></div>
+                    <div class="row"><label>上下文</label><input id="setMusicCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setMusicPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setMusicLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setMusicTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>最大输出 tokens</label><input id="setMusicMaxTokens" type="number" step="1" /><span class="unit">0=推荐 · -1=不限</span></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>音乐生成 <span>文字 → 音频</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>生成服务 URL</label><input id="setMusicGenUrl" type="text" placeholder="MusicGen / ACE-Step / 自建 HTTP 服务" /></div>
+                    <div class="row"><label>服务 Token</label><input id="setMusicGenKey" type="text" placeholder="可选 Bearer token" /></div>
+                    <div class="row"><label>生成模型名</label><input id="setMusicGenModel" type="text" placeholder="服务端模型，如 musicgen-medium" /></div>
+                    <div class="row"><label>输出格式</label><input id="setMusicGenFormat" type="text" placeholder="mp3 / wav / flac" /></div>
+                    <div class="row"><label>生成超时（秒）</label><input id="setMusicGenTimeout" type="number" min="5" step="30" /></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>语音合成 <span>文字 → 语音</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>引擎</label><select id="setTtsEngine"><option value="auto">自动（本地优先，否则 API，最后系统）</option><option value="local">本地 audio.cpp（Qwen3-TTS）</option><option value="sapi">Windows 离线语音</option><option value="api">TTS API</option></select></div>
+                    <div class="row"><label>API 地址</label><input id="setTtsApiUrl" type="text" placeholder="OpenAI 兼容 …/v1 或完整 /audio/speech" /></div>
+                    <div class="row"><label>API Key</label><input id="setTtsApiKey" type="text" placeholder="可选 Bearer token" /></div>
+                    <div class="row"><label>TTS 模型</label><input id="setTtsApiModel" type="text" placeholder="服务端模型名" /></div>
+                    <div class="row"><label>音色</label><input id="setTtsVoice" type="text" placeholder="alloy / 服务端音色名" /></div>
+                    <div class="row"><label>输出格式</label><input id="setTtsFormat" type="text" placeholder="mp3 / wav" /></div>
+                    <div class="row"><label>API 超时（秒）</label><input id="setTtsApiTimeout" type="number" min="5" step="30" /></div>
+                    <div class="row"><label>本地模型</label><div style="display:flex;gap:6px"><input id="setTtsLocalModel" type="text" placeholder="可选 .gguf，留空自动扫描" style="flex:1" /><button id="btnTtsLocalBrowse" class="small-btn" type="button">选择文件</button></div></div>
+                    <div class="row"><label>模型目录</label><input id="setTtsLocalModelDir" type="text" placeholder="可选，扫描 .gguf 的目录" /></div>
+                    <div class="row"><label>本地音色</label><select id="setTtsLocalVoice"><option value="serena">Serena · 温柔女声</option><option value="vivian">Vivian · 明亮女声</option><option value="uncle_fu">Uncle Fu · 沉稳男声</option><option value="dylan">Dylan · 北京口音男声</option><option value="eric">Eric · 四川口音男声</option><option value="ono_anna">Ono Anna · 日语女声</option><option value="sohee">Sohee · 韩语女声</option><option value="ryan">Ryan · 英语男声</option><option value="aiden">Aiden · 英语男声</option></select></div>
+                    <div class="row"><label>风格指令</label><input id="setTtsLocalInstruct" type="text" placeholder="可选，例如：语速稍慢，温柔一些" /></div>
+                    <div class="row"><label>参考音频</label><div style="display:flex;gap:6px"><input id="setTtsLocalRefAudio" type="text" placeholder="可选，用于声音克隆的参考音频" style="flex:1" /><button id="btnTtsRefBrowse" class="small-btn" type="button">选择文件</button></div></div>
+                    <div class="row"><label>参考文本</label><input id="setTtsLocalRefText" type="text" placeholder="可选，参考音频里说的原文，越准克隆越稳" /></div>
+                    <div class="row"><label>语速</label><input id="setTtsLocalSpeed" type="number" min="0.25" max="4" step="0.05" /><span class="unit">1=正常</span></div>
+                    <div class="row"><label>本地后端</label><select id="setTtsLocalBackend"><option value="auto">自动（按设备）</option><option value="cpu">CPU</option><option value="vulkan">Vulkan</option><option value="cuda">CUDA</option><option value="hip">HIP / ROCm</option><option value="metal">Metal</option></select></div>
+                  </div>
+                </div>
+
+                <div class="special-block">
+                  <h4>检索重排 <span>网页 / 知识库结果 → 相关性排序</span></h4>
+                  <div class="grid2">
+                    <div class="row"><label>本地重排模型</label><select id="setRerankModel"></select></div>
+                    <div class="row"><label>上下文</label><input id="setRerankCtx" type="number" min="0" step="1024" /><span class="unit">0=自动推导</span></div>
+                    <div class="row"><label>端口</label><input id="setRerankPort" type="number" min="1024" step="1" /></div>
+                    <div class="row"><label>加载超时（秒）</label><input id="setRerankLoadTimeout" type="number" min="1" step="30" /></div>
+                    <div class="row"><label>请求超时（秒）</label><input id="setRerankTimeout" type="number" min="3" step="10" /></div>
+                    <div class="row"><label>外部地址（优先）</label><input id="setRerankUrl" type="url" placeholder="http://127.0.0.1:18090/rerank" /><span class="unit">留空用本地模型</span></div>
+                  </div>
+                  <div class="row"><label class="check"><input id="setRerankAutoStart" type="checkbox" /> 联网检索时自动启动本地重排（首次检索会等待加载）</label></div>
+                  <div class="row actions"><button id="btnRerankTest" class="small-btn">启动并自检</button><button id="btnRerankStop" class="small-btn">停止重排</button><span id="rerankHint" class="muted">没有配置模型时保持规则打分</span></div>
+                </div>
+
+                <div class="special-block">
+                  <h4>图片生成 <span>与视觉读取完全分离</span></h4>
+                  <div class="row"><label>引擎</label><select id="setImageEngine"><option value="auto">自动（本地扩散优先，否则 WebUI / 在线）</option><option value="local">本地扩散 stable-diffusion.cpp</option><option value="sdwebui">本地 SD WebUI</option><option value="pollinations">Pollinations 在线</option></select><span class="unit">URL / 模型 / 步数在「执行与媒体」里调</span></div>
+                  <div class="grid2">
+                    <div class="row"><label>本地运行时目录</label><input id="setImageLocalRuntime" type="text" placeholder="留空用 runtime/sd，也可填 sd.exe 所在目录" /></div>
+                    <div class="row"><label>模型家族</label><select id="setImageLocalFamily"><option value="sd15">SD 1.5 / SDXL（英文提示词为主）</option><option value="z-image">Z-Image Turbo（中英双语，推荐中文）</option></select></div>
+                    <div class="row"><label>本地模型</label><div style="display:flex;gap:6px"><select id="setImageLocalModel" style="flex:1"></select><button id="btnImageLocalBrowse" class="small-btn" type="button">选择文件</button></div></div>
+                    <div class="row"><label>文本编码器</label><div style="display:flex;gap:6px"><input id="setImageLocalLlm" type="text" placeholder="Z-Image 用 Qwen3-4B-Instruct-2507 Q4_K_M.gguf" style="flex:1" /><button id="btnImageLocalLlmBrowse" class="small-btn" type="button">选择</button></div></div>
+                    <div class="row"><label>VAE</label><div style="display:flex;gap:6px"><input id="setImageLocalVae" type="text" placeholder="Z-Image 用 ae.safetensors" style="flex:1" /><button id="btnImageLocalVaeBrowse" class="small-btn" type="button">选择</button></div></div>
+                    <div class="row"><label>后端</label><select id="setImageLocalBackend"><option value="auto">自动（Vulkan 运行时优先）</option><option value="cpu">CPU</option><option value="vulkan">Vulkan</option></select></div>
+                    <div class="row"><label>线程</label><input id="setImageLocalThreads" type="number" min="0" step="1" /><span class="unit">0=运行时自动</span></div>
+                    <div class="row"><label>默认步数</label><input id="setImageLocalSteps" type="number" min="1" step="1" /></div>
+                    <div class="row"><label class="check"><input id="setImageLocalAutoSize" type="checkbox" /> 自动分辨率（按显存、内存和线程数选择；关掉才用下面的固定宽高）</label></div>
+                    <div class="row"><label>默认比例</label><select id="setImageAspect"><option value="auto">自动（从提示词识别）</option><option value="1:1">1:1 方图</option><option value="3:4">3:4 竖图</option><option value="4:5">4:5 竖图</option><option value="2:3">2:3 竖图</option><option value="9:16">9:16 手机竖屏</option><option value="16:9">16:9 横屏</option><option value="3:2">3:2 横图</option><option value="4:3">4:3 横图</option></select><span class="unit">提示词里写了比例或竖版/横版时优先用提示词</span></div>
+                    <div class="row"><label>固定宽 × 高</label><div style="display:flex;gap:6px"><input id="setImageLocalWidth" type="number" min="64" step="64" placeholder="512" style="flex:1" /><input id="setImageLocalHeight" type="number" min="64" step="64" placeholder="512" style="flex:1" /></div><span class="unit">仅关闭自动分辨率后生效；目标机越强，自动尺寸越大</span></div>
+                    <div class="row"><label>超时（秒）</label><input id="setImageLocalTimeoutSec" type="number" min="0" step="30" /><span class="unit">0=自动放宽，不封顶</span></div>
+                    <div class="row"><label>反向提示词</label><input id="setImageLocalNegative" type="text" placeholder="可选，例如 low quality, blurry" /></div>
+                    <div class="row"><label class="check"><input id="setImageLocalClipOnCpu" type="checkbox" /> CLIP 放 CPU（省显存）</label></div>
+                    <div class="row"><label class="check"><input id="setImageLocalVaeTiling" type="checkbox" /> VAE 分块解码（大图省显存）</label></div>
+                    <div class="row"><label class="check"><input id="setImageLocalFlashAttention" type="checkbox" /> 扩散 Flash Attention（后端支持时）</label></div>
+                  </div>
+                  <div class="muted" id="imageLocalHint" style="line-height:1.65;margin-top:6px">本机扩散模型会把提示词完全留在本机。运行时和模型文件都由你选择，不写死端口、尺寸或步数。</div>
+                </div>
+
+                <div class="special-block">
+                  <h4>本地视频生成 <span>Wan / LTX · 真扩散，不是图片拼接</span></h4>
+                  <div class="row"><label>引擎</label><select id="setVideoEngine"><option value="auto">自动（本地视频扩散优先，否则分镜合成）</option><option value="local">本地视频扩散 stable-diffusion.cpp</option><option value="storyboard">分镜合成（图片 + 语音 + ffmpeg）</option></select></div>
+                  <div class="grid2">
+                    <div class="row"><label>运行时目录</label><input id="setVideoLocalRuntime" type="text" placeholder="留空复用图片扩散的 runtime/sd" /></div>
+                    <div class="row"><label>模型家族</label><select id="setVideoLocalFamily"><option value="auto">自动识别（按文件名）</option><option value="wan">Wan 2.1 / 2.2</option><option value="ltx">LTX Video</option></select></div>
+                    <div class="row"><label>扩散模型</label><div style="display:flex;gap:6px"><input id="setVideoLocalModel" type="text" placeholder="Wan/LTX 的 .gguf 或 .safetensors" style="flex:1" /><button id="btnVideoLocalModelBrowse" class="small-btn" type="button">选择</button></div></div>
+                    <div class="row"><label>VAE</label><div style="display:flex;gap:6px"><input id="setVideoLocalVae" type="text" placeholder="Wan 用 wan_2.1_vae，LTX 用对应 VAE" style="flex:1" /><button id="btnVideoLocalVaeBrowse" class="small-btn" type="button">选择</button></div></div>
+                    <div class="row"><label>文本编码器</label><div style="display:flex;gap:6px"><input id="setVideoLocalTextEncoder" type="text" placeholder="Wan/LTX 用 umT5-XXL" style="flex:1" /><button id="btnVideoLocalTextBrowse" class="small-btn" type="button">选择</button></div></div>
+                    <div class="row"><label>音频 VAE（LTX 可选）</label><input id="setVideoLocalAudioVae" type="text" placeholder="LTX 带音频时填写，Wan 留空" /></div>
+                    <div class="row"><label>后端</label><select id="setVideoLocalBackend"><option value="auto">自动（按设备）</option><option value="cpu">CPU</option><option value="vulkan">Vulkan</option><option value="cuda">CUDA</option><option value="hip">HIP / ROCm</option><option value="metal">Metal</option></select></div>
+                    <div class="row"><label>线程</label><input id="setVideoLocalThreads" type="number" min="0" step="1" /><span class="unit">0=运行时自动</span></div>
+                    <div class="row"><label>默认宽 × 高</label><div style="display:flex;gap:6px"><input id="setVideoLocalWidth" type="number" min="64" step="16" placeholder="832" style="flex:1" /><input id="setVideoLocalHeight" type="number" min="64" step="16" placeholder="480" style="flex:1" /></div></div>
+                    <div class="row"><label>默认帧数</label><input id="setVideoLocalFrames" type="number" min="1" step="4" /><span class="unit">自动按 4n+1 对齐</span></div>
+                    <div class="row"><label>默认 FPS</label><input id="setVideoLocalFps" type="number" min="1" step="1" /></div>
+                    <div class="row"><label>默认步数</label><input id="setVideoLocalSteps" type="number" min="1" step="1" /></div>
+                    <div class="row"><label>CFG</label><input id="setVideoLocalCfg" type="number" min="0" step="0.5" /><span class="unit">0=模型默认</span></div>
+                    <div class="row"><label>超时（秒）</label><input id="setVideoLocalTimeoutSec" type="number" min="0" step="60" /><span class="unit">0=按像素/帧数/步数自动放宽</span></div>
+                    <div class="row"><label>反向提示词</label><input id="setVideoLocalNegative" type="text" placeholder="可选，例如 low quality, blurry, watermark" /></div>
+                    <div class="row"><label class="check"><input id="setVideoLocalOffload" type="checkbox" /> 权重/计算按需卸载到 CPU（省显存，目标机可关）</label></div>
+                    <div class="row"><label class="check"><input id="setVideoLocalVaeTiling" type="checkbox" /> VAE 分块解码（长视频省显存）</label></div>
+                    <div class="row"><label class="check"><input id="setVideoLocalTemporalTiling" type="checkbox" /> 时序分块（超长视频，可能降低连贯性）</label></div>
+                  </div>
+                  <div class="muted" id="videoLocalHint" style="line-height:1.65;margin-top:6px">本地视频扩散会直接产出 mp4；提示词、首尾帧和成片都不离开本机。模型库已提供 Wan2.1 T2V 1.3B Q8 + Wan VAE + UMT5 Q4，一套 5.12GB，CPU 也能跑，目标机可用 Vulkan/CUDA。</div>
+                </div>
+
+                <div class="special-block">
+                  <h4>音乐生成 <span>本地 audio.cpp · 与音乐理解/语音完全分离</span></h4>
+                  <div class="row"><label>引擎</label><select id="setMusicGenEngine"><option value="auto">自动（本地 audio.cpp / MusicGen 优先，否则 HTTP 服务）</option><option value="audiocpp">本地 audio.cpp</option><option value="python">本地 MusicGen（Python）</option><option value="local">任意本地</option><option value="http">HTTP 服务</option></select><span class="unit">HTTP 地址在「执行与媒体」里</span></div>
+                  <div class="grid2">
+                    <div class="row"><label>运行时目录</label><input id="setMusicLocalRuntime" type="text" placeholder="留空用 runtime/audio，也可填 audiocpp_cli.exe 目录" /></div>
+                    <div class="row"><label>Python 解释器</label><input id="setMusicPython" type="text" placeholder="可选，例如 C:\Python313\python.exe" /></div>
+                    <div class="row"><label>MusicGen 模型目录</label><div style="display:flex;gap:6px"><input id="setMusicGenModelDir" type="text" placeholder="可选，本地 MusicGen 快照目录" style="flex:1" /><button id="btnMusicGenDir" class="small-btn" type="button">选择目录</button></div></div>
+                    <div class="row"><label>MusicGen 设备</label><select id="setMusicGenDevice"><option value="auto">自动</option><option value="cpu">CPU</option><option value="cuda">CUDA</option></select></div>
+                    <div class="row"><label>模型家族</label><select id="setMusicLocalFamily"><option value="ace_step">ACE-Step 1.5（中文歌词优先）</option><option value="ace_music">ACE Music V1 Flash</option><option value="stable_audio">Stable Audio</option><option value="heartmula">HeartMuLa</option><option value="minimax_music3">MiniMax Music 3</option><option value="soulx_singer">SoulX-Singer</option><option value="yue2">YuE2</option></select></div>
+                    <div class="row"><label>模型目录</label><input id="setMusicLocalModelDir" type="text" placeholder="可选，扫描 .gguf 的目录" /></div>
+                    <div class="row"><label>模型文件</label><div style="display:flex;gap:6px"><select id="setMusicLocalModel" style="flex:1"></select><button id="btnMusicLocalBrowse" class="small-btn" type="button">选择文件</button></div></div>
+                    <div class="row"><label>后端</label><select id="setMusicLocalBackend"><option value="auto">自动（CPU 包用 CPU）</option><option value="cpu">CPU</option><option value="vulkan">Vulkan</option><option value="cuda">CUDA</option><option value="hip">ROCm/HIP</option><option value="metal">Metal</option></select></div>
+                    <div class="row"><label>线程</label><input id="setMusicLocalThreads" type="number" min="0" step="1" /><span class="unit">0=引擎默认</span></div>
+                    <div class="row"><label>默认时长（秒）</label><input id="setMusicLocalDurationSec" type="number" min="1" step="1" /></div>
+                    <div class="row"><label>扩散步数</label><input id="setMusicLocalSteps" type="number" min="0" step="1" /><span class="unit">0=模型默认</span></div>
+                    <div class="row"><label>超时（秒）</label><input id="setMusicLocalTimeoutSec" type="number" min="0" step="60" /><span class="unit">0=按时长自动放宽，不封顶</span></div>
+                    <div class="row"><label>默认歌词</label><input id="setMusicLocalLyrics" type="text" placeholder="可选；留空生成纯音乐" /></div>
+                    <div class="row"><label class="check"><input id="setMusicLocalMemSaver" type="checkbox" /> mem_saver（省显存，适配小显存/纯 CPU）</label></div>
+                  </div>
+                  <div class="muted" id="musicLocalHint" style="line-height:1.65;margin-top:6px">全部本地推理，无 Python 依赖。模型与运行时都由你选择，不写死端口、时长或步数。</div>
+                </div>
+              </div>
+
+              <div class="setting-card" id="card-library">
+                <div class="card-head">
+                  <h3>模型库 <span class="muted" style="font-size:11px;font-weight:400">内置清单 · 真实下载/扫描后可选</span></h3>
+                  <div class="pane-actions">
+                    <button id="btnModelLibImportKnown" class="small-btn" title="把本机 AI Workflow Studio 的模型目录加入扫描">导入本机模型</button>
+                    <button id="btnOpenModelDir" class="small-btn">打开目录</button>
+                  </div>
+                </div>
+                <div class="model-lib-meta">
+                  <span>下载到</span><code id="modelLibDir">—</code>
+                  <span id="modelLibHint" class="muted">先下载或用「添加模型目录」接入已有 GGUF；下载不设大小上限。</span>
+                </div>
+                <div class="model-remote-row">
+                  <label for="setModelCatalogUrl">远程目录</label>
+                  <input id="setModelCatalogUrl" type="url" placeholder="https://你的域名/model-catalog.json" spellcheck="false">
+                  <select id="setModelCatalogTtl" title="远程目录缓存时间">
+                    <option value="300">5 分钟</option>
+                    <option value="3600" selected>1 小时</option>
+                    <option value="21600">6 小时</option>
+                    <option value="86400">24 小时</option>
+                  </select>
+                  <button id="btnCatalogRefresh" class="small-btn" title="忽略缓存，立即拉取远程目录">刷新目录</button>
+                </div>
+                <div class="model-filter-row">
+                  <input id="modelLibSearch" type="search" placeholder="筛选模型名、角色或文件名" spellcheck="false" data-no-dirty>
+                  <span id="modelLibCount" class="muted">—</span>
+                  <label class="model-page-size">每页
+                    <select id="modelLibPageSize" title="模型库每页显示数量" data-no-dirty>
+                      <option value="12" selected>12</option>
+                      <option value="24">24</option>
+                      <option value="48">48</option>
+                      <option value="0">全部</option>
+                    </select>
+                  </label>
+                  <div class="model-pager">
+                    <button id="modelLibPrev" class="small-btn" type="button" title="上一页">上一页</button>
+                    <span id="modelLibPage">1 / 1</span>
+                    <button id="modelLibNext" class="small-btn" type="button" title="下一页">下一页</button>
+                  </div>
+                </div>
+                <div id="modelLibrary" class="model-grid"><div class="run-empty">读取模型清单…</div></div>
+                <div class="source-block">
+                  <div class="source-head"><span>全网高配模型真实源</span><span class="muted">HF 镜像页面内可选量化与分片，解压/合并后加入模型目录</span></div>
+                  <div class="source-links">
+                    <a href="https://hf-mirror.com/unsloth/Qwen3.6-27B-GGUF" target="_blank" rel="noreferrer">Qwen3.6-27B</a>
+                    <a href="https://hf-mirror.com/unsloth/Qwen3.5-397B-A17B-GGUF" target="_blank" rel="noreferrer">Qwen3.5-397B-A17B</a>
+                    <a href="https://hf-mirror.com/unsloth/Qwen3-Coder-Next-GGUF" target="_blank" rel="noreferrer">Qwen3-Coder-Next 80B</a>
+                    <a href="https://hf-mirror.com/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF" target="_blank" rel="noreferrer">Qwen3-Coder-480B</a>
+                    <a href="https://hf-mirror.com/unsloth/Kimi-K2.5-GGUF" target="_blank" rel="noreferrer">Kimi-K2.5</a>
+                    <a href="https://hf-mirror.com/Qwen/Qwen3-Embedding-8B-GGUF" target="_blank" rel="noreferrer">Qwen3-Embedding-8B</a>
+                    <a href="https://hf-mirror.com/zhiqian99/Qwen3-Reranker-0.6B-GGUF-llama_cpp" target="_blank" rel="noreferrer">Qwen3-Reranker-0.6B（带分类头）</a>
+                    <a href="https://hf-mirror.com/ebasking/Qwen3-Reranker-8B-GGUF-llama_cpp" target="_blank" rel="noreferrer">Qwen3-Reranker-8B（带分类头）</a>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setting-card" id="card-remote">
+                <div class="card-head"><h3>远程模型（OpenAI 兼容）</h3><span class="muted">本地模型之外的可选通道</span></div>
+                <div class="grid2">
+                  <div class="row"><label>快速预设</label><select id="setRemotePreset"><option value="">手动填写</option><option value="deepseek">DeepSeek（deepseek-chat）</option><option value="qwen">阿里百炼（qwen-plus）</option><option value="glm">智谱 GLM-4.6</option><option value="openrouter">OpenRouter（Claude/GPT/Gemini）</option></select></div>
+                  <div class="row"><label>模型通道</label><select id="setProvider"><option value="local">本地 llama.cpp</option><option value="remote">远程 API</option></select></div>
+                  <div class="row"><label>远程地址</label><input id="setRemoteBase" type="text" placeholder="https://api.example.com/v1" /></div>
+                  <div class="row"><label>远程 Key</label><input id="setRemoteKey" type="password" placeholder="Bearer token，可空" /></div>
+                  <div class="row"><label>远程模型名</label><input id="setRemoteModel" type="text" placeholder="例如 qwen3.5-4b" /></div>
+                </div>
+                <div class="muted">选择远程后不会启动本地 llama-server；工具调用仍走本地智能体循环，远程模型只负责生成。</div>
+              </div>

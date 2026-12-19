@@ -77,7 +77,34 @@ dummy: 0,
 
   const done = await tool.run({ action: 'close', task_id: id }, ctx);
   assert.strictEqual(done.ok, true, done.output);
-  assert.strictEqual(ledger.status(id, settings, workspace).state.status, 'done');
+  const doneState = ledger.status(id, settings, workspace).state;
+  assert.strictEqual(doneState.status, 'done');
+  assert.ok(doneState.plan.every(p => p.status === 'done'), '关闭后未失败的计划项必须同步收口，不能停留在待办');
+  assert.strictEqual(doneState.next, '', '关闭后不应再保留下一步，避免恢复时误以为任务未完成');
+
+  // 状态快照丢失后重放关闭事件，计划收口必须一致。
+  fs.unlinkSync(path.join(settings.taskLedgerDir, id, 'state.json'));
+  const replayed = ledger.status(id, settings, workspace);
+  assert.strictEqual(replayed.ok, true, replayed.error);
+  assert.strictEqual(replayed.state.recovered, true);
+  assert.ok(replayed.state.plan.every(p => p.status === 'done'), '重放关闭事件后计划项仍应全部完成');
+
+  // 没有命令、只靠工作区真实文件变化通过的验收，来源必须标成 workspace，不能冒充 command。
+  const wsTask = ledger.create({ title: '文件变化验收来源', goal: '区分文件级验收与命令验收', plan: ['检查文件'], acceptance: ['工作区至少一个真实文件发生变化'] }, settings, workspace);
+  const wsRec = ledger.recordVerify(wsTask.id, { acceptance_id: 'A1', task: 'audit' }, { ok: true, command: '', code: 0, ms: 0, output: '真实改动文件：added artifact.txt' }, settings, workspace);
+  assert.strictEqual(wsRec.ok, true, wsRec.output || wsRec.error);
+  assert.strictEqual(wsRec.state.acceptance[0].verifiedBy, 'workspace', '文件级验收不能标成命令验收');
+  assert.ok(/工作区文件变化已核实/.test(wsRec.state.checkpoints[0].note), '检查点说明必须与实际验收方式一致');
+  const wsClose = ledger.close(wsTask.id, settings, workspace);
+  assert.strictEqual(wsClose.ok, true, wsClose.output || wsClose.error);
+  assert.ok(wsClose.state.plan.every(p => p.status === 'done'), '文件级任务关闭后计划也必须收口');
+
+  // 验收时实际执行的命令必须回填到验收项，不能留下“by=command 但 command 为空”。
+  const cmdTask = ledger.create({ title: '命令回填', goal: '验收项回填真实命令', plan: ['跑语法检查'], acceptance: ['语法检查退出码 0'] }, settings, workspace);
+  const cmdRec = ledger.recordVerify(cmdTask.id, { acceptance_id: 'A1', task: 'audit' }, { ok: true, command: 'node --check "artifact.js"', code: 0, ms: 12, output: 'ok' }, settings, workspace);
+  assert.strictEqual(cmdRec.ok, true, cmdRec.output || cmdRec.error);
+  assert.strictEqual(cmdRec.state.acceptance[0].command, 'node --check "artifact.js"', '验收命令必须回填到验收项');
+  ledger.close(cmdTask.id, settings, workspace);
 
   const doneBlock = ledger.promptBlock(settings, workspace);
   assert.strictEqual(doneBlock, '', '已完成任务不应继续注入上下文');

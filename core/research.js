@@ -4,6 +4,10 @@ const { URL } = require('url');
 const fs = require('fs');
 const path = require('path');
 
+const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, normalizeQuery, searchUrl, clipText } = require('./research-text');
+const { searchSource } = require('./research-engines');
+const { financeItems, weatherItems } = require('./research-realtime');
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const SOURCE_NAMES = {
   bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo', searxng: 'SearXNG',
@@ -13,502 +17,6 @@ const SOURCE_NAMES = {
 };
 const ALL_SOURCES = Object.keys(SOURCE_NAMES);
 const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
-const financeCache = new Map();
-const weatherCache = new Map();
-
-// 文档/API 类查询的实体词：用来防止 SEO 站、内容农场和无关论文靠“官方/文档/API”这种通用词蹭到前排。
-const ENTITY_STOP = new Set([
-  'api', 'apis', 'official', 'documentation', 'document', 'docs', 'doc', 'reference', 'references',
-  'guide', 'guides', 'help', 'center', 'latest', 'version', 'versions', 'stable', 'release', 'releases',
-  'changelog', 'what', 'how', 'to', 'use', 'using', 'with', 'from', 'for', 'and', 'the', 'of', 'in', 'on',
-  'is', 'are', 'source', 'sources', 'open', 'data', 'type', 'types', 'core', 'feature', 'features',
-  'information', 'info', 'public', 'only', 'address', 'url', 'support', 'supports', 'capability', 'capabilities',
-]);
-const CONTENT_FARM = /(?:^|\.)(aiproducthub|moriapi|dwo|10100|csdn|wenku\.csdn|image\.so|baidu|so|360|zhihu|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
-
-function queryEntities(q) {
-  const m = String(q || '').match(/[A-Za-z][A-Za-z0-9.+#_-]{2,}/g) || [];
-  return m.map(x => x.toLowerCase()).filter(x => !ENTITY_STOP.has(x)).slice(0, 3);
-}
-
-function hasPrimaryEntity(it, q) {
-  const ents = queryEntities(q);
-  if (!ents.length) return true;
-  const text = (String(it.title || '') + ' ' + String(it.url || '') + ' ' + String(it.snippet || '')).toLowerCase();
-  return ents.some(e => text.includes(e));
-}
-
-function isContentFarm(url) {
-  return CONTENT_FARM.test(hostOf(url));
-}
-
-
-function decode(s) {
-  return String(s || '')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
-}
-
-function stripHtml(html) {
-  return decode(String(html || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim());
-}
-
-// 保留正文、去掉导航/推荐/广告/登录/版权等噪音
-function extractText(html, url) {
-  let s = String(html || '');
-  const titleM = s.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || s.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
-  const title = titleM ? stripHtml(titleM[1]) : '';
-  const article = s.match(/<article[^>]*>([\s\S]*?)<\/article>/i) || s.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
-  if (article && article[1].length > s.length * 0.15) s = article[1];
-  s = s
-    .replace(/<(script|style|noscript|svg|canvas|template|iframe|form|nav|header|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<div[^>]*(?:class|id)=["'][^"']*(?:comment|recommend|related|footer|header|nav|breadcrumb|sidebar|advert|cookie|share|login|subscribe|popup|modal|toolbar|pagination)[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, ' ')
-    .replace(/<[^>]+>/g, '\n');
-  s = decode(s)
-    .replace(/\r/g, '\n')
-    .replace(/[ \t\u00a0]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  const lines = [];
-  const seen = new Set();
-  for (let line of s.split(/\n+/)) {
-    line = line.replace(/\s+/g, ' ').trim();
-    if (!line) continue;
-    if (line.length < 2 && !/[，。！？；：]/.test(line)) continue;
-    if (/^(登录|注册|下载[AP]P|扫码|关注|分享|收藏|点赞|评论|广告|Copyright|©|版权所有|免责声明|相关阅读|推荐阅读|热门推荐|上一篇|下一篇|返回顶部|更多精彩|点击查看)/i.test(line)) continue;
-    if (/^(首页|上一页|下一页|搜索|菜单|导航)$/i.test(line)) continue;
-    if (seen.has(line)) continue;
-    seen.add(line);
-    lines.push(line);
-    if (lines.join('\n').length > 8000) break;
-  }
-  return { title, text: lines.join('\n').slice(0, 8000) };
-}
-
-function canonicalUrl(u, base) {
-  try {
-    const x = new URL(decode(u), base || undefined);
-    if (x.protocol !== 'http:' && x.protocol !== 'https:') return '';
-    // Bing 跳转链接里的 u 是 base64url 编码的真实地址
-    if (/bing\.com$/i.test(x.hostname) || /\.bing\.com$/i.test(x.hostname)) {
-      const raw = x.searchParams.get('u') || x.searchParams.get('url');
-      if (raw && /^a1/i.test(raw)) {
-        try {
-          const b = raw.slice(2).replace(/-/g, '+').replace(/_/g, '/');
-          const decoded = Buffer.from(b, 'base64').toString('utf8');
-          if (/^https?:\/\//i.test(decoded)) return canonicalUrl(decoded);
-        } catch (_) {}
-      }
-    }
-    if (/so\.com|sogou\.com|duckduckgo\.com/i.test(x.hostname)) {
-      const real = x.searchParams.get('url') || x.searchParams.get('u') || x.searchParams.get('target');
-      if (real && /^https?:\/\//i.test(real)) return canonicalUrl(real);
-    }
-    x.hash = '';
-    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'spm', 'from'].forEach(k => x.searchParams.delete(k));
-    return x.toString();
-  } catch (_) { return ''; }
-}
-
-function cleanUrl(u, base) { return canonicalUrl(u, base); }
-
-function hostOf(u) {
-  try { return new URL(u).hostname.replace(/^www\./i, '').toLowerCase(); } catch (_) { return ''; }
-}
-
-function isPrivateHost(host) {
-  const h = String(host || '').toLowerCase();
-  if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.local')) return true;
-  if (/^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-  if (h === '0.0.0.0' || h === '[::1]' || h === '::1') return true;
-  return false;
-}
-
-function searchUrl(engine, q, page) {
-  const e = encodeURIComponent(q);
-  const p = Math.max(1, Number(page) || 1);
-  if (engine === 'so' || engine === '360') return `https://www.so.com/s?q=${e}&pn=${p}`;
-  if (engine === 'ddg') return `https://html.duckduckgo.com/html/?q=${e}${p > 1 ? '&s=' + ((p - 1) * 10) : ''}`;
-  // Bing 的 cc=cn + setlang=zh-Hans 会让英文技术词返回 0 条或本地导航站；
-  // 走英文市场参数才拿得到官方文档和项目页。
-  return `https://www.bing.com/search?format=rss&q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
-}
-
-function bingHtmlUrl(q, page) {
-  const e = encodeURIComponent(q);
-  const p = Math.max(1, Number(page) || 1);
-  return `https://www.bing.com/search?q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
-}
-
-// 对话里常带“查一下/给出来源”，直接丢给搜索引擎会把整句当关键词，结果跑偏
-function normalizeQuery(q) {
-  let s = String(q || '').replace(/\s+/g, ' ').trim();
-  // 模型常把系统时间原样拼进检索式；绝对日期会把「金价」挤成「2026年」百科。
-  const noDate = s
-    .replace(/(?:19|20)\d{2}\s*年\s*(?:1[0-2]|0?[1-9])\s*月\s*(?:3[01]|[12]?\d)\s*[日号]?/g, ' ')
-    .replace(/(?:19|20)\d{2}\s*[-/.]\s*(?:1[0-2]|0?[1-9])\s*[-/.]\s*(?:3[01]|[12]?\d)/g, ' ')
-    .replace(/\s+/g, ' ').trim();
-  if (noDate.length >= 2) s = noDate;
-  s = s.replace(/^(?:请|麻烦|帮我|帮忙|我想|我要|能否|可以)?\s*/i, '');
-  s = s.replace(/^(?:查一下|查一查|查询一下|查询|搜索一下|搜一下|搜索|搜|找一下|找找|看看|了解一下|介绍一下|介绍|讲讲|说说|介绍下)\s*/i, '');
-  s = s.replace(/^(?:联网搜索|联网查|网上搜索|网络搜索|在线搜索|上网搜索)\s*/i, '');
-  s = s.replace(/^[，,。:：\s]+/g, '');
-  s = s.replace(/[，,]?\s*(?:并|然后|再)?\s*(?:给出|附上|带上|注明|标注)?\s*(?:来源|出处|引用)\s*$/i, '');
-  s = s.replace(/^(?:一下|下)\s*/i, '');
-  // 中文研究问句里的版本/发布词直接保留，搜索引擎会优先返回旧下载站和教程；补上英文检索词，让官方 release 页进入候选。
-  const EN_RESEARCH_TERMS = [
-    [/最新稳定版本|当前稳定版本/g, 'latest stable release version'],
-    [/稳定版本/g, 'stable release version'],
-    [/最新版本|当前版本/g, 'latest release version'],
-    [/发布信息|发行信息|发布说明/g, 'release notes'],
-    [/更新日志|变更日志/g, 'changelog'],
-    [/版本号/g, 'version number'],
-    [/最新/g, 'latest'],
-    [/官方/g, 'official'],
-  ];
-  for (const [re, en] of EN_RESEARCH_TERMS) s = s.replace(re, ' ' + en + ' ');
-  // 中文疑问壳和标点对搜索引擎没有信息量，保留会把结果拉回教程/下载站。
-  s = s.replace(/(?:是什么|有哪些|是多少|怎么样|怎么|如何|为什么|是否|请问|请核对|核对一下|核对|查证|确认一下)/g, ' ');
-  s = s.replace(/[？?。！!；;：:]/g, ' ');
-  s = s.replace(/\s+/g, ' ').trim();
-  return s.trim() || String(q || '').trim();
-}
-
-function parseBingRss(xml) {
-  const out = [];
-  const re = /<item>([\s\S]*?)<\/item>/gi;
-  let m;
-  while ((m = re.exec(String(xml))) && out.length < 12) {
-    const b = m[1];
-    const t = b.match(/<title>([\s\S]*?)<\/title>/i);
-    const l = b.match(/<link>([\s\S]*?)<\/link>/i);
-    const d = b.match(/<description>([\s\S]*?)<\/description>/i);
-    if (!l) continue;
-    out.push({ title: stripHtml(t ? t[1] : ''), url: cleanUrl(stripHtml(l[1]), 'https://www.bing.com'), snippet: stripHtml(d ? d[1] : '') });
-  }
-  return out.filter(x => x.url && x.title);
-}
-
-function parseBing(html, base) {
-  const out = [];
-  const blocks = String(html).split(/<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>/i).slice(1);
-  for (const blk of blocks) {
-    const m = blk.match(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!m) continue;
-    const url = cleanUrl(m[1], base);
-    const title = stripHtml(m[2]);
-    if (!url || !title) continue;
-    const sn = blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
-    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '' });
-    if (out.length >= 12) break;
-  }
-  return out;
-}
-
-function parseSo(html, base) {
-  const out = [];
-  const blocks = String(html).split(/<li[^>]*class="[^"]*(?:res-list|result)[^"]*"[^>]*>/i).slice(1);
-  for (const blk of blocks) {
-    // 360 的真实地址在 data-mdurl，href 只是 so.com/link?m=...
-    const a = blk.match(/<a[^>]*data-mdurl="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
-      || blk.match(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!a) continue;
-    const url = cleanUrl(a[1].replace(/&amp;/g, '&'), base);
-    const title = stripHtml(a[2]);
-    if (!url || !title) continue;
-    if (/so\.com\/link|sogou\.com\/link/i.test(url)) continue;
-    if (/^(360浏览器|360搜索|360导航|广告|推广)$/i.test(title)) continue;
-    if (/^https?:\/\/(browser|hao|www)\.360\.cn/i.test(url)) continue;
-    const sn = blk.match(/<p[^>]*class="[^"]*res-desc[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
-      || blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i)
-      || blk.match(/<span[^>]*class="[^"]*(?:res-desc|desc)[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
-    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '' });
-    if (out.length >= 12) break;
-  }
-  return out;
-}
-
-function parseDdg(html) {
-  const out = [];
-  const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(String(html))) && out.length < 12) {
-    const url = cleanUrl(m[1], 'https://duckduckgo.com');
-    const title = stripHtml(m[2]);
-    if (url && title) out.push({ title, url, snippet: stripHtml(m[3]) });
-  }
-  return out;
-}
-
-async function searchBing(q, page, opts) {
-  const rssUrl = searchUrl('bing', q, page);
-  try {
-    const xml = await opts.fetchText(rssUrl, 15000, { Accept: 'application/rss+xml,application/xml,text/xml' });
-    const items = parseBingRss(xml);
-    if (items.length) return items;
-  } catch (_) {}
-  const html = await opts.fetchText(bingHtmlUrl(q, 1), 18000);
-  return parseBing(html, 'https://www.bing.com');
-}
-
-async function search360(q, page, opts) {
-  const url = searchUrl('so', q, page);
-  const html = await opts.fetchText(url, 18000);
-  let items = parseSo(html, url);
-  if (!items.length) {
-    const bing = await opts.fetchText(searchUrl('bing', q, 1), 15000);
-    items = parseBingRss(bing);
-  }
-  return items;
-}
-
-async function searchDdg(q, page, opts) {
-  const htmlUrl = searchUrl('ddg', q, page);
-  const liteUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}${page > 1 ? '&s=' + ((page - 1) * 10) : ''}`;
-  // html 和 lite 并行，避免第一个超时后再等第二个，把单路拖到 30 秒
-  const [htmlRes, liteRes] = await Promise.allSettled([
-    opts.fetchText(htmlUrl, 9000),
-    opts.fetchText(liteUrl, 9000),
-  ]);
-  if (htmlRes.status === 'fulfilled') {
-    const items = parseDdg(htmlRes.value);
-    if (items.length) return items;
-  }
-  if (liteRes.status === 'fulfilled') {
-    const out = [];
-    const html = liteRes.value;
-    const re = /<a[^>]+href="([^"]+)"[^>]*class="[^"]*result-link[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
-    let m;
-    while ((m = re.exec(html)) && out.length < 12) {
-      const url = cleanUrl(m[1], 'https://lite.duckduckgo.com');
-      const title = stripHtml(m[2]);
-      if (url && title) out.push({ title, url, snippet: '' });
-    }
-    if (out.length) return out;
-    // lite 页面结构变化时，退化为找连续的结果链接，至少保证可用的真实地址
-    const re2 = /<a[^>]+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]{2,120})<\/a>/gi;
-    while ((m = re2.exec(html)) && out.length < 12) {
-      const u = cleanUrl(m[1], 'https://lite.duckduckgo.com');
-      const t = stripHtml(m[2]);
-      if (u && t && !/duckduckgo\.com/i.test(u)) out.push({ title: t, url: u, snippet: '' });
-    }
-    if (out.length) return out;
-  }
-  const err = (htmlRes.status === 'rejected' && htmlRes.reason) || (liteRes.status === 'rejected' && liteRes.reason) || new Error('DuckDuckGo 没有返回可用结果');
-  throw err;
-}
-
-async function searchHn(q, page, opts) {
-  const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(q)}&tags=story&hitsPerPage=10&page=${Math.max(0, page - 1)}`;
-  const txt = await opts.fetchText(url, 15000, { Accept: 'application/json' });
-  const j = JSON.parse(txt);
-  return (j.hits || []).map(h => ({
-    title: String(h.title || h.story_title || ''),
-    url: h.url || (h.objectID ? `https://news.ycombinator.com/item?id=${h.objectID}` : ''),
-    snippet: String(h.story_text || h.comment_text || '').slice(0, 600),
-    points: h.points, createdAt: h.created_at,
-  })).filter(x => x.title && x.url);
-}
-
-async function searchStack(q, page, opts) {
-  const url = `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${encodeURIComponent(q)}&site=stackoverflow&pagesize=10&page=${Math.max(1, page)}&filter=withbody`;
-  const txt = await opts.fetchText(url, 15000, { Accept: 'application/json' });
-  const j = JSON.parse(txt);
-  return (j.items || []).map(it => ({
-    title: String(it.title || ''),
-    url: it.link,
-    snippet: stripHtml(it.body || '').slice(0, 600),
-    points: it.score, createdAt: it.creation_date ? new Date(it.creation_date * 1000).toISOString() : '',
-  })).filter(x => x.title && x.url);
-}
-
-function githubTargets(q) {
-  const out = [];
-  const re = /github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/g;
-  let m;
-  while ((m = re.exec(q))) out.push(m[1] + '/' + m[2].replace(/\.git$/, ''));
-  const re2 = /(?:^|\s)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?=\s|$|版本|release|发布)/gi;
-  while ((m = re2.exec(q))) {
-    if (!/^(http|https|www)$/i.test(m[1]) && !out.includes(m[1])) out.push(m[1]);
-  }
-  return out.slice(0, 3);
-}
-
-function releaseQuery(q) {
-  return /(最新版本|版本号|版本|release|releases|发布|更新|tag|github)/i.test(q);
-}
-
-async function searchGithub(q, page, opts) {
-  const settings = opts.settings || {};
-  const headers = { Accept: 'application/vnd.github+json' };
-  if (settings.githubToken) headers.Authorization = 'Bearer ' + settings.githubToken;
-  const out = [];
-  const targets = githubTargets(q);
-  // 明确提到仓库或问版本时，直接查一手 Releases
-  if (targets.length && releaseQuery(q)) {
-    for (const repo of targets) {
-      try {
-        const txt = await opts.fetchText(`https://api.github.com/repos/${repo}/releases/latest`, 12000, headers);
-        const j = JSON.parse(txt);
-        out.push({
-          title: `${repo} 最新版本 ${j.tag_name || ''}`,
-          url: `https://github.com/${repo}/releases`,
-          snippet: `发布：${j.name || j.tag_name || ''}\n${String(j.body || '').slice(0, 900)}`,
-          source: 'github-release', official: true, points: 100,
-          createdAt: j.published_at || '',
-        });
-      } catch (_) {}
-    }
-  }
-  let query = q.replace(/github\.com\/[^\s]+/gi, ' ').replace(/\s+/g, ' ').trim();
-  // GitHub 仓库搜索不认“上/有什么/开源项目”这类口语壳，只保留项目关键词，避免搜成 GitHub 文档。
-  query = query.replace(/github/ig, ' ')
-    .replace(/有什么|有哪些|哪些|推荐|开源项目|开源|项目|仓库|代码库|上|的|找|搜索|搜一下|查一下|看一下/gi, ' ')
-    .replace(/\b(?:latest|current|stable|release|releases|version|versions|official|notes|changelog|what|is|the|of|please|new)\b/gi, ' ')
-    .replace(/\s+/g, ' ').trim();
-  if (!query) query = targets[0] || q;
-  const searchUrl = (term) => `https://api.github.com/search/repositories?q=${encodeURIComponent(term)}&sort=stars&order=desc&per_page=10&page=${Math.max(1, page)}`;
-  // 自然语言问题通常带“Windows/MSVC/依赖”等词，GitHub 仓库搜索会命中大量只在简介里提一句的周边工具，
-  // 反而把真正的项目仓库挤掉。先按项目名精确搜（in:name），例如 llama.cpp 会稳定命中 ggml-org/llama.cpp。
-  const latin = query.replace(/[^\x00-\x7F]/g, ' ').replace(/[，,。:：;；?!（）()]/g, ' ').replace(/\s+/g, ' ').trim();
-  const tokens = latin.split(/\s+/).filter(Boolean);
-  const primary = tokens.find(t => /[.\-_/]/.test(t)) || tokens.find(t => t.length >= 4 && !/^(windows|linux|macos|compiler|build|toolchain|tools?|dependencies|docs?|how|to|for|with|msvc|cmake|support|supports)$/i.test(t));
-  let txt;
-  let j;
-  if (primary && /\s/.test(query)) {
-    txt = await opts.fetchText(searchUrl(primary + ' in:name'), 18000, headers);
-    j = JSON.parse(txt);
-  }
-  if (!j || !(j.items || []).length) {
-    txt = await opts.fetchText(searchUrl(query), 18000, headers);
-    j = JSON.parse(txt);
-    // 长查询仍然 0 条时，用首个高信号词重试。
-    if (!(j.items || []).length && /\s/.test(query) && primary && primary !== query) {
-      txt = await opts.fetchText(searchUrl(primary), 18000, headers);
-      j = JSON.parse(txt);
-    }
-  }
-  let releaseFetches = 0;
-  for (const it of j.items || []) {
-    out.push({
-      title: it.full_name + (it.description ? ' · ' + it.description : ''),
-      url: it.html_url,
-      snippet: `${it.description || ''}\n★ ${it.stargazers_count || 0} · ${it.language || ''} · 更新 ${it.updated_at || ''}`,
-      source: 'github', official: true,
-      points: primary && String(it.full_name || '').split('/')[1] && String(it.full_name || '').split('/')[1].toLowerCase() === primary.toLowerCase() ? 120 : 90,
-      createdAt: it.updated_at || '',
-    });
-    if (releaseQuery(q) && releaseFetches < 3) {
-      releaseFetches++;
-      try {
-        const rt = await opts.fetchText(`https://api.github.com/repos/${it.full_name}/releases/latest`, 10000, headers);
-        const rj = JSON.parse(rt);
-        out.push({
-          title: `${it.full_name} 最新版本 ${rj.tag_name || ''}`,
-          url: `https://github.com/${it.full_name}/releases`,
-          snippet: `发布：${rj.name || rj.tag_name || ''}\n${String(rj.body || '').slice(0, 700)}`,
-          source: 'github-release', official: true, points: 100, createdAt: rj.published_at || '',
-        });
-      } catch (_) {}
-    }
-  }
-  return out;
-}
-
-async function searchArxiv(q, page, opts) {
-  const start = (Math.max(1, Number(page) || 1) - 1) * 10;
-  const url = `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&start=${start}&max_results=10&sortBy=relevance`;
-  const xml = await opts.fetchText(url, 22000, { Accept: 'application/atom+xml' });
-  const out = [];
-  const re = /<entry>([\s\S]*?)<\/entry>/gi;
-  let m;
-  while ((m = re.exec(xml)) && out.length < 10) {
-    const body = m[1];
-    const title = stripHtml((body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
-    const id = (body.match(/<id>([\s\S]*?)<\/id>/i) || [])[1] || '';
-    const summary = stripHtml((body.match(/<summary[^>]*>([\s\S]*?)<\/summary>/i) || [])[1] || '');
-    const published = (body.match(/<published>([\s\S]*?)<\/published>/i) || [])[1] || '';
-    const authors = Array.from(body.matchAll(/<name>([\s\S]*?)<\/name>/gi)).map(x => stripHtml(x[1])).slice(0, 8);
-    const url = id && /^https?:\/\//i.test(id) ? id : `https://arxiv.org/abs/${id.replace(/^.*abs\//, '')}`;
-    if (!title || !url) continue;
-    out.push({
-      title,
-      url,
-      snippet: `${summary.slice(0, 900)}${authors.length ? '\n作者：' + authors.join(', ') : ''}${published ? '\n发布：' + published.slice(0, 10) : ''}`,
-      source: 'arxiv', official: true, points: 96, createdAt: published,
-    });
-  }
-  return out;
-}
-
-async function searchSemantic(q, page, opts) {
-  const offset = (Math.max(1, Number(page) || 1) - 1) * 10;
-  const fields = 'title,abstract,url,year,citationCount,authors,venue,externalIds';
-  const url = `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(q)}&limit=10&offset=${offset}&fields=${fields}`;
-  const txt = await opts.fetchText(url, 22000, Object.assign({ Accept: 'application/json' },
-    (opts.settings && String(opts.settings.semanticScholarApiKey || '').trim())
-      ? { 'x-api-key': String(opts.settings.semanticScholarApiKey).trim() }
-      : {}));
-  const j = JSON.parse(txt);
-  return (j.data || []).map(p => ({
-    title: String(p.title || ''),
-    url: p.url || (p.externalIds && p.externalIds.DOI ? `https://doi.org/${p.externalIds.DOI}` : ''),
-    snippet: `${String(p.abstract || '').slice(0, 900)}${p.venue ? '\n期刊/会议：' + p.venue : ''}${p.year ? ' · ' + p.year : ''}${p.citationCount != null ? ' · 引用 ' + p.citationCount : ''}${p.authors && p.authors.length ? '\n作者：' + p.authors.slice(0, 8).map(a => a.name).join(', ') : ''}`,
-    source: 'semantic', official: true, points: 92, createdAt: p.year ? String(p.year) : '',
-  })).filter(x => x.title && x.url);
-}
-
-async function searchOpenAlex(q, page, opts) {
-  const p = Math.max(1, Number(page) || 1);
-  const url = `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=10&page=${p}&mailto=ai-coder@localhost`;
-  const txt = await opts.fetchText(url, 26000, { Accept: 'application/json' });
-  const j = JSON.parse(txt);
-  function abstractOf(inv) {
-    if (!inv || typeof inv !== 'object') return '';
-    const words = [];
-    for (const [w, pos] of Object.entries(inv)) for (const n of (pos || [])) words[n] = w;
-    return words.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-  }
-  return (j.results || []).map(w => ({
-    title: String(w.title || w.display_name || ''),
-    url: w.doi ? String(w.doi).replace(/^http:/i, 'https:') : String(w.id || ''),
-    snippet: `${abstractOf(w.abstract_inverted_index).slice(0, 900)}${w.publication_year ? '\n发布：' + w.publication_year : ''}${w.cited_by_count != null ? ' · 引用 ' + w.cited_by_count : ''}${w.primary_location && w.primary_location.source && w.primary_location.source.display_name ? '\n来源：' + w.primary_location.source.display_name : ''}${w.authorships && w.authorships.length ? '\n作者：' + w.authorships.slice(0, 8).map(a => a.author && a.author.display_name).filter(Boolean).join(', ') : ''}`,
-    source: 'openalex', official: true, points: 94, createdAt: w.publication_year ? String(w.publication_year) : '',
-  })).filter(x => x.title && x.url);
-}
-
-async function searchPubmed(q, page, opts) {
-  const retmax = 10;
-  const base = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
-  const esearch = `${base}/esearch.fcgi?db=pubmed&term=${encodeURIComponent(q)}&retmode=json&retmax=${retmax}&sort=relevance&tool=ai-coder`;
-  const sj = JSON.parse(await opts.fetchText(esearch, 15000, { Accept: 'application/json' }));
-  const ids = (sj.esearchresult && sj.esearchresult.idlist) || [];
-  if (!ids.length) return [];
-  const esum = `${base}/esummary.fcgi?db=pubmed&id=${ids.join(',')}&retmode=json&tool=ai-coder`;
-  const uj = JSON.parse(await opts.fetchText(esum, 20000, { Accept: 'application/json' }));
-  const result = uj.result || {};
-  return (result.uids || ids).map(uid => {
-    const p = result[uid] || {};
-    return {
-      title: String(p.title || ''),
-      url: `https://pubmed.ncbi.nlm.nih.gov/${uid}/`,
-      snippet: `${String(p.source || '')}${p.pubdate ? ' · ' + p.pubdate : ''}${p.authors && p.authors.length ? '\n作者：' + p.authors.slice(0, 8).map(a => a.name).join(', ') : ''}`,
-      source: 'pubmed', official: true, points: 95, createdAt: p.pubdate || '',
-    };
-  }).filter(x => x.title && x.url);
-}
-
-const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
 
 function authority(url, source) {
   if (source === 'api') return 140;
@@ -554,9 +62,6 @@ function junkTitle(title, q) {
   return JUNK_TITLE.test(String(title || ''));
 }
 
-function clipText(s, n) {
-  return String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
-}
 
 function cleanItem(it) {
   return Object.assign({}, it, {
@@ -597,11 +102,6 @@ function scoreItem(it, rank, settings, q) {
   return base + pointsBonus + projectBoost + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty;
 }
 
-async function searchSource(source, q, page, opts) {
-  const fn = SEARCHERS[source];
-  if (!fn) return [];
-  return fn(q, page, opts);
-}
 
 async function search(question, opts) {
   const source = (opts && (opts.source || opts.engine)) || 'bing';
@@ -668,118 +168,6 @@ function sourceAllowedForQuery(source, q, opts) {
   return true;
 }
 
-async function financeItems(q, fetchText) {
-  const metalQ = /金价|黄金|gold|xau|银价|白银|silver|xag/i.test(String(q || ''));
-  const fxQ = /美元兑人民币|美元.*人民币|usd.*cny|usd\/cny|人民币兑美元/i.test(String(q || ''));
-  const cacheKey = metalQ ? (/银价|白银|silver|xag/i.test(q) ? 'XAG' : 'XAU') : 'fx';
-  if (!metalQ && !fxQ) return [];
-  const get = async (url) => {
-    let last;
-    for (let i = 0; i < 2; i++) {
-      try {
-        if (fetchText) return await fetchText(url, 12000);
-        const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        return r.text();
-      } catch (err) {
-        last = err;
-        if (i === 0) await new Promise(r => setTimeout(r, 250));
-      }
-    }
-    throw last || new Error('fetch failed');
-  };
-  try {
-    if (!metalQ && fxQ) {
-      const fx = JSON.parse(await get('https://api.frankfurter.app/latest?from=USD&to=CNY'));
-      const rate = Number(fx && fx.rates && fx.rates.CNY);
-      if (!(rate > 0)) return [];
-      const item = {
-        source: 'api', page: 0, rank: 0,
-        title: '美元兑人民币汇率（Frankfurter/欧洲央行参考）',
-        url: 'https://api.frankfurter.app/latest?from=USD&to=CNY',
-        snippet: `1 美元 = ${rate.toFixed(4)} 人民币（汇率日期 ${fx.date || '未知'}；数据提供：Frankfurter，欧洲央行参考汇率）。`,
-        text: `数据接口实时返回：1 美元 = ${rate.toFixed(4)} 人民币；汇率日期 ${fx.date || '未知'}；数据提供方：Frankfurter（欧洲央行参考汇率），不是中国人民银行中间价。`,
-      };
-      financeCache.set(cacheKey, { at: Date.now(), item });
-      return [item];
-    }
-    const metal = /银价|白银|silver|xag/i.test(q) ? 'XAG' : 'XAU';
-    const metalName = metal === 'XAG' ? '白银' : '黄金';
-    const [goldRaw, fxRaw] = await Promise.all([
-      get('https://api.gold-api.com/price/' + metal),
-      get('https://api.frankfurter.app/latest?from=USD&to=CNY'),
-    ]);
-    const gold = JSON.parse(goldRaw);
-    const fx = JSON.parse(fxRaw);
-    const usd = Number(gold.price);
-    const rate = Number(fx && fx.rates && fx.rates.CNY);
-    if (!(usd > 0) || !(rate > 0)) return [];
-    const perGram = usd * rate / 31.1035;
-    const updated = gold.updatedAtReadable || gold.updatedAt || '';
-    const item = {
-      source: 'api', page: 0, rank: 0,
-      title: `${metalName}实时报价（国际金价折算）`,
-      url: 'https://api.gold-api.com/price/' + metal,
-      snippet: `国际现货${metalName} ${usd.toFixed(2)} 美元/盎司（${updated} 更新）；USD/CNY ${rate.toFixed(4)}（汇率日期 ${fx.date || '未知'}）；折合 ${perGram.toFixed(1)} 元/克。`,
-      text: `数据接口实时返回：国际现货${metalName} ${usd.toFixed(2)} 美元/盎司；美元兑人民币 ${rate.toFixed(4)}；按 1 盎司=31.1035 克折算 ${perGram.toFixed(1)} 元/克。更新时间 ${gold.updatedAt || ''}。`,
-    };
-    financeCache.set(cacheKey, { at: Date.now(), item });
-    return [item];
-  } catch (_) {
-    const cached = financeCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
-      return [Object.assign({}, cached.item, { snippet: '（最近一次成功数据，接口暂时不可用）' + cached.item.snippet })];
-    }
-    return [];
-  }
-}
-
-async function weatherItems(q, fetchText) {
-  if (!/天气|气温|下雨|降雨|温度|晴天|阴天/i.test(String(q || ''))) return [];
-  const cleaned = String(q || '')
-    .replace(/联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|今天|今日|明天|现在|天气|气温|下雨|降雨|温度|怎么样|如何|查询|查一下|看一下|帮我|请|一下|的|了/g, ' ')
-    .replace(/\s+/g, ' ').trim();
-  const city = (cleaned.match(/[\u4e00-\u9fa5]{2,8}/) || [])[0] || '';
-  if (!city) return [];
-  const key = 'weather:' + city;
-  const get = async (url) => {
-    let last;
-    for (let i = 0; i < 2; i++) {
-      try { return await fetchText(url, 12000); }
-      catch (err) { last = err; if (i === 0) await new Promise(r => setTimeout(r, 250)); }
-    }
-    throw last || new Error('weather fetch failed');
-  };
-  try {
-    const geo = JSON.parse(await get('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=zh&format=json'));
-    const place = geo.results && geo.results[0];
-    if (!place) return [];
-    const forecast = JSON.parse(await get('https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude
-      + '&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FShanghai&forecast_days=1'));
-    const cur = forecast.current || {};
-    const daily = (forecast.daily || {});
-    const codeMap = { 0: '晴', 1: '大部晴朗', 2: '多云', 3: '阴', 45: '雾', 48: '霜雾', 51: '小毛毛雨', 53: '毛毛雨', 55: '强毛毛雨', 61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '强冻雨', 71: '小雪', 73: '中雪', 75: '大雪', 77: '米雪', 80: '小阵雨', 81: '阵雨', 82: '强阵雨', 85: '小阵雪', 86: '强阵雪', 95: '雷暴', 96: '雷暴伴小冰雹', 99: '雷暴伴大冰雹' };
-    const desc = codeMap[Number(cur.weather_code)] || '天气';
-    const temp = Number(cur.temperature_2m);
-    const max = Number((daily.temperature_2m_max || [])[0]);
-    const min = Number((daily.temperature_2m_min || [])[0]);
-    const rain = Number((daily.precipitation_probability_max || [])[0]);
-    const item = {
-      source: 'api', page: 0, rank: 0,
-      title: `${place.name}今日天气（Open-Meteo）`,
-      url: 'https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude,
-      snippet: `当前 ${desc}，${Number.isFinite(temp) ? temp + '℃' : '气温未知'}；今日 ${Number.isFinite(min) ? min + '~' + (Number.isFinite(max) ? max : '?') + '℃' : '温度未知'}；降水概率 ${Number.isFinite(rain) ? rain + '%' : '未知'}。数据来自 Open-Meteo（open-meteo.com）。`,
-      text: `Open-Meteo 实时天气接口：${place.name}（${place.country || ''}${place.admin1 ? ' / ' + place.admin1 : ''}）当前${desc}，气温 ${Number.isFinite(temp) ? temp : '未知'}℃；今日最低 ${Number.isFinite(min) ? min : '未知'}℃，最高 ${Number.isFinite(max) ? max : '未知'}℃，降水概率 ${Number.isFinite(rain) ? rain : '未知'}%；数据提供方 Open-Meteo，不是中国气象局官方预报。`,
-    };
-    weatherCache.set(key, { at: Date.now(), item });
-    return [item];
-  } catch (_) {
-    const cached = weatherCache.get(key);
-    if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
-      return [Object.assign({}, cached.item, { snippet: '（最近一次成功数据，天气接口暂时不可用）' + cached.item.snippet })];
-    }
-    return [];
-  }
-}
 
 const GH_EVIDENCE_CACHE = new Map();
 
@@ -863,6 +251,25 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
   if (!/official\s*(docs?|documentation)?|documentation|api\s*(docs?|reference)?|文档|官方|手册|接口说明|开发者指南/i.test(s)) return [];
   const farms = /^(baidu|so|qq|360|zhihu|csdn|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools|aiproducthub|moriapi|dwo|10100)\./i;
   const ents = queryEntities(s);
+  // 常见项目官方文档并不是 docs.<域名> 这种写法，靠猜路径命中率很低。
+  // 这里给高频项目留固定入口；命中后仍然要真抓取、校验正文，不是直接采信。
+  const SEEDS = [
+    [/node(?:\.?js)?/i, ['https://nodejs.org/api/', 'https://nodejs.org/docs/latest/api/']],
+    [/python/i, ['https://docs.python.org/3/']],
+    [/typescript/i, ['https://www.typescriptlang.org/docs/']],
+    [/react/i, ['https://react.dev/reference/react']],
+    [/vue/i, ['https://vuejs.org/guide/introduction']],
+    [/electron/i, ['https://www.electronjs.org/docs/latest/']],
+    [/docker/i, ['https://docs.docker.com/']],
+    [/git\b/i, ['https://git-scm.com/docs']],
+    [/golang|\bgo\b/i, ['https://go.dev/doc/']],
+    [/rust/i, ['https://doc.rust-lang.org/book/']],
+    [/postgres/i, ['https://www.postgresql.org/docs/']],
+    [/mysql/i, ['https://dev.mysql.com/doc/']],
+    [/redis/i, ['https://redis.io/docs/latest/']],
+    [/nginx/i, ['https://nginx.org/en/docs/']],
+    [/kubernetes|k8s/i, ['https://kubernetes.io/docs/home/']],
+  ];
   const roots = [];
   for (const it of gathered.slice(0, 12)) {
     const h = hostOf(it.url);
@@ -874,21 +281,33 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
     const rootLabel = root.split('.')[0].toLowerCase();
     if (ents.length && !ents.some(e => rootLabel.includes(e) || e.includes(rootLabel))) continue;
     if (!roots.includes(root)) roots.push(root);
-    if (roots.length >= 4) break;
+    if (roots.length >= 3) break;
   }
   const tries = [];
+  for (const [re, urls] of SEEDS) {
+    if (re.test(s)) { for (const u of urls) if (!tries.includes(u)) tries.push(u); break; }
+  }
+  const PATHS = ['/docs', '/api', '/documentation', '/manual', '/reference', '/guide', '/docs/api', '/zh/docs', '/developers', '/doc'];
   for (const root of roots) {
-    tries.push('https://docs.' + root);
-    tries.push('https://' + root + '/docs');
+    const cands = ['https://docs.' + root, 'https://' + root];
+    for (const base of cands) {
+      for (const p of PATHS) {
+        const u = base.replace(/\/$/, '') + p;
+        if (!tries.includes(u)) tries.push(u);
+      }
+    }
   }
   const hit = [];
-  await Promise.all(tries.map(async (url) => {
+  const queue = tries.slice(0, 26);
+  await Promise.all(queue.map(async (url) => {
+    if (hit.length >= 2) return;
     if (blacklisted(url, blacklist)) return;
     try {
       const html = await fetchText(url, 14000);
       const x = extractText(html, url);
       if (!x.title || x.text.length < 800) return;
       if (!/api|document|docs|reference|guide|文档|接口|指南|帮助中心|help center/i.test((x.title + ' ' + x.text).slice(0, 6000))) return;
+      if (hit.some(h => h.url === url)) return;
       hit.push({
         title: x.title, url, snippet: x.text.slice(0, 400),
         source: 'official-docs', official: true, points: 100,
@@ -898,18 +317,6 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
   return hit.slice(0, 2);
 }
 
-async function searchSearxng(q, page, opts) {
-  const base = String((opts.settings && opts.settings.searxngUrl) || '').trim();
-  if (!base) throw new Error('未配置 SearXNG 地址');
-  const url = base.replace(/\/+$/, '') + '/search?q=' + encodeURIComponent(q) + '&format=json&pageno=' + Math.max(1, Number(page) || 1) + '&categories=general';
-  const raw = await opts.fetchText(url, 20000, { Accept: 'application/json' });
-  let data;
-  try { data = JSON.parse(raw); } catch (_) { throw new Error('SearXNG 返回不是 JSON（实例可能关闭了 json 格式）'); }
-  return (data.results || []).slice(0, 20).map(r => ({
-    title: String(r.title || ''), url: String(r.url || ''), snippet: String(r.content || '').slice(0, 500),
-    source: 'searxng', points: 0, createdAt: String(r.publishedDate || ''),
-  }));
-}
 
 async function rerankItems(items, q, settings) {
   const url = String((settings && settings.rerankUrl) || '').trim();

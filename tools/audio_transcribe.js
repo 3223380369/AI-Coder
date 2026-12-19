@@ -5,7 +5,71 @@ const path = require('path');
 const os = require('os');
 const media = require('../core/media');
 const auxModel = require('../core/auxmodel');
+const audioEngine = require('../core/audio-engine');
 const { inside } = require('./_common');
+
+function durationOfWav16k(file) {
+  try { return Math.max(0, (fs.statSync(file).size - 44) / 32000); } catch (_) { return 0; }
+}
+
+function normalizeSegments(raw, text) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const segText = String(item.text || item.transcript || item.content || '').trim();
+    if (!segText) continue;
+    const start = Number(item.start ?? item.start_time ?? item.startSec ?? item.from ?? 0) || 0;
+    const end = Number(item.end ?? item.end_time ?? item.endSec ?? item.to ?? (start + Number(item.duration || 0))) || start;
+    out.push({ start, end, text: segText });
+  }
+  if (!out.length && text) out.push({ start: 0, end: 0, text });
+  return out;
+}
+
+function normalizeWords(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const word = String(item.word || item.text || item.token || '').trim();
+    if (!word) continue;
+    const start = Number(item.start ?? item.start_time ?? item.startSec ?? item.from ?? 0) || 0;
+    const end = Number(item.end ?? item.end_time ?? item.endSec ?? item.to ?? (start + Number(item.duration || 0))) || start;
+    out.push({ word, start, end });
+  }
+  return out;
+}
+
+async function transcribeLocal(full, ctx, args) {
+  const settings = ctx.settings || {};
+  const wav = await media.decodeToWav(full);
+  try {
+    const r = await audioEngine.runSpeech('asr', settings, {
+      audio: wav,
+      audioDurationSec: durationOfWav16k(wav),
+      language: settings.asrLanguage || 'auto',
+      timeoutSec: settings.asrLocalTimeoutSec,
+      words: args && args.words,
+      vad: args && args.vad,
+    }, ctx);
+    if (!r.ok) throw new Error(r.error || '本地语音识别失败');
+    return {
+      text: String(r.text || '').trim(),
+      segments: normalizeSegments(r.segments),
+      words: normalizeWords(r.words),
+      wordTimestamps: Boolean(r.wordTimestamps),
+      alignError: r.alignError || '',
+      vad: Boolean(r.vad),
+      duration: durationOfWav16k(wav),
+      engine: r.engine || '本地 audio.cpp · Qwen3-ASR',
+      model: r.model || '',
+      elapsedMs: r.elapsedMs || 0,
+    };
+  } finally {
+    try { fs.unlinkSync(wav); } catch (_) {}
+  }
+}
 
 function tempWav() {
   const dir = path.join(os.tmpdir(), 'ai-coder-asr');
@@ -51,15 +115,17 @@ async function translateText(text, target, ctx) {
 
 module.exports = {
   name: 'audio_transcribe',
-  description: '转写工作区音频或视频，返回全文和分段时间轴；可指定引擎（auto/sherpa/asr/aux），也可直接翻译成目标语言。不联网，不调用云端语音服务。',
+  description: '转写工作区音频或视频，返回全文和分段时间轴；可指定引擎（auto/local/sherpa/asr/aux），也可直接翻译成目标语言。不联网，不调用云端语音服务。',
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: '工作区内的音频或视频相对路径' },
       save_to: { type: 'string', description: '可选：把完整转写另存为工作区 txt 路径' },
       max_chars: { type: 'integer', description: '返回给模型的文本上限；0=按工具输出预算，默认 120000' },
-      engine: { type: 'string', enum: ['auto', 'sherpa', 'asr', 'aux'], description: 'auto=配了专用语音模型就用它，否则 sherpa；asr=专用语音模型；aux=辅助多模态；sherpa=内置 Paraformer' },
+      engine: { type: 'string', enum: ['auto', 'local', 'sherpa', 'asr', 'aux'], description: 'auto=有本地 audio.cpp 模型就优先，否则专用模型/内置；local=本地 Qwen3-ASR；asr=专用语音模型；aux=辅助多模态；sherpa=内置 Paraformer' },
       translate_to: { type: 'string', description: '可选：转写后翻译成该语言，例如 英文、日文、简体中文' },
+      words: { type: 'boolean', description: '可选：输出词级时间戳（需要本地强制对齐器）' },
+      vad: { type: 'boolean', description: '可选：长音频用 VAD 分块（需要本地 VAD 资源）' },
     },
     required: ['path'],
   },
@@ -75,11 +141,26 @@ module.exports = {
     const engine = String(args.engine || 'auto');
     try {
       let r;
-      if (engine === 'asr' || engine === 'aux' || (engine === 'auto' && String(settings.asrModel || '').trim())) {
-        r = await transcribeWithModel(full, ctx, engine === 'auto' ? 'asr' : engine);
-      } else {
-        r = await media.transcribe(full, {});
+      const localReady = audioEngine.speechStatus(settings, 'asr').ready;
+      const pref = String(settings.asrEngine || 'auto');
+      const wantLocal = engine === 'local' || (engine === 'auto' && localReady && (pref === 'auto' || pref === 'local'));
+      let localError = '';
+      if (wantLocal) {
+        try {
+          r = await transcribeLocal(full, ctx, args);
+        } catch (e) {
+          if (engine === 'local' || pref === 'local') throw e;
+          localError = e.message || String(e);
+        }
       }
+      if (!r) {
+        if (engine === 'asr' || engine === 'aux' || (engine === 'auto' && String(settings.asrModel || '').trim())) {
+          r = await transcribeWithModel(full, ctx, engine === 'auto' ? 'asr' : engine);
+        } else {
+          r = await media.transcribe(full, {});
+        }
+      }
+      if (localError) r.engine = String(r.engine || '') + '（本地模型失败后回退：' + localError.slice(0, 160) + '）';
       const text = String(r.text || '');
       if (!text) return { ok: false, output: '没有识别到语音内容；可能是纯音乐、无音轨或音量过低。' };
       let saved = '';
@@ -99,15 +180,22 @@ module.exports = {
       }
       const capRaw = Number(args.max_chars);
       const cap = capRaw === 0 ? Number.MAX_SAFE_INTEGER : Math.max(1000, capRaw || Number(settings.toolOutputCap) || 120000);
+      const words = normalizeWords(r.words);
       const head = [
         '文件：' + rel,
         '时长：' + Number(r.duration || 0).toFixed(1) + ' 秒',
         '引擎：' + r.engine,
         '分段：' + (r.segments ? r.segments.length : 0) + ' 段',
+        '词级：' + (r.wordTimestamps ? words.length + ' 个' : (r.alignError ? '未成功（' + r.alignError + '）' : '未启用（需要强制对齐器）')),
+        'VAD：' + (r.vad ? '已启用，长音频按静音分段' : '未启用'),
         '耗时：' + Number(r.elapsedMs || 0) + ' ms',
       ].join('\n');
       const timeline = (r.segments || []).map(s => '[' + Number(s.start).toFixed(1) + 's - ' + Number(s.end).toFixed(1) + 's] ' + s.text).join('\n');
-      const body = '全文:\n' + text + (timeline ? '\n\n时间轴:\n' + timeline : '');
+      const showWords = args.words === true || (!timeline && words.length);
+      const wordLine = showWords && words.length
+        ? '\n\n词级时间戳:\n' + words.slice(0, 600).map(w => '[' + Number(w.start).toFixed(2) + 's - ' + Number(w.end).toFixed(2) + 's] ' + w.word).join('\n') + (words.length > 600 ? '\n…（其余 ' + (words.length - 600) + ' 个词未展开）' : '')
+        : '';
+      const body = '全文:\n' + text + (timeline ? '\n\n时间轴:\n' + timeline : '') + wordLine;
       const tr = translated ? '\n\n翻译（' + String(args.translate_to) + '）:\n' + translated : '';
       return {
         ok: true,

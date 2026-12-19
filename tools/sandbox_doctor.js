@@ -3,6 +3,7 @@
 const { execFile } = require('child_process');
 const store = require('../core/store');
 const sandbox = require('../core/sandbox');
+const container = require('../core/container');
 const toolchains = require('../core/toolchains');
 
 const CHECKS = [
@@ -111,6 +112,11 @@ module.exports = {
     const okNames = results.filter(x => x[2].ok).map(x => x[0]);
     const docker = results.find(x => x[0] === 'docker')[2];
     const wsl = results.find(x => x[0] === 'wsl')[2];
+    let cplan = null;
+    try { cplan = await container.plan(settings); } catch (e) { cplan = { use: false, reason: '容器探测失败：' + e.message }; }
+    const containerLine = cplan && cplan.use
+      ? '已启用（' + cplan.backend + ' · 镜像 ' + cplan.image + ' · ' + (cplan.network ? '允许联网' : '不联网') + ' · 只挂载工作区）'
+      : '未启用（' + ((cplan && cplan.reason) || '未配置') + '）；当前使用工作区级沙盒：目录锁定、危险命令拦截、环境隔离';
     const notes = [
       '工作区：' + workspace,
       'Android 构建链：' + (tc
@@ -121,15 +127,13 @@ module.exports = {
         ' · 敏感环境变量清除：' + (settings.sandboxScrubSecrets !== false ? '开' : '关') +
         ' · 联网命令拦截：' + (settings.sandboxBlockNetwork !== false ? '开' : '关'),
       '可运行运行时：' + (okNames.length ? okNames.join('、') : '未检测到'),
-      '更强隔离：' + (docker.ok
-        ? 'Docker 服务可用（' + docker.out + '）；当前版本尚未启用容器后端，可在此基础上接 Docker。'
-        : 'Docker 服务不可用；当前使用工作区级沙盒。') +
-        (wsl.ok ? ' WSL 已安装（' + (wsl.out || '发行版状态读取受限') + '）。' : ' WSL 不可用。'),
+      '容器执行：' + containerLine,
+      'WSL：' + (wsl.ok ? '已安装（' + (wsl.out || '发行版状态读取受限') + '）；它是另一个运行环境，不等同于容器隔离' : '不可用'),
     ];
     return {
       ok: true,
       output: ['沙盒执行环境检测', ...notes, '', '运行时明细：', ...rows].join('\n'),
-      data: { workspace, runtimes: results.map(([name, label, r]) => ({ name, label, ok: r.ok, out: r.out })), build: tc ? { jdk: tc.jdk, sdk: tc.sdk, wrapper: tc.wrapper, warnings: tc.warnings } : null },
+      data: { workspace, runtimes: results.map(([name, label, r]) => ({ name, label, ok: r.ok, out: r.out })), build: tc ? { jdk: tc.jdk, sdk: tc.sdk, wrapper: tc.wrapper, warnings: tc.warnings } : null, container: cplan },
     };
   },
 };

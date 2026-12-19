@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const store = require('./store');
+const hooks = require('./hooks');
+const checkpoints = require('./checkpoints');
 
 const BUILTIN_DIR = path.join(__dirname, '..', 'tools');
 let cache = null;
@@ -87,6 +89,15 @@ function schemas() {
   }));
 }
 
+// 外部工具（MCP 等）单独给一份 schema：它们由用户显式配置，必须始终对模型可见，
+// 不能和内置扩展工具一起被 toolSchemaLimit 截掉，否则模型只能"口头假装调用"。
+function externalSchemas() {
+  return external.map(t => ({
+    type: 'function',
+    function: { name: t.name, description: t.description, parameters: t.parameters },
+  }));
+}
+
 function prompt(settings, names) {
   const cap = Number(settings && settings.toolPromptChars);
   const only = names instanceof Set ? names : null;
@@ -100,7 +111,34 @@ function prompt(settings, names) {
 async function run(name, args, ctx) {
   const t = all().find(x => x.name === name);
   if (!t) return null;
-  return await t.run(args || {}, ctx || {});
+  const c = ctx || {};
+  let pre;
+  try {
+    pre = await hooks.beforeTool(name, args || {}, c);
+  } catch (e) {
+    return { ok: false, output: '钩子检查失败，已按 fail-closed 阻止：' + e.message, hookBlocked: true };
+  }
+  if (pre && pre.blocked) return { ok: false, output: '已被钩子阻止：' + pre.reason, hookBlocked: true };
+  // 一次工具调用＝一个检查点：真正写盘的文件在事务里留底，结束后合成可回滚的快照。
+  let tx = null;
+  if (c.workspace) { try { tx = checkpoints.begin({ workspace: c.workspace, tool: name }); } catch (_) {} }
+  let result;
+  let error = null;
+  try {
+    result = await t.run(args || {}, c);
+  } catch (e) {
+    error = e;
+    result = { ok: false, output: '工具异常：' + (e && e.message || e) };
+  }
+  if (tx) {
+    try {
+      const m = checkpoints.commit();
+      if (m) { checkpoints.prune(c.workspace, Number(c.checkpointKeep) || Number(c.settings && c.settings.checkpointKeep) || 50); if (typeof c.onCheckpoint === 'function') c.onCheckpoint(m); }
+    } catch (_) {}
+  }
+  try { await hooks.afterTool(name, args || {}, result, c); } catch (_) {}
+  if (error) throw error;
+  return result;
 }
 
 async function downloadTo(url, dest, sha256, maxBytes, timeoutSec) {
@@ -147,4 +185,4 @@ async function ensureOptional(settings, force) {
   }
 }
 
-module.exports = { reload, all, schemas, prompt, run, ensureOptional, registerExternal, clearExternal, userDir, BUILTIN_DIR };
+module.exports = { reload, all, schemas, externalSchemas, prompt, run, ensureOptional, registerExternal, clearExternal, userDir, BUILTIN_DIR };

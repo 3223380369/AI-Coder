@@ -1,0 +1,83 @@
+<!-- 设置 · 联网检索、工作区、知识库、关于 -->
+              <div class="setting-card" id="card-search">
+                <div class="card-head"><h3>联网与检索</h3><span class="muted">多路并发 · 一手源优先</span></div>
+                <div class="grid2">
+                  <div class="row"><label>默认引擎</label><select id="setEngine"><option value="bing">Bing</option><option value="so">360 搜索</option><option value="ddg">DuckDuckGo</option></select></div>
+                  <div class="row"><label>代理</label><input id="setProxy" placeholder="http://127.0.0.1:7890（留空走系统代理）" /></div>
+                  <div class="row"><label>每路翻页</label><input id="setSearchPages" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>最多抓取页</label><input id="setSearchMaxPages" type="number" min="1" step="1" /></div>
+                  <div class="row"><label>GitHub Token</label><input id="setGithubToken" placeholder="可选，提高 API 限额" /></div>
+                  <div class="row"><label>Semantic Scholar Key</label><input id="setSemanticKey" placeholder="可选；不填时该源可能 429，可改用 OpenAlex" /></div>
+                </div>
+                <div class="row"><label>检索通道</label><div class="src-grid">
+                  <label class="check"><input id="srcBing" type="checkbox" /> Bing</label>
+                  <label class="check"><input id="srcSo" type="checkbox" /> 360</label>
+                  <label class="check"><input id="srcDdg" type="checkbox" /> DuckDuckGo</label>
+                  <label class="check"><input id="srcHn" type="checkbox" /> Hacker News</label>
+                  <label class="check"><input id="srcStack" type="checkbox" /> Stack Overflow</label>
+                  <label class="check"><input id="srcGithub" type="checkbox" /> GitHub</label>
+                  <label class="check"><input id="srcArxiv" type="checkbox" /> arXiv</label>
+                  <label class="check"><input id="srcSemantic" type="checkbox" /> Semantic Scholar</label>
+                  <label class="check"><input id="srcOpenalex" type="checkbox" /> OpenAlex</label>
+                  <label class="check"><input id="srcPubmed" type="checkbox" /> PubMed</label>
+                  <label class="check"><input id="srcSearxng" type="checkbox" /> SearXNG（本地元搜索，优先）</label>
+                  <label class="check"><input id="setSearchRss" type="checkbox" /> RSS 补量</label>
+                </div></div>
+                <div class="row"><label>SearXNG 地址</label><input id="setSearxngUrl" type="url" placeholder="http://127.0.0.1:8080" /><span class="unit">留空不启用；填实例根地址</span></div>
+                <div class="row"><label>站点黑名单</label><textarea id="setBlacklist" rows="3" placeholder="每行一个域名或路径片段，例如 360doc.com"></textarea></div>
+                <div class="row"><label class="check"><input id="setAdblock" type="checkbox" /> 浏览器广告拦截（完整 EasyList China）</label></div>
+                <div class="row"><label class="check"><input id="setUseKb" type="checkbox" /> 对话自动使用知识库</label></div>
+                <div class="row actions"><button id="btnCheck" class="small-btn">一键自检</button><button id="btnResearchHealth" class="small-btn">检测检索通道</button><span class="muted" id="checkHint"></span></div>
+                <pre class="check-out" id="checkOut"></pre>
+              </div>
+
+              <div class="setting-card" id="card-workspace">
+                <div class="card-head"><h3>工作区与数据</h3></div>
+                <div class="row"><label>工作区</label><span class="grow path" id="setWorkspace"></span><button id="btnChangeWorkspace" class="small-btn">更改</button></div>
+                <div class="row"><label>工作区来源</label><span class="grow muted" id="setWorkspaceHint"></span></div>
+                <div class="row"><label>路径与资源</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnPathsDoctor" class="small-btn">检测路径与资源</button><span id="pathsDoctorHint" class="muted">按设置 → 环境变量 → 随包目录 → local.properties 动态定位</span></div></div>
+                <pre id="pathsDoctorOut" class="doctor-out hidden"></pre>
+                <div class="row"><label class="check"><input id="setTts" type="checkbox" /> 语音朗读</label></div>
+                <div class="row"><label class="check"><input id="setLocalApi" type="checkbox" /> 开启本地 API</label><span class="muted" id="apiHint"></span></div>
+                <div class="grid2">
+                  <div class="row"><label>API 端口</label><input id="setApiPort" type="number" min="1024" max="65535" step="1" /></div>
+                  <div class="row"><label>API Token</label><input id="setApiToken" type="password" placeholder="可选 Bearer token" /></div>
+                  <div class="row"><label>监听地址</label><input id="setApiHost" type="text" placeholder="0.0.0.0 或 127.0.0.1" /></div>
+                  <div class="row"><label>读取文件上限（MB）</label><input id="setReadCap" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>单页读取字符</label><input id="setReadPageChars" type="number" min="0" step="1000" /><span class="unit">0=整文件</span></div>
+                  <div class="row"><label>备份工作区上限（MB）</label><input id="setBackupCap" type="number" min="0" step="100" /><span class="unit">0=不限</span></div>
+                </div>
+                <div class="row"><label class="check"><input id="setAutoStart" type="checkbox" /> 启动时自动加载上次模型</label></div>
+                <div class="row"><label class="check"><input id="setBackupWorkspace" type="checkbox" /> 备份时包含工作区（受上面的上限约束）</label></div>
+                <div class="row actions">
+                  <button id="btnOpenData" class="small-btn">打开数据目录</button>
+                  <button id="btnBackup" class="small-btn">备份</button>
+                  <button id="btnRestore" class="small-btn">导入备份</button>
+                  <button id="btnLogs" class="small-btn">日志</button>
+                </div>
+              </div>
+
+              <div class="setting-card" id="card-kb">
+                <div class="card-head"><h3>知识库</h3><span class="muted" id="kbStats"></span></div>
+                <div class="row actions kb-actions">
+                  <button id="btnAddKbFile" class="small-btn">添加文件（可多选）</button>
+                  <button id="btnAddKbText" class="small-btn">粘贴文本</button>
+                  <button id="btnOpenKbDir" class="small-btn">打开资料目录</button>
+                  <button id="btnClearKb" class="small-btn danger">清空知识库</button>
+                  <button id="btnRefreshKb" class="small-btn">刷新</button>
+                  <input id="kbQuery" class="grow" placeholder="搜索知识库…" />
+                  <button id="btnKbSearch" class="small-btn">搜索</button>
+                </div>
+                <div class="kb-list" id="kbList"></div>
+                <pre class="check-out" id="kbResult"></pre>
+              </div>
+
+              <div class="about-card about-inline">
+                <div class="about-logo">AI</div>
+                <div>
+                  <div class="about-name">AI 码匠 PC <span class="about-ver" id="aboutVer">v0.1.1</span></div>
+                  <div class="about-line">本地推理 · 内置 llama.cpp · 对话 / 代码 / 浏览器 / 知识库</div>
+                  <div class="about-line" id="aboutHw">检测硬件…</div>
+                </div>
+                <div class="about-line muted about-note">模型由用户选择，不设上限</div>
+              </div>

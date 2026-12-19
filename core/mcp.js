@@ -1,11 +1,23 @@
 'use strict';
 
-// 最小但可用的 MCP stdio 客户端：连接用户配置的 MCP 服务器，列出工具并真实调用。
-// 不强行内置任何服务器；配置为空时完全不起进程。协议按 MCP 的换行分隔 JSON-RPC 处理。
+// MCP 客户端：支持本机进程（stdio）和 HTTP 端点（Streamable HTTP）两种传输。
+// 不强行内置任何服务器；配置为空时完全不起进程、不发请求。协议按 MCP 的 JSON-RPC 处理。
 const { spawn } = require('child_process');
 const path = require('path');
+const { createHttpSession } = require('./mcp-http');
+
+// 自报版本直接取 package.json，避免每次升级都要在代码里改一遍字符串
+function appVersion() {
+  try { return String(require('../package.json').version || ''); } catch (_) { return ''; }
+}
 
 const sessions = new Map();
+
+// 判断配置项走哪种传输：写了 url 就是 HTTP，否则按本机命令处理。
+function transportOf(x) {
+  const url = String((x && (x.url || x.endpoint)) || '').trim();
+  return url ? 'http' : 'stdio';
+}
 
 // Windows 上 shell:true 会把带空格的绝对路径拆成多段（C:\Users\...\Doubao\User）。
 // 绝对 .exe 直接 CreateProcess 最稳；只有 .cmd/.bat 或 PATH 里的裸命令才需要 shell。
@@ -26,10 +38,31 @@ function parseServers(raw) {
   return list.map((x, i) => {
     if (!x || typeof x !== 'object') throw new Error('MCP 服务器第 ' + (i + 1) + ' 项不是对象');
     const name = String(x.name || x.id || ('server-' + (i + 1))).trim();
+    const transport = transportOf(x);
+    const url = String((x.url || x.endpoint) || '').trim();
     const command = String(x.command || '').trim();
-    if (!name || !command) throw new Error('MCP 服务器第 ' + (i + 1) + ' 项缺少 name/command');
+    if (!name) throw new Error('MCP 服务器第 ' + (i + 1) + ' 项缺少 name');
+    if (transport === 'http') {
+      if (!/^https?:\/\//i.test(url)) throw new Error('MCP 服务器「' + name + '」的地址必须以 http:// 或 https:// 开头');
+      const headers = x.headers && typeof x.headers === 'object' ? x.headers : {};
+      // 请求头只能放英文字符：中文/emoji 会被网络层直接拒绝（报 ByteString 之类的错），
+      // 与其让人对着英文报错发懵，不如在这里说清楚是哪一个头。
+      for (const k of Object.keys(headers)) {
+        if (!/^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(k)) {
+          throw new Error('MCP 服务器「' + name + '」的请求头名字「' + k + '」只能用英文字母、数字和 - _ 这类符号');
+        }
+        const v = String(headers[k] == null ? '' : headers[k]);
+        // eslint-disable-next-line no-control-regex
+        if (/[^\x20-\x7E]/.test(v)) {
+          throw new Error('MCP 服务器「' + name + '」的请求头「' + k + '」里有中文或其他非英文字符，请求头只能放英文字符；令牌请用英文/数字版本');
+        }
+      }
+      return { name, transport, url, headers };
+    }
+    if (!command) throw new Error('MCP 服务器第 ' + (i + 1) + ' 项缺少 command（或改成写 url 走 HTTP）');
     return {
       name,
+      transport,
       command,
       args: Array.isArray(x.args) ? x.args.map(String) : [],
       env: x.env && typeof x.env === 'object' ? x.env : {},
@@ -39,6 +72,9 @@ function parseServers(raw) {
 }
 
 function keyOf(server, timeoutSec) {
+  if (server.transport === 'http') {
+    return JSON.stringify([server.name, 'http', server.url, server.headers, timeoutSec]);
+  }
   return JSON.stringify([server.name, server.command, server.args, server.cwd, server.env, timeoutSec]);
 }
 
@@ -115,8 +151,25 @@ async function getSession(server, timeoutSec) {
   const key = keyOf(server, timeoutSec);
   if (sessions.has(key)) {
     const old = sessions.get(key);
-    if (old.proc && !old.closed) return old;
+    if (!old.closed) return old;
     sessions.delete(key);
+  }
+  if (server.transport === 'http') {
+    const session = createHttpSession(server, timeoutSec);
+    sessions.set(key, session);
+    try {
+      await session.rpc('initialize', {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'AI码匠', version: appVersion() },
+      });
+      session.notify('notifications/initialized', {});
+    } catch (e) {
+      try { await session.close(); } catch (_) {}
+      sessions.delete(key);
+      throw e;
+    }
+    return session;
   }
   const session = await createSession(server, timeoutSec);
   sessions.set(key, session);
@@ -144,9 +197,9 @@ async function list(settings) {
       const session = await getSession(server, timeoutSec);
       const r = await session.rpc('tools/list', {});
       const tools = Array.isArray(r && r.tools) ? r.tools : [];
-      out.push({ server: server.name, ok: true, tools: tools.map(t => ({ name: String(t.name || ''), description: String(t.description || ''), inputSchema: t.inputSchema || { type: 'object', properties: {} } })) });
+      out.push({ server: server.name, transport: server.transport, ok: true, tools: tools.map(t => ({ name: String(t.name || ''), description: String(t.description || ''), inputSchema: t.inputSchema || { type: 'object', properties: {} } })) });
     } catch (e) {
-      out.push({ server: server.name, ok: false, error: e.message, tools: [] });
+      out.push({ server: server.name, transport: server.transport, ok: false, error: e.message, tools: [] });
     }
   }
   return out;
@@ -162,7 +215,12 @@ async function call(settings, serverName, toolName, args) {
 }
 
 function stopAll() {
-  for (const [, s] of sessions) { try { s.close(); } catch (_) {} }
+  for (const [, s] of sessions) {
+    try {
+      const r = s.close();
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch (_) {}
+  }
   sessions.clear();
 }
 

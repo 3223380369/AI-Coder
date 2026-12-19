@@ -5,9 +5,24 @@ const path = require('path');
 const assert = require('assert');
 
 const root = path.join(__dirname, '..');
-const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
 const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
-const renderer = fs.readFileSync(path.join(root, 'renderer', 'app.js'), 'utf8');
+
+function walk(dir, out) {
+  let ents = [];
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+  for (const e of ents) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, out);
+    else if (e.isFile() && e.name.endsWith('.js')) out.push(p);
+  }
+}
+const rendererFiles = [path.join(root, 'renderer', 'app.js')];
+walk(path.join(root, 'renderer', 'modules'), rendererFiles);
+const renderer = rendererFiles.map(p => fs.readFileSync(p, 'utf8')).join('\n');
+
+const mainFiles = [path.join(root, 'main.js')];
+walk(path.join(root, 'main'), mainFiles);
+const mainAll = mainFiles.map(p => fs.readFileSync(p, 'utf8')).join('\n');
 
 function literals(src, re) {
   const out = new Set();
@@ -15,9 +30,9 @@ function literals(src, re) {
   return out;
 }
 
-const handlers = literals(main, /ipcMain\.handle\('([^']+)'/g);
+const handlers = literals(mainAll, /ipcMain\.handle\('([^']+)'/g);
 const invokes = literals(renderer, /invoke\('([^']+)'/g);
-const sends = literals(main, /webContents\.send\('([^']+)'/g);
+const sends = literals(mainAll, /(?:webContents|sender)\.send\('([^']+)'/g);
 const listens = literals(renderer, /\.on\('([^']+)'/g);
 const allowedMatch = preload.match(/const allowed = \[([^\]]+)\]/);
 assert.ok(allowedMatch, 'preload 必须显式声明允许接收的事件通道');

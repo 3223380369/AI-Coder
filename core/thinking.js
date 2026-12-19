@@ -68,8 +68,8 @@ function classify(input) {
   if (/mimo/i.test(id)) {
     return withDefaults('MiMo V2.6 · Qwen3.5 蒸馏', 'hybrid', {
       defaultThinking: true, supportsEnableThinking: true, supportsSoftSwitch: false,
-      supportsEffort: false, effortLevels: ['default'], needsNoThinkTemplate: false,
-      note: 'MiMo 默认开启思考；原生模板支持 enable_thinking，社区模板带预填思考边界。',
+      supportsEffort: false, effortLevels: ['default'], needsNoThinkTemplate: true,
+      note: 'MiMo 默认开启思考；原生模板缺少生成前缀时会在关闭思考后直接 EOS，关闭思考改用预闭合 </think> 模板。',
     });
   }
   if (/deepseek[-_ ]?v4|deepseek4|deepseek-v4/i.test(id)) {

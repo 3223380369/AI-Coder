@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const store = require('../core/store');
+const auxModel = require('../core/auxmodel');
 const project = require('./run_project');
 
 function clean(s) {
@@ -85,8 +86,54 @@ function clip(text, cap) {
   return cap > 0 ? s.slice(0, cap) : s;
 }
 
+// 代码子任务独立路由：只有显式选择了 coder 槽且文件存在时才离开主模型；
+// 否则保持原有主模型路径，避免“设置了但没真正走”的假配置。
+function coderConfigured(settings) {
+  const s = settings || {};
+  if (String(s.coderEngine || 'auto') === 'main') return false;
+  return !!String(s.coderModel || '').trim();
+}
+
+function coderBudget(settings, fallback) {
+  const v = Number((settings || {}).coderMaxTokens);
+  if (Number.isFinite(v) && v !== 0) return v;
+  return fallback;
+}
+
+// 单文件小任务不该因为没有 package.json/pyproject.toml 就被判“无法验收”。
+// 只在“本次实际写入了唯一入口文件”时推断运行命令，避免猜错多文件项目。
+function suggestRunCommand(files) {
+  const list = (files || []).filter(f => f && f.path);
+  if (list.length !== 1) return '';
+  const rel = String(list[0].path).replace(/\\/g, '/');
+  if (!/^[A-Za-z0-9_./\-\u4e00-\u9fa5]+$/.test(rel)) return '';
+  const ext = path.extname(rel).toLowerCase();
+  if (ext === '.py') return 'python "' + rel + '"';
+  if (ext === '.js') return 'node "' + rel + '"';
+  if (ext === '.mjs' || ext === '.cjs') return 'node "' + rel + '"';
+  if (ext === '.ts') return 'npx tsx "' + rel + '"';
+  if (ext === '.rb') return 'ruby "' + rel + '"';
+  if (ext === '.php') return 'php "' + rel + '"';
+  return '';
+}
+
+async function askCode(ctx, settings, subSettings, system, user, fallbackTokens) {
+  if (!coderConfigured(settings)) {
+    return ctx.complete(ctx.base, [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ], subSettings, ctx.signal);
+  }
+  return auxModel.chat('coder', [{ type: 'text', text: user }], settings, {
+    system,
+    maxTokens: coderBudget(settings, fallbackTokens),
+    temperature: 0,
+  });
+}
+
 module.exports = {
   name: 'code_task',
+  _suggestRunCommand: suggestRunCommand,
   description: '运行代码子智能体链：planner 先给出严谨目标/验收标准，coder 产出可直接落地的完整文件，reviewer 独立挑错；默认只给方案不改文件，apply=true 才写入。验收失败时会把真实错误交给修复子智能体并复验，最终仍失败会明确返回失败。适合跨文件改动、重构、修 bug、写测试；简单问答不要用。',
   parameters: {
     type: 'object',
@@ -97,7 +144,8 @@ module.exports = {
       force: { type: 'boolean', description: 'reviewer 判定 needs_fix 时仍强制写入，默认 false' },
       review: { type: 'boolean', description: '是否运行 reviewer 子智能体，默认 true' },
       verify: { type: 'boolean', description: 'apply=true 后是否自动沙盒跑测试/构建做真实验收，默认 true' },
-      verify_task: { type: 'string', enum: ['test', 'build', 'typecheck', 'lint'], description: '自动验收的任务类型，默认 test' },
+      verify_task: { type: 'string', enum: ['test', 'build', 'typecheck', 'lint', 'run'], description: '自动验收的任务类型，默认 test；单文件小任务用 run' },
+      verify_command: { type: 'string', description: '可选，显式验收命令；不传时按生成的唯一入口文件或项目清单自动推断' },
       repair_attempts: { type: 'integer', minimum: 0, description: '验收失败后自动让修复子智能体按真实错误修几轮，默认取设置里的代码任务自动修复轮数' },
     },
     required: ['task'],
@@ -113,16 +161,20 @@ module.exports = {
     const cap = capRaw > 0 ? capRaw : Number.MAX_SAFE_INTEGER;
     const sources = readSources(args.files, ws, cap);
     const trace = [];
-    const base = ctx.base;
-    const subSettings = Object.assign({}, settings, { deepThinking: false });
+    // 代码生成必须是确定性任务：不能继承聊天的高温采样，否则小模型容易复读、跑飞。
+    const subSettings = Object.assign({}, settings, { deepThinking: false, temperature: 0 });
 
     // 1) planner：把任务变成明确目标、步骤和验收标准，避免 coder 凭感觉改
     let plan = null;
     try {
-      const raw = await ctx.complete(base, [
-        { role: 'system', content: '你是代码任务规划子智能体。只输出 JSON 对象，字段：goal（一句话目标）、steps（3-6 条执行步骤）、acceptance（2-5 条可验证的验收标准）、risks（0-3 条风险）。不要写代码，不要解释，不要 Markdown。' },
-        { role: 'user', content: '任务：' + task + fileBlock(sources) },
-      ], subSettings, ctx.signal);
+      const raw = await askCode(
+        ctx,
+        settings,
+        subSettings,
+        '你是代码任务规划子智能体。只输出 JSON 对象，字段：goal（一句话目标）、steps（3-6 条执行步骤）、acceptance（2-5 条可验证的验收标准）、risks（0-3 条风险）。不要写代码，不要解释，不要 Markdown。',
+        '任务：' + task + fileBlock(sources),
+        900
+      );
       plan = pickJson(raw, 'object');
       if (!plan || typeof plan !== 'object') {
         plan = { goal: clean(raw).slice(0, 400), steps: [], acceptance: [], risks: [] };
@@ -137,10 +189,14 @@ module.exports = {
     // 2) coder：只依据任务、规划、输入材料产出完整文件；默认不改盘
     let code = null;
     try {
-      const raw = await ctx.complete(base, [
-        { role: 'system', content: '你是代码实现子智能体。只输出 JSON 对象，字段：summary（改了什么）、files（数组，每项 {path,content}，content 必须是完整文件内容，不是 diff）、notes（需要用户知道的事）。路径必须相对于工作区；不要写绝对路径；不要编造未提供的文件内容。' },
-        { role: 'user', content: '任务：' + task + '\n\n规划：\n' + JSON.stringify(plan) + fileBlock(sources) },
-      ], subSettings, ctx.signal);
+      const raw = await askCode(
+        ctx,
+        settings,
+        subSettings,
+        '你是代码实现子智能体。只输出 JSON 对象，字段：summary（改了什么）、files（数组，每项 {path,content}，content 必须是完整文件内容，不是 diff）、notes（需要用户知道的事）。路径必须相对于工作区；不要写绝对路径；不要编造未提供的文件内容。本轮只做最小可运行改动：最多 2 个文件，优先 1 个文件；单个文件尽量控制在 200 行以内，不要生成完整框架、示例库或大段演示代码。',
+        '任务：' + task + '\n\n规划：\n' + JSON.stringify(plan) + fileBlock(sources),
+        -1
+      );
       code = pickJson(raw, 'object');
       if (!code || !Array.isArray(code.files)) {
         return { ok: false, output: 'coder 没有返回合法的 files JSON；未改任何文件。\n规划：' + JSON.stringify(plan) + '\n原始输出：' + clean(raw).slice(0, 2000) };
@@ -160,10 +216,14 @@ module.exports = {
     let review = null;
     if (args.review !== false) {
       try {
-        const raw = await ctx.complete(base, [
-          { role: 'system', content: '你是独立代码审查子智能体。只输出 JSON 对象，字段：verdict（pass 或 needs_fix）、issues（数组，每项一句话指出文件/行为/风险）、missing（数组，缺失的测试或边界）、suggestions（数组）。不要重写全部代码，不要讨好实现者。' },
-          { role: 'user', content: '任务与验收：' + task + '\n规划：' + JSON.stringify(plan) + '\n待审代码：' + JSON.stringify(files) + fileBlock(sources) },
-        ], subSettings, ctx.signal);
+        const raw = await askCode(
+          ctx,
+          settings,
+          subSettings,
+          '你是独立代码审查子智能体。只审查“候选新文件”，不要拿当前磁盘上的旧文件否定候选。只输出 JSON 对象，字段：verdict（pass 或 needs_fix）、issues（数组，每项一句话指出文件/行为/风险）、missing（数组，缺失的测试或边界）、suggestions（数组）。不要重写全部代码，不要讨好实现者；候选文件已满足目标就判 pass。',
+          '任务与验收：' + task + '\n规划：' + JSON.stringify(plan) + '\n候选新文件（这是将要写入的完整文件，只审查它）：' + JSON.stringify(files),
+          1200
+        );
         review = pickJson(raw, 'object');
         if (review) trace.push('reviewer：' + String(review.verdict || 'unknown') + '，问题 ' + (Array.isArray(review.issues) ? review.issues.length : 0) + ' 条');
         else trace.push('reviewer 未返回合法 JSON，已跳过结构化审查');
@@ -191,8 +251,12 @@ module.exports = {
         trace.push('自动验收跳过：设置里未允许沙盒执行');
       } else {
         const verifyOnce = async (label) => {
+          const task = String(args.verify_task || 'test');
+          const command = String(args.verify_command || '').trim()
+            || (task === 'run' || task === 'start' ? suggestRunCommand(currentFiles) : '');
           const r = await project.run({
-            task: String(args.verify_task || 'test'),
+            task,
+            command: command || undefined,
             timeout_sec: Number(ctx.settings && ctx.settings.testTimeoutSec) || 900,
           }, ctx);
           trace.push(label + '：' + (r.ok ? '通过' : '失败') + (r.code != null ? '（exit ' + r.code + '）' : ''));
@@ -213,22 +277,20 @@ module.exports = {
             const currentSources = readSources(currentFiles.map(f => f.path), ws, cap);
             let fixed = null;
             try {
-              const raw = await ctx.complete(base, [
-                {
-                  role: 'system',
-                  content: '你是代码修复子智能体。你的唯一目的是根据真实失败输出定位根因并做最小必要修复，让验收命令通过；不要重新设计项目，不要猜测未出现的错误，不要只给建议。只输出 JSON 对象，字段：summary（根因与修复）、files（数组，每项 {path,content}，content 必须是修改后的完整文件）、notes（仍需用户处理的事）。只改必要文件，保留已通过的行为。',
-                },
-                {
-                  role: 'user',
-                  content: '任务：' + task +
-                    '\n\n目标与验收：' + JSON.stringify(plan) +
-                    '\n\nreviewer 问题：' + JSON.stringify(review || {}) +
-                    '\n\n验收命令：' + verification.command +
-                    '\n退出码：' + verification.code +
-                    '\n真实失败输出：\n' + feedback +
-                    '\n\n当前相关文件：' + fileBlock(currentSources),
-                },
-              ], subSettings, ctx.signal);
+              const raw = await askCode(
+                ctx,
+                settings,
+                subSettings,
+                '你是代码修复子智能体。你的唯一目的是根据真实失败输出定位根因并做最小必要修复，让验收命令通过；不要重新设计项目，不要猜测未出现的错误，不要只给建议。只输出 JSON 对象，字段：summary（根因与修复）、files（数组，每项 {path,content}，content 必须是修改后的完整文件）、notes（仍需用户处理的事）。只改必要文件，保留已通过的行为。',
+                '任务：' + task +
+                  '\n\n目标与验收：' + JSON.stringify(plan) +
+                  '\n\nreviewer 问题：' + JSON.stringify(review || {}) +
+                  '\n\n验收命令：' + verification.command +
+                  '\n退出码：' + verification.code +
+                  '\n真实失败输出：\n' + feedback +
+                  '\n\n当前相关文件：' + fileBlock(currentSources),
+                -1
+              );
               fixed = pickJson(raw, 'object');
             } catch (e) {
               trace.push('第 ' + attempt + ' 轮修复子智能体失败：' + e.message);

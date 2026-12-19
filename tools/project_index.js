@@ -36,6 +36,7 @@ module.exports = {
       max_files: { type: 'integer', description: '可选，最多索引文件数；0 表示按设置/不限制' },
       budget_chars: { type: 'integer', description: '可选，Repo Map 字符预算；0/省略时按 ctx 与设置动态推导' },
       focus: { type: 'string', description: '可选，关注的功能/符号/文件名，用于排序，例如“登录 会话”' },
+      refresh: { type: 'boolean', description: '可选，true 表示忽略缓存全量重扫；平时不用传，改动过的文件会自动重扫' },
     },
     required: [],
   },
@@ -72,7 +73,7 @@ module.exports = {
       else otherRows.push('- ' + rel + ' [' + langOf(ext) + ', ' + lines + ' 行]');
     }
     const focus = args.focus != null ? String(args.focus) : String(ctx.userText || '');
-    const built = repomap.build(root, { files: codeFiles, query: focus });
+    const built = repomap.build(root, { files: codeFiles, query: focus, cache: args.refresh ? false : true });
     const ctxTokens = Number(settings.ctx) > 0 ? Number(settings.ctx) : 16384;
     const autoBudget = Math.round(ctxTokens * 1.2);
     const configured = Number(settings.repoMapBudget);
@@ -91,6 +92,12 @@ module.exports = {
     head.push('项目地图：' + (path.relative(ws, root).replace(/\\/g, '/') || '.') + ' · ' + files.length + ' 个文本文件 · ' + totalLines + ' 行 · ' + codeFiles.length + ' 个代码文件');
     if (pkg) head.push('package：' + (pkg.name || '(未命名)') + ' ' + pkg.version + ' · 依赖 ' + pkg.deps + ' + 开发依赖 ' + pkg.devDeps + (pkg.scripts.length ? ' · scripts: ' + pkg.scripts.join(', ') : ''));
     head.push('语言分布：' + Object.keys(langs).sort((a, b) => langs[b] - langs[a]).map(k => k + ' ' + langs[k]).join(' · '));
+    if (built.cache) {
+      head.push('索引：复用 ' + built.cache.reused + ' 个文件 · 重扫 ' + built.cache.rescanned + ' 个'
+        + (built.cache.hit ? '' : ' · 首次建索引')
+        + (built.cache.removed ? ' · 移除 ' + built.cache.removed + ' 个已删文件' : '')
+        + (built.cache.saved ? '' : ' · 缓存写入失败，本次结果仍可用'));
+    }
     if (entries.length) head.push('入口/清单：' + entries.join('、'));
     if (tests.length) head.push('测试线索：' + tests.join('、'));
     else head.push('测试线索：未发现 test/spec 文件，可用 run_tests 自动识别 package 脚本');
