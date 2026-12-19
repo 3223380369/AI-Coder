@@ -21,12 +21,51 @@ function workRoot() {
   return root || path.join(require('os').tmpdir(), 'aicoder-checkpoints');
 }
 
+// 工作区键必须归一化：设置里可能写成 D:/a/b，工具上下文里是 D:\a\b，
+// 不归一就会同一目录算出两个键，写进去的快照在面板里永远看不到。
+function normWorkspace(workspace) {
+  const s = String(workspace || '');
+  if (!s) return 'default';
+  try {
+    let p = path.resolve(s);
+    if (process.platform === 'win32') p = p.toLowerCase();
+    return p;
+  } catch (_) {
+    return s;
+  }
+}
+
 function keyFor(workspace) {
-  return crypto.createHash('sha1').update(String(workspace || 'default')).digest('hex').slice(0, 16);
+  return crypto.createHash('sha1').update(normWorkspace(workspace)).digest('hex').slice(0, 16);
 }
 
 function dirFor(workspace) {
   return path.join(workRoot(), keyFor(workspace));
+}
+
+// 旧版本按原始字符串算目录键，工作区写成 D:/a 和 D:\a 会落到两个目录。
+// 这里把所有历史写法都算成候选目录，保证升级前拍的快照还能列出和回滚。
+function legacyDirsFor(workspace) {
+  const raw = String(workspace || 'default');
+  const forms = [raw, raw.replace(/\//g, '\\'), raw.replace(/\\/g, '/')];
+  const dirs = [];
+  for (const f of forms) {
+    const key = crypto.createHash('sha1').update(f).digest('hex').slice(0, 16);
+    const dir = path.join(workRoot(), key);
+    if (dirs.indexOf(dir) === -1) dirs.push(dir);
+  }
+  return dirs;
+}
+
+function dirsFor(workspace) {
+  const main = dirFor(workspace);
+  const out = [main];
+  const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  for (const d of legacyDirsFor(workspace)) {
+    if (out.some(x => norm(x) === norm(d))) continue;
+    out.push(d);
+  }
+  return out;
 }
 
 function begin(meta) {
@@ -98,16 +137,20 @@ function abort() {
 }
 
 function list(workspace, limit) {
-  const dir = dirFor(workspace);
-  let ents = [];
-  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return []; }
   const out = [];
-  for (const e of ents) {
-    if (!e.isDirectory()) continue;
-    try {
-      const m = JSON.parse(fs.readFileSync(path.join(dir, e.name, 'manifest.json'), 'utf8'));
-      out.push({ id: m.id, at: m.at, tool: m.tool, fileCount: (m.files || []).length, files: (m.files || []).map(f => f.path) });
-    } catch (_) {}
+  const seen = new Set();
+  for (const dir of dirsFor(workspace)) {
+    let ents = [];
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { continue; }
+    for (const e of ents) {
+      if (!e.isDirectory()) continue;
+      if (seen.has(e.name)) continue;
+      try {
+        const m = JSON.parse(fs.readFileSync(path.join(dir, e.name, 'manifest.json'), 'utf8'));
+        seen.add(e.name);
+        out.push({ id: m.id, at: m.at, tool: m.tool, fileCount: (m.files || []).length, files: (m.files || []).map(f => f.path) });
+      } catch (_) {}
+    }
   }
   out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   return limit > 0 ? out.slice(0, limit) : out;
@@ -115,7 +158,13 @@ function list(workspace, limit) {
 
 // 恢复某个检查点。恢复前先给当前状态再拍一个检查点，避免“回滚本身不可逆”。
 function restore(workspace, id) {
-  const dir = path.join(dirFor(workspace), String(id || ''));
+  let dir = path.join(dirFor(workspace), String(id || ''));
+  if (!fs.existsSync(path.join(dir, 'manifest.json'))) {
+    for (const alt of legacyDirsFor(workspace)) {
+      const p = path.join(alt, String(id || ''));
+      if (fs.existsSync(path.join(p, 'manifest.json'))) { dir = p; break; }
+    }
+  }
   const manifestPath = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   begin({ workspace, tool: '回滚前快照' });

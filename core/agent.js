@@ -16,6 +16,7 @@ const ledger = require('./task-ledger');
 const skillPack = require('./skill-pack');
 const receipts = require('./tool-receipts');
 const models = require('./models');
+const checkpoints = require('./checkpoints');
 const thinking = require('./thinking');
 const engineRegistry = require('./engine-registry');
 
@@ -380,7 +381,35 @@ function insideWorkspace(ws, target) {
   return norm(p) === norm(root) || norm(p).startsWith(norm(root) + path.sep);
 }
 
+// 内置写文件工具也要进检查点：原来只有 toolbox 里的外部工具会拍快照，
+// write_file 直接走 store.writeFile，导致“让 AI 改过一次文件”后检查点面板还是空的。
+const CHECKPOINT_TOOLS = new Set(['write_file', 'edit_file', 'multi_edit']);
+
 async function execTool(tool, ctx) {
+  const name = String((tool && tool.tool) || '');
+  if (!CHECKPOINT_TOOLS.has(name)) return execToolInner(tool, ctx);
+  const ws = ctx.workspace || store.workspace();
+  let tx = null;
+  try { tx = checkpoints.begin({ workspace: ws, tool: name }); } catch (_) { tx = null; }
+  try {
+    return await execToolInner(tool, ctx);
+  } finally {
+    if (tx) {
+      try {
+        const m = checkpoints.commit();
+        if (m) {
+          const keep = Number((ctx.settings || {}).checkpointKeep) || Number(store.getSettings().checkpointKeep) || 50;
+          try { checkpoints.prune(ws, keep); } catch (_) {}
+          if (typeof ctx.onCheckpoint === 'function') { try { ctx.onCheckpoint(m); } catch (_) {} }
+        }
+      } catch (_) {
+        try { checkpoints.abort(); } catch (_) {}
+      }
+    }
+  }
+}
+
+async function execToolInner(tool, ctx) {
   const ws = ctx.workspace || store.workspace();
   const settings = ctx.settings || store.getSettings();
   const rel = tool.path == null ? '.' : String(tool.path);
@@ -516,6 +545,9 @@ function visibleStreamText(text) {
   // 工具块还没闭合时也不能先闪出来。
   s = s.replace(/<tool_call>[\s\S]*$/i, '');
   s = s.replace(/<\|tool_call_start\|>[\s\S]*$/i, '');
+  // “改文件”简写块（<<WRITE:文件名>> … <<END>>）是给程序看的，不是给用户看的正文。
+  s = s.replace(/<<WRITE:[\s\S]*?<<END[^>]*>>/gi, '');
+  s = s.replace(/<<WRITE:[\s\S]*$/i, '');
   // 末尾可能是半个标记（<tool、<|tool_call_start…），先藏到下一块到达。
   const lt = s.lastIndexOf('<');
   if (lt >= 0) {
@@ -992,7 +1024,7 @@ async function runTurn(opts) {
     const t = agentMode ? findTool(answer) : null;
     // 正文里编出了"工具返回"，但本轮一次工具都没真正执行：这是自述，不能当答案交付。
     // 给它一次纠正机会：要么真调工具，要么老实说做不了。只纠正一次，避免死循环。
-    if (!t && agentMode && toolCount === 0 && !selfHealTried && toolAssert.looksLikeToolOutput(answer)) {
+    if (!t && agentMode && toolCount === 0 && !selfHealTried && (toolAssert.looksLikeToolOutput(answer) || toolAssert.claimsFileChange(answer))) {
       selfHealTried = true;
       // 伪造的正文不能留在候选答案里，否则模型第二轮失败时会把它当最终答案交出去
       if (bestAnswer === answer) bestAnswer = '';

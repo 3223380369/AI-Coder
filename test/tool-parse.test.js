@@ -76,6 +76,20 @@ function el(open, body) {
   assert.ok(agent.visibleStreamText(full).indexOf('再看') !== -1, '工具块后的正文应保留');
 }
 
+// “改文件”简写块属于内部写法，流式输出里不能露出来。
+{
+  let full = '先说一句\n';
+  const chunks = ['<<WRI', 'TE:notes.md>>\n原始内容\n新增一行\n<<END', '>>\n已改完'];
+  for (const c of chunks) {
+    full += c;
+    const visible = agent.visibleStreamText(full);
+    assert.ok(visible.indexOf('WRITE') === -1, '简写标记泄漏：' + visible);
+    assert.ok(visible.indexOf('新增一行') === -1, '文件内容泄漏：' + visible);
+  }
+  const done = agent.visibleStreamText(full);
+  assert.ok(done.indexOf('已改完') !== -1, '简写块后的正文应保留');
+}
+
 (async () => {
   // 走真实 execTool 分支验证 read_file 分页，不只测纯函数。
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicoder-readpage-'));

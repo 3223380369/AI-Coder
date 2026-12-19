@@ -22,6 +22,18 @@ function looksLikeToolOutput(text) {
   return kvCount(s) >= 1;
 }
 
+// 第二种自述：正文说“已经写入/已追加到某文件”，但其实一次写盘工具都没跑。
+// 只在“改文件”场景用，避免把普通聊天里的“已更新”误判成造假。
+const FILE_HINT = /[\w\-./\\]+\.(?:md|txt|js|mjs|cjs|ts|tsx|jsx|json|html|css|py|java|kt|c|cc|cpp|h|hpp|yml|yaml|xml|csv|sh|ps1|gradle|toml|ini)/i;
+const CHANGE_CLAIM = /(?:已(?:经)?(?:成功)?(?:写入|写回|保存|追加|添加|修改|更新|删除|创建|生成))|(?:已(?:经)?(?:成功)?(?:将|把)[^。\n]{0,30}?(?:写入|保存|追加|添加|修改|更新|删除|创建|生成))/;
+
+function claimsFileChange(text) {
+  const s = String(text || '');
+  if (!s) return false;
+  if (!CHANGE_CLAIM.test(s)) return false;
+  return FILE_HINT.test(s) || /文件/.test(s);
+}
+
 function analyze(opts) {
   const o = opts || {};
   const tools = Array.isArray(o.tools) ? o.tools : [];
@@ -37,7 +49,13 @@ function analyze(opts) {
       note: '⚠ 本轮没有真正执行任何工具，上面的工具结果来自模型自述，不能当作已完成凭据',
     };
   }
+  if (claimsFileChange(text)) {
+    return {
+      level: 'warn', executed: 0, failed: 0, claimed: true,
+      note: '⚠ 正文说文件已改，但本轮一次写盘都没发生；以磁盘上的真实内容为准',
+    };
+  }
   return { level: 'none', executed: 0, failed: 0, claimed: false, note: '' };
 }
 
-module.exports = { analyze, looksLikeToolOutput };
+module.exports = { analyze, looksLikeToolOutput, claimsFileChange };
