@@ -115,6 +115,13 @@ function resolveCtx(settings, spec, model) {
   return spec.defaultCtx || 8192;
 }
 
+// 没有专属角色槽的辅助任务（如搜索规划）统一看全局上限：0 或负数都是不限。
+function auxCap(settings, fallback) {
+  const g = Number(settings && settings.auxMaxTokens);
+  if (Number.isFinite(g)) return g > 0 ? g : -1;
+  return fallback;
+}
+
 function roleMaxTokens(settings, role, fallback) {
   const spec = ROLE_SPEC[role];
   const v = spec && spec.maxKey ? Number(settings && settings[spec.maxKey]) : 0;
@@ -258,7 +265,7 @@ async function planSearch(question, depth, settings) {
   const n = Math.max(2, Math.min(5, Number(depth) || 3));
   const sys = '/no_think 你是研究规划子智能体。只输出 JSON 对象，字段：goal、scope、non_goals（数组）、subquestions（' + n + ' 个对象，每项必须有 question、search_query、purpose、expected_evidence）。search_query 是 2-8 个短关键词，不要问句；purpose 写清支撑哪个判断；expected_evidence 写清需要什么一手证据。不要解释，不要 Markdown。';
   const user = '/no_think 总问题：' + String(question || '') + '\n请拆成 ' + n + ' 个左右、能分别查证事实的子问题，并给出中文短检索词和所需证据。';
-  return chat('search', [{ type: 'text', text: user }], settings, { maxTokens: 520, system: sys });
+  return chat('search', [{ type: 'text', text: user }], settings, { maxTokens: auxCap(settings, 520), system: sys });
 }
 
 // 专用模型自检：真实加载并做一次最小推理，返回实际端口和耗时；默认测完即卸载，避免占内存。
