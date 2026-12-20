@@ -1571,13 +1571,13 @@ $('#btnLogs').addEventListener('click', () => api.invoke('app:openPath', S.info.
 $('#btnBackup').addEventListener('click', async () => {
   const r = await api.invoke('backup:export');
   if (r && r.ok) toast('备份完成：' + r.path + (r.includeWorkspace ? '（含工作区）' : ''));
-  else if (r && !r.canceled) toast((r && r.error) || '备份失败', true);
+  else if (r && !r.canceled && r.error) toast(r.error, true);
 });
 $('#btnRestore').addEventListener('click', async () => {
   if (!(await confirmBox('导入备份会覆盖当前设置、会话和知识库，模型路径会保留本机设置。继续？'))) return;
   const r = await api.invoke('backup:import');
   if (r && r.ok) { toast('备份已导入，正在刷新…'); setTimeout(() => location.reload(), 500); }
-  else if (r && !r.canceled) toast((r && r.error) || '导入失败', true);
+  else if (r && !r.canceled && r.error) toast(r.error, true);
 });
 $('#setLocalApi').addEventListener('change', async e => {
   if (e.target.checked) { const r = await api.invoke('localapi:start'); $('#apiHint').textContent = r.ok ? '端口 ' + r.port : '启动失败'; }
