@@ -10,7 +10,7 @@ const ENTITY_STOP = new Set([
   'is', 'are', 'source', 'sources', 'open', 'data', 'type', 'types', 'core', 'feature', 'features',
   'information', 'info', 'public', 'only', 'address', 'url', 'support', 'supports', 'capability', 'capabilities',
 ]);
-const CONTENT_FARM = /(?:^|\.)(aiproducthub|moriapi|dwo|10100|csdn|wenku\.csdn|image\.so|baidu|so|360|zhihu|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
+const CONTENT_FARM = /(?:^|\.)(aiproducthub|moriapi|dwo|10100|csdn|wenku\.csdn|image\.so|juejin|segmentfault|baidu|so|360|zhihu|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
 
 function queryEntities(q) {
   const m = String(q || '').match(/[A-Za-z][A-Za-z0-9.+#_-]{2,}/g) || [];
@@ -26,6 +26,50 @@ function hasPrimaryEntity(it, q) {
 
 function isContentFarm(url) {
   return CONTENT_FARM.test(hostOf(url));
+}
+
+// 导购站、资讯门户、问答聚合不算“内容农场”（内容是相关的），但也不是官方一手来源。
+// 用户点名要官方出处时，这类页面只能当第三方转述，必须标注、排在官方站之后。
+const THIRD_PARTY = /(?:^|\.)(smzdm|pconline|zol|ithome|cnbeta|36kr|tmtpost|huxiu|sohu|sina|163|qq|ifeng|baijiahao|chinaz|oschina|infoq|tgbus|pchome|yesky|donews|leiphone|geekpark|sspai)\./i;
+function isThirdParty(url) {
+  const h = hostOf(url);
+  if (!h) return false;
+  return isContentFarm(url) || THIRD_PARTY.test(h);
+}
+
+// 有些来源（尤其仓库描述页）把整段文章塞进标题，和问题毫无关系却会混进证据。
+// 正常网页标题不会又长又满是书名号/引号，这里按“长度 + 标点密度”判断。
+function noisyTitle(title) {
+  const t = String(title || '').trim();
+  if (t.length <= 100) return false;
+  const marks = (t.match(/[《》「」“”‘’!！?？]/g) || []).length;
+  return marks >= 3;
+}
+
+// 中文长句没有分词器，但检索只需要判断“这条结果跟问题有没有关系”。
+// 做法：去掉疑问词/虚词，剩下的中文片段按两字滑窗切，再与英文实体合并。
+const QUERY_STOP_CN = /(怎么样|怎么|如何|为什么|什么|哪些|哪个|一下|请问|帮我|告诉我|介绍一下|推荐|请问一下|是不是|有没有|能不能|可以|需要|一般|时候|现在|最新|最好|最火|热门|关于|以及|还有|这个|那个|我们|你们|他们)/g;
+function queryTerms(q) {
+  const s = String(q || '').toLowerCase();
+  const out = new Set(queryEntities(s));
+  const cleaned = s.replace(QUERY_STOP_CN, ' ');
+  for (const seg of cleaned.split(/[^\u4e00-\u9fa5]+/)) {
+    if (!seg) continue;
+    if (seg.length <= 4) { if (seg.length >= 2) out.add(seg); continue; }
+    for (let i = 0; i + 2 <= seg.length; i++) out.add(seg.slice(i, i + 2));
+  }
+  return Array.from(out).filter(t => t.length >= 2).slice(0, 48);
+}
+
+// 一条结果是不是跑题：标题/网址/摘要里要出现足够多的查询词。
+// 只命中一个很泛的词（比如“研究”）不能算相关——百度百科、热点新闻就是靠这种巧合混进来的。
+function offTopic(it, q, need) {
+  const terms = queryTerms(q);
+  if (!terms.length) return false;
+  const text = (String(it.title || '') + ' ' + String(it.url || '') + ' ' + String(it.snippet || '')).toLowerCase();
+  const hits = terms.filter(t => text.includes(t));
+  const threshold = Number(need) > 0 ? Number(need) : (terms.length >= 6 ? 2 : 1);
+  return hits.length < threshold;
 }
 
 
@@ -147,9 +191,13 @@ function normalizeQuery(q) {
   if (noDate.length >= 2) s = noDate;
   s = s.replace(/^(?:请|麻烦|帮我|帮忙|我想|我要|能否|可以)?\s*/i, '');
   s = s.replace(/^(?:查一下|查一查|查询一下|查询|搜索一下|搜一下|搜索|搜|找一下|找找|看看|了解一下|介绍一下|介绍|讲讲|说说|介绍下)\s*/i, '');
-  s = s.replace(/^(?:联网搜索|联网查|网上搜索|网络搜索|在线搜索|上网搜索)\s*/i, '');
+  s = s.replace(/^(?:联网搜索|联网查|网上搜索|网络搜索|在线搜索|上网搜索|联网研究|深度研究|深入研究|研究一下|调研一下|联网调研)\s*/i, '');
   s = s.replace(/^[，,。:：\s]+/g, '');
+  s = s.replace(/^(?:一下|下)[，,]?\s*/i, '');
+  // 交给搜索引擎的应当是问题本身，不是“要给出官方来源并说明公式”这类交付要求（总是跟在句尾）。
+  s = s.replace(/[，,；;]\s*(?:并且?|然后|请|务必)?\s*(?:要|需要|请|务必|必须)?\s*(?:给出|提供|附上|注明|标注|列出|说明|解释|告诉我)[\s\S]*$/g, '');
   s = s.replace(/[，,]?\s*(?:并|然后|再)?\s*(?:给出|附上|带上|注明|标注)?\s*(?:来源|出处|引用)\s*$/i, '');
+  s = s.replace(/^[，,。:：\s]+/g, '');
   s = s.replace(/^(?:一下|下)\s*/i, '');
   // 中文研究问句里的版本/发布词直接保留，搜索引擎会优先返回旧下载站和教程；补上英文检索词，让官方 release 页进入候选。
   const EN_RESEARCH_TERMS = [
@@ -175,6 +223,7 @@ function clipText(s, n) {
 }
 
 module.exports = {
-  queryEntities, hasPrimaryEntity, isContentFarm, decode, stripHtml, extractText,
+  queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, decode, stripHtml, extractText,
   canonicalUrl, cleanUrl, hostOf, isPrivateHost, searchUrl, bingHtmlUrl, normalizeQuery, clipText,
+  queryTerms, offTopic, noisyTitle,
 };

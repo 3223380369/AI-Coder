@@ -1,6 +1,6 @@
 'use strict';
 
-const { stripHtml, cleanUrl, searchUrl } = require('./research-text');
+const { stripHtml, cleanUrl, searchUrl, bingHtmlUrl } = require('./research-text');
 
 function parseBingRss(xml) {
   const out = [];
@@ -48,8 +48,9 @@ function parseSo(html, base) {
     if (/^(360浏览器|360搜索|360导航|广告|推广)$/i.test(title)) continue;
     if (/^https?:\/\/(browser|hao|www)\.360\.cn/i.test(url)) continue;
     const sn = blk.match(/<p[^>]*class="[^"]*res-desc[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
-      || blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i)
-      || blk.match(/<span[^>]*class="[^"]*(?:res-desc|desc)[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+      || blk.match(/<span[^>]*class="[^"]*(?:res-list-summary|res-desc|summary)[^"]*"[^>]*>([\s\S]*?)<\/span>/i)
+      || blk.match(/<div[^>]*class="[^"]*(?:res-list-summary|res-desc|summary)[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
+      || blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
     out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '' });
     if (out.length >= 12) break;
   }

@@ -31,6 +31,26 @@ function json(obj) { return JSON.stringify(obj); }
   assert.strictEqual(bad.ok, false, '越界本地引用必须失败');
   assert.ok(bad.issues.join('；').includes('不存在的本地证据编号'), bad.issues.join('；'));
 
+  // 链接真实性：答案里凭空拼出来的官网地址必须被点名，且能被清洗掉；本轮真抓到的同站链接放行。
+  const webItems = [{ title: '阿里云显存估算', url: 'https://help.aliyun.com/zh/pai/estimation', snippet: '显存估算', text: '显存估算公式', source: 'api', score: 90 }];
+  const fakeAns = '可参考 https://huggingface.co/tasks/model-memory-calculator 这个工具 [1]。';
+  const fake = research.validateAnswer(fakeAns, webItems, null, []);
+  assert.ok(fake.fabricated.includes('https://huggingface.co/tasks/model-memory-calculator'), '编造链接必须被点名');
+  assert.ok(fake.issues.join('；').includes('没有抓取过的站点'), '编造链接要进校验问题清单');
+  const cleaned = research.sanitizeLinks(fakeAns, webItems, []);
+  assert.strictEqual(cleaned.removed.length, 1, '应移除 1 条未核实链接');
+  assert.ok(!cleaned.text.includes('model-memory-calculator'), '正文里不能再出现编造链接');
+  assert.ok(cleaned.text.includes('https://help.aliyun.com/zh/pai/estimation'), '应补上本轮真实来源');
+  const sameSite = research.sanitizeLinks('见 https://help.aliyun.com/ 首页 [1]。', webItems, []);
+  assert.strictEqual(sameSite.removed.length, 0, '同站不同路径应视为可核实');
+  // Markdown 链接写法：不能渲染成“[](空)”这种残句，要保留文字并标明未核实。
+  const mdLink = research.sanitizeLinks('官网链接：[Model Memory Calculator](https://huggingface.co/tasks/model-memory-calculator)', webItems, []);
+  assert.ok(mdLink.text.includes('Model Memory Calculator（未核实链接已省略）'), '保留链接文字并标注：' + mdLink.text);
+  assert.ok(!mdLink.text.includes(']('), '不能留下空的 Markdown 链接语法：' + mdLink.text);
+  assert.ok(!mdLink.text.includes('model-memory-calculator'), '未核实地址必须消失');
+  const localLink = research.validateAnswer('见 https://docs.openalex.org/api [L1]。', webItems, null, [{ title: 'note', url: 'https://docs.openalex.org/api', snippet: 'x', text: 'y', source: 'kb' }]);
+  assert.strictEqual(localLink.fabricated.length, 0, '本地证据里的链接也算数');
+
   research.collect = async (query) => ({
     items: [{ title: '网页来源', url: 'https://example.com/a', snippet: '网页证据', text: '网页正文证据', source: 'api', score: 80 }],
   });

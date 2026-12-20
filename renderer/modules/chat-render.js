@@ -17,34 +17,46 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
     return src.replace(/\u0000CB(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
   }
 
+  // 数学符号：本地小模型常用 $...$ 写公式，界面里不能把反斜杠命令原样露出。
+  function mathSpan(expr) {
+    const s = String(expr)
+      .replace(/\\times/g, '×').replace(/\\div/g, '÷').replace(/\\cdot/g, '·')
+      .replace(/\\approx/g, '≈').replace(/\\leq?/g, '≤').replace(/\\geq?/g, '≥')
+      .replace(/\\neq?/g, '≠').replace(/\\pm/g, '±').replace(/\\%/g, '%')
+      .replace(/\\text\{([^}]*)\}/g, '$1').replace(/\\[a-zA-Z]+/g, '')
+      .trim();
+    return '<span class="math">' + s + '</span>';
+  }
+
   function inline(s) {
-    return s
-      .replace(/`([^`\n]+)`/g, (_, c) => '<code>' + c + '</code>')
+    const codes = [];
+    let t = String(s).replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return '\u0000IC' + (codes.length - 1) + '\u0000'; });
+    t = t
+      .replace(/\$([^$\n]{1,160})\$/g, (_, e) => mathSpan(e))
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/\*\*/g, '')
       .replace(/\[(\d{1,2})\]/g, '<span class="cite" data-cite="$1">[$1]</span>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+    return t.replace(/\u0000IC(\d+)\u0000/g, (_, i) => '<code>' + codes[Number(i)] + '</code>');
   }
 
   function mdTable(src) {
     const lines = src.split('\n');
     const out = [];
     const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(x => x.trim());
+    const isSep = line => /^\|?[\s:|-]*-{2,}[\s:|-]*$/.test(String(line).trim()) && /-/.test(line);
     for (let i = 0; i < lines.length; i++) {
       const head = lines[i];
       const sep = lines[i + 1];
-      if (!/^\s*\|.*\|\s*$/.test(head) || !sep || !/^\s*\|\s*:?-{2,}/.test(sep)) {
+      // 模型写表格常漏掉行尾竖线，不能因此把整张表降级成一行带竖线的纯文本。
+      if (!/^\s*\|/.test(head) || !sep || !/^\s*\|/.test(sep) || !isSep(sep)) {
         out.push(head);
         continue;
       }
       const headCells = cells(head);
-      const sepCells = cells(sep);
-      if (headCells.length !== sepCells.length) {
-        out.push(head);
-        continue;
-      }
       i += 2;
       const rows = [];
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+      while (i < lines.length && /^\s*\|/.test(lines[i])) {
         const row = cells(lines[i]);
         rows.push('<tr>' + headCells.map((_, k) => '<td>' + (row[k] || '') + '</td>').join('') + '</tr>');
         i++;

@@ -553,10 +553,19 @@ module.exports = {
       trace.push('引用修复第 ' + attempt + ' 轮：' + (validation.ok ? '通过' : '未通过（' + validation.issues.join('；') + '）'));
       if (validation.ok) break;
     }
+    // 4c) 链接真实性：本轮没抓过的站点链接不当作出处，摘掉并补上真实来源。
+    const linkClean = research.sanitizeLinks(answer, allItems, kbItems);
+    if (linkClean.removed.length) {
+      answer = linkClean.text;
+      validation.fabricated = (validation.fabricated || []).concat(linkClean.removed);
+      validation.issues = (validation.issues || []).concat(['已移除 ' + linkClean.removed.length + ' 条本轮没抓到的链接：' + linkClean.removed.slice(0, 5).join('、')]);
+      trace.push('链接核验：移除未抓取链接 ' + linkClean.removed.length + ' 条');
+    }
+
     const validationLine = validation.ok
       ? '引用校验：通过（' + ((validation.cited.length || validation.localCited.length)
         ? '引用编号 ' + validation.cited.map(n => '[' + n + ']').concat(validation.localCited.map(n => '[L' + n + ']')).join(' ')
-        : '无引用需求') + '）'
+        : '无引用需求') + '）' + (validation.issues.length ? ' · 附注：' + validation.issues.join('；') : '')
       : '引用校验：未通过 → ' + validation.issues.join('；');
 
     // 4b) 批判性复核：只找无证据断言、矛盾、缺失视角，不重写答案；轮数可配，0 关闭。

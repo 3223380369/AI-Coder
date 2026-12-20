@@ -126,6 +126,8 @@ button { cursor: pointer; border: 0; background: transparent; color: var(--text)
 .msg .text table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
 .msg .text th, .msg .text td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid #232a37; }
 .msg .text th { background: #1a202c; color: #dbe7ff; font-weight: 600; white-space: nowrap; }
+.msg .text .math { font-family: Cambria, "Times New Roman", serif; color: #e7eeff; white-space: nowrap; }
+.msg .text b { color: #eaf1ff; }
 .msg .text tr:last-child td { border-bottom: none; }
 .msg .text code { background: #222836; color: #dbe7ff; padding: 1px 5px; border-radius: 4px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
 .msg .text pre { background: #0b0d12; border: 1px solid #232a37; border-radius: 9px; padding: 10px 12px; overflow: auto; margin: 8px 0 10px; }

@@ -457,11 +457,29 @@ function registerChatIpc({
         : (directLocalSources.length
           ? directLocalSources
           : (researchResult && Array.isArray(researchResult.localSources) ? researchResult.localSources : []));
+      // 链接真实性：模型自己拼出来的官网地址（本轮没抓过）不能当出处交给用户，直接摘掉并补真实来源。
+      let removedLinks = [];
+      if (sources.length || localSources.length) {
+        const cleaned = research.sanitizeLinks(r.answer, sources, localSources);
+        if (cleaned.removed.length) { removedLinks = cleaned.removed; r.answer = cleaned.text; }
+      }
       const validation = research.validateAnswer(r.answer, sources, researchResult && researchResult.ledger, localSources);
+      if (removedLinks.length) {
+        validation.fabricated = (validation.fabricated || []).concat(removedLinks);
+        validation.issues = (validation.issues || []).concat(['已移除 ' + removedLinks.length + ' 条本轮没抓到的链接：' + removedLinks.slice(0, 5).join('、')]);
+      }
       if (researchResult) {
+        // 同一条提示会因为重试重复出现，合并计数后再落盘，台账才读得下去。
+        const quality = [];
+        for (const msg of (Array.isArray(researchResult.ledger.issues) ? researchResult.ledger.issues : [])) {
+          const hit = quality.find(x => x.msg === msg);
+          if (hit) hit.n++; else quality.push({ msg, n: 1 });
+        }
         research.appendLedger(path.join(dataDir(), 'ledger'), {
           ts: new Date().toISOString(), sessionId: payload.sessionId || '', query: payload.text || '',
           sources: researchResult.ledger.sources, items: researchResult.ledger.items,
+          // 检索阶段的质量提示（通道整批弃用、跑题剔除、只有二手转述站等）也要落盘，否则事后查不出这轮资料为何不可靠。
+          quality: quality.map(x => x.n > 1 ? x.msg + '（' + x.n + ' 次）' : x.msg),
           cited: validation.cited, validation, answer: String(r.answer || '').slice(0, 2000),
         });
       }

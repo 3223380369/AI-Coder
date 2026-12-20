@@ -4,7 +4,7 @@ const { URL } = require('url');
 const fs = require('fs');
 const path = require('path');
 
-const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, normalizeQuery, searchUrl, clipText } = require('./research-text');
+const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, normalizeQuery, searchUrl, clipText, queryTerms, offTopic, noisyTitle } = require('./research-text');
 const { searchSource } = require('./research-engines');
 const { financeItems, weatherItems } = require('./research-realtime');
 
@@ -70,6 +70,17 @@ function junkTitle(title, q) {
   // 问开源项目/仓库时，GitHub 入门文档、中文社区不是项目本身，让位给真实仓库。
   if (/项目|仓库|开源|repo|代码库|llama|gguf/i.test(String(q || '')) && (/GitHub(中文社区|入门|文档|教程)|GitHub 文档/i.test(String(title || '')) || /^GitHub\s*·|^Sign in to GitHub|^GitHub$/i.test(String(title || '')))) return true;
   return JUNK_TITLE.test(String(title || ''));
+}
+// 注意：junkTitle 只有标题，真正带地址的判断在 filter 里用 placeholderPage(title, url) 做。
+
+// 文档站的“首页/导航页”只有一堆目录，标题就是“技术文档/文档中心”，对具体问题没有任何信息量。
+const GENERIC_DOC_TITLE = /^(技术文档|文档中心|开发文档|开发者文档|官方文档|帮助文档|文档首页|文档|帮助中心|documentation|docs?|documents?|reference|api reference|developers?)$/i;
+function placeholderPage(title, url) {
+  const t = String(title || '').replace(/\s*[|｜·—-]\s*[^|｜·—-]{1,24}$/, '').trim();
+  if (!GENERIC_DOC_TITLE.test(t)) return false;
+  const u = String(url || '').toLowerCase();
+  // 只有确实落在站点根/文档入口时才算占位页，文章页保留。
+  return !u || /\/(zh\/)?(docs?|documentation|reference|developers?)\/?$/.test(u) || /\/docs\/(index\.html?)?$/.test(u);
 }
 
 
@@ -427,12 +438,43 @@ async function collect(question, opts) {
     }));
     webLists = fb.flat();
   }
-  const gathered = dedupe((apiItems || []).concat(webLists)
-    .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q)));
+  let gathered = dedupe((apiItems || []).concat(webLists)
+    .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q) && !noisyTitle(it.title) && !placeholderPage(it.title, it.url)));
+  // 通道级体检：某个通道返回的几乎全是无关内容（被反爬、被污染、检索词被曲解），
+  // 那这一整批都不可信，整批弃用，免得把垃圾证据混进答案。
+  try {
+    const bySource = {};
+    for (const it of gathered) { const k = String(it.source || '?'); (bySource[k] = bySource[k] || []).push(it); }
+    const sick = [];
+    for (const k of Object.keys(bySource)) {
+      const list = bySource[k];
+      if (list.length < 5) continue;
+      const off = list.filter(it => offTopic(it, q, 2)).length;
+      if (off / list.length > 0.8) sick.push(k);
+    }
+    if (sick.length) {
+      ledger.issues.push('通道返回内容与问题无关，已整批弃用：' + sick.join('、'));
+      gathered = gathered.filter(it => !sick.includes(String(it.source || '?')));
+    }
+  } catch (_) {}
   // 搜索页常把“官方文档”挤到第二页或被 SEO 站占满；对明确的 API/文档问题直接探测 docs 站，
   // 并把它作为高权威来源加入候选。找不到就跳过，不影响原有结果。
   const officialDocs = await officialDocsItems(q, gathered, opts.fetchText, blacklist, settings);
-  const scoredAll = dedupe(gathered.concat(officialDocs)).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
+  // 跑题过滤：检索通道会混进跟问题毫无关系的站点（查显存估算却回卸载工具、甚至无关的长标题页面）。
+  // 先按“命中两个词”严筛；严筛剩得太少就放宽到“命中一个词”，只剔除完全不沾边的结果，避免整轮空手。
+  let pool = gathered.concat(officialDocs);
+  try {
+    if (pool.length >= 2) {
+      const strict = pool.filter(it => (it && it.official) || !offTopic(it, q, 2));
+      const loose = pool.filter(it => (it && it.official) || !offTopic(it, q, 1));
+      const picked = strict.length >= 2 ? strict : (loose.length ? loose : pool);
+      if (picked.length && picked.length < pool.length) {
+        ledger.issues.push('已剔除跑题结果 ' + (pool.length - picked.length) + ' 条');
+        pool = picked;
+      }
+    }
+  } catch (_) {}
+  const scoredAll = dedupe(pool).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
     .sort((a, b) => b.score - a.score);
   // 候选条数由设置决定：0 表示不截断，把过滤后的全部候选交给重排与截取环节。
   const candCap = Number(settings.researchCandidates);
@@ -447,7 +489,20 @@ async function collect(question, opts) {
   const queryLower = q.toLowerCase();
   const notFarm = it => !isContentFarm(it.url) || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
   const cleanOfFarms = entityFiltered.filter(notFarm);
-  const ranked = cleanOfFarms.length >= Math.min(4, maxResults) ? cleanOfFarms : (entityFiltered.length ? entityFiltered : scored);
+  // 官方/一手来源优先：只要筛选出非农场来源就只用它们；一条都没有时退回，
+  // 但证据里会标“转述站，不是官网”，由模型如实说明，而不是假装找到官方。
+  const wantsOfficial = /官网|官方|一手|第一手|原始资料|权威|official/i.test(q);
+  let rankedPool = cleanOfFarms.length
+    ? cleanOfFarms
+    : (entityFiltered.length ? entityFiltered : scored);
+  if (wantsOfficial && rankedPool.length) {
+    // 用户点名要官方出处：官网/一手站排前面，导购与资讯门户排后面，不能混着当官方。
+    const officialish = rankedPool.filter(it => !isThirdParty(it.url));
+    if (officialish.length && officialish.length < rankedPool.length) rankedPool = officialish.concat(rankedPool.filter(it => isThirdParty(it.url)));
+    if (!officialish.length) ledger.issues.push('用户要官方出处，但本轮只有第三方转述站（导购/资讯/问答类），没有官方页面');
+  }
+  const ranked = rankedPool;
+  if (!cleanOfFarms.length) ledger.issues.push('只找到二手转述站（CSDN/知乎/百科等），没有可当作一手来源的页面');
   // 可选的本地 reranker：有地址就重排；超时/格式不符直接保持规则打分，不影响主流程。
   const reranked = await rerankItems(ranked, q, settings);
   const perSourceCap = Math.max(2, Math.ceil(maxResults / Math.max(2, sources.length)));
@@ -497,7 +552,10 @@ async function collect(question, opts) {
     chars += text.length;
   }
   // 补足结果：抓正文失败的条目仍保留摘要，按分数排序
-  const finalItems = pickDiverse(items.sort((a, b) => b.score - a.score), maxResults, perSourceCap);
+  // 但一条既抓不到正文、又没有搜索摘要的结果等于没有证据，留着只会诱导模型凭记忆编造，直接剔除。
+  const usable = items.filter(x => (x.text && String(x.text).trim()) || (x.snippet && String(x.snippet).trim()) || x.official);
+  if (!usable.length && items.length) ledger.issues.push('本轮 ' + items.length + ' 条结果都没抓到正文和摘要，不能当成证据使用');
+  const finalItems = pickDiverse(usable.sort((a, b) => b.score - a.score), maxResults, perSourceCap);
   ledger.items = finalItems.map((x, i) => ({ n: i + 1, title: x.title, url: x.url, source: x.source, score: x.score, chars: x.text.length }));
   ledger.finishedAt = new Date().toISOString();
   ledger.ok = finalItems.length > 0;
@@ -530,12 +588,74 @@ function sourceBlock(items, opts) {
     const snippet = clipText(it.snippet || '', Math.min(400, maxChars));
     const body = String(it.text || '').slice(0, maxChars);
     const title = clipText(it.title, 180);
-    let part = `[${i + 1}] ${title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
+    const srcTag = isContentFarm(it.url) ? '（转述站，不是官网）' : (isThirdParty(it.url) ? '（第三方转述，不是官方）' : '');
+    let part = `[${i + 1}] ${title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source}${srcTag}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
     let n = Buffer.byteLength(part, 'utf8');
     if (!parts.length && n > maxBytes) { part = part.slice(0, maxBytes); n = Buffer.byteLength(part, 'utf8'); }
     if (!parts.length || bytes + n <= maxBytes) { parts.push(part); bytes += n; }
   }
   return parts.join('\n\n');
+}
+
+// —— 链接真实性 ——
+// 模型最容易“看起来有出处”的地方就是自己拼一个官网地址：路径看着像真的，点开是 404。
+// 这里只承认本轮真的抓取过的站点（同注册域即可，允许从文章页换成同站首页）。
+const CC_SECOND = new Set(['com', 'net', 'org', 'edu', 'gov', 'co', 'ac', 'ne', 'or', 'go', 'in']);
+function registrable(host) {
+  const h = String(host || '').toLowerCase().replace(/^www\./, '');
+  if (!h) return '';
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return h;
+  const parts = h.split('.');
+  if (parts.length <= 2) return h;
+  const last = parts[parts.length - 1];
+  const second = parts[parts.length - 2];
+  const isCcTld = last.length === 2 && CC_SECOND.has(second);
+  return isCcTld ? parts.slice(-3).join('.') : parts.slice(-2).join('.');
+}
+function sameSite(a, b) {
+  const ra = registrable(hostOf(a));
+  const rb = registrable(hostOf(b));
+  return !!ra && ra === rb;
+}
+function extractUrls(text) {
+  const raw = String(text || '').match(/https?:\/\/[^\s)<>\]"'，。；：、）】」』]+/g) || [];
+  return Array.from(new Set(raw.map(u => u.replace(/[.,;:]+$/, '').replace(/[，。；]$/, ''))));
+}
+// 答案里梁到本轮没抓过的站点，一律视为“无法核实”，返回给上层去替换/剔除。
+function unverifiedLinks(answer, items, localItems) {
+  const known = (items || []).concat(localItems || []).map(it => String((it && it.url) || '')).filter(Boolean);
+  return extractUrls(answer).filter(u => !known.some(k => u === k || sameSite(u, k)));
+}
+// 把未核实链接从正文里拿掉（换成简短占位），并把本轮真实可打开的来源补在末尾。
+function sanitizeLinks(answer, items, localItems) {
+  const known = (items || []).concat(localItems || []).map(it => String((it && it.url) || '')).filter(Boolean);
+  const okUrl = u => !!u && known.some(k => u === k || sameSite(u, k));
+  let text = String(answer || '');
+  const removed = [];
+  const mark = u => { if (u && !removed.includes(u)) removed.push(u); };
+  // 先处理 Markdown 链接：[说明](地址)，只换地址、保留可读文字，避免渲染出“[](空)”这种残句。
+  text = text.replace(/\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g, (m, label, url) => {
+    if (okUrl(url)) return m;
+    mark(url);
+    const shown = /^https?:\/\//i.test(String(label || '').trim()) || !String(label || '').trim() ? '链接' : String(label).trim();
+    return shown + '（未核实链接已省略）';
+  });
+  // 再处理正文里的裸网址。
+  for (const u of extractUrls(text)) {
+    if (okUrl(u)) continue;
+    text = text.split(u).join('（未核实链接已省略）');
+    mark(u);
+  }
+  if (removed.length) {
+    const shown = (items || []).concat(localItems || [])
+      .map((it, i) => ({ title: (it && it.title) || '', url: (it && it.url) || '', n: i + 1 }))
+      .filter(x => x.url).slice(0, 6);
+    text += '\n\n【链接核验：本轮没有抓到 ' + removed.length + ' 条链接的原文，已从正文移除】';
+    if (shown.length) {
+      text += '\n本轮真实抓到的来源：\n' + shown.map(x => `[${x.n}] ${x.title || x.url}\n${x.url}`).join('\n');
+    }
+  }
+  return { text, removed };
 }
 
 function validateAnswer(answer, items, ledger, localItems) {
@@ -597,10 +717,14 @@ function validateAnswer(answer, items, ledger, localItems) {
   }
   if (unsupported.length) issues.push('证据未包含：' + unsupported.slice(0, 6).join('、'));
 
+  // 链接必须是本轮真的抓到的站点；模型自己拼的官网地址在这里会被点名。
+  const fabricated = unverifiedLinks(text, items, local);
+  if (fabricated.length) issues.push('回答里出现本轮没有抓取过的站点链接（可能编造）：' + fabricated.slice(0, 5).join('、'));
+
   return {
     ok: !invalid.length && !invalidLocal.length && !unsupported.length && (!anyEvidence || (cited.length + localCited.length) > 0),
-    cited, localCited, invalid, invalidLocal, emptyItems, emptyLocal, domains, overDomains, issues, unsupported,
-    checked: '只允许引用本轮实际抓取到的资料编号（网页 [n] / 本地 [Ln]）；版本号和完整日期必须能在证据正文中找到',
+    cited, localCited, invalid, invalidLocal, emptyItems, emptyLocal, domains, overDomains, issues, unsupported, fabricated,
+    checked: '只允许引用本轮实际抓取到的资料编号（网页 [n] / 本地 [Ln]）；版本号和完整日期必须能在证据正文中找到；答案里的链接必须是本轮抓过的站点',
   };
 }
 
@@ -618,5 +742,6 @@ module.exports = {
   queryEntities, hasPrimaryEntity, isContentFarm, scoreItem,
   stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
   validateAnswer, appendLedger,
+  registrable, sameSite, unverifiedLinks, sanitizeLinks, extractUrls,
   capOf, capText,
 };
