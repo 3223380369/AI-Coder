@@ -122,7 +122,15 @@ function roleMaxTokens(settings, role, fallback) {
     if (v < 0) return -1;      // 用户显式选择“不限”，交给模型自己停在 EOS
     if (v > 0) return v;
   }
-  return fallback;             // 0 = 自动推荐
+  // 角色槽没填就看全局：0 或负数是“不限”，正数按用户给的预算走。
+  // 这样换到性能不受限的机器上，不会因为内置兜底把辅助任务扼短。
+  const g = Number(settings && settings.auxMaxTokens);
+  if (Number.isFinite(g)) {
+    if (g < 0) return -1;
+    if (g > 0) return g;
+    return -1;
+  }
+  return fallback;
 }
 
 async function stop(role) {
@@ -282,4 +290,4 @@ function status() {
   return out;
 }
 
-module.exports = { ensure, stop, chat, ping, describeImage, transcribeAudio, analyzeMusic, translateText, planSearch, status, configured, normalizeImage, dataUrl };
+module.exports = { ensure, stop, chat, ping, describeImage, transcribeAudio, analyzeMusic, translateText, planSearch, status, configured, normalizeImage, dataUrl, roleMaxTokens, ROLE_SPEC };

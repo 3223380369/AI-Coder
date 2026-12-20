@@ -91,8 +91,10 @@ function selectFiles(workspace, query, limit) {
   if (!files.length) return [];
   let built;
   try { built = repomap.build(root, { files, query: String(query || '') }); } catch (_) { return []; }
-  const max = Math.max(1, Math.min(12, Number(limit) || 6));
-  return (built.rows || []).slice(0, max).map(r => r.rel).filter(Boolean);
+  const n = Number(limit);
+  const rows = built.rows || [];
+  const max = Number.isFinite(n) && n > 0 ? Math.floor(n) : rows.length;
+  return rows.slice(0, max).map(r => r.rel).filter(Boolean);
 }
 
 function emit(onTool, id, name, args, result) {
@@ -172,9 +174,12 @@ async function managerPlan(opts) {
   const settings = opts.settings || {};
   const text = String(opts.userText || '');
   const research = clip(opts.researchText || '', 5000);
-  const inventory = selectFiles(opts.workspace, text, 8);
+  const invLimit = Number(settings.p0FileLimit);
+  const inventory = selectFiles(opts.workspace, text, invLimit > 0 ? invLimit : 40);
   if (!base || typeof complete !== 'function') return deterministicPlan(text, opts.workspace);
-  const sub = Object.assign({}, settings, { deepThinking: false, thinkingMode: 'off', maxTokens: Math.min(900, Number(settings.maxTokens) || 900) });
+  const subCap = Number(settings.p0SubMaxTokens);
+  const subMax = Number.isFinite(subCap) && subCap > 0 ? Math.floor(subCap) : (Number(settings.maxTokens) || 0);
+  const sub = Object.assign({}, settings, { deepThinking: false, thinkingMode: 'off', maxTokens: subMax });
   const prompt = [
     '你是长任务管理器。只输出 JSON 对象，不要 Markdown，不要代码块。',
     '字段：goal（一句话目标）、steps（3-6 条可执行步骤）、risks（0-3 条风险）。',
@@ -283,15 +288,21 @@ async function run(opts) {
   }
 
   const before = auditor.snapshot(workspace);
-  const maxRounds = Math.max(1, Math.min(4, Number(settings.p0MaxRounds) || 2));
+  // 轮数、候选文件数、子任务输出上限全部来自设置；0 表示不限。
+  // 不限轮数时必须自己兜底：连续两轮审计结果完全一致（没有任何新改动）就停，避免空转。
+  const roundsSetting = Number(settings.p0MaxRounds);
+  const maxRounds = roundsSetting > 0 ? Math.floor(roundsSetting) : Number.MAX_SAFE_INTEGER;
+  const fileLimitSetting = Number(settings.p0FileLimit);
   let lastAudit = null;
   let lastExec = null;
   let feedback = '';
+  let lastSignature = '';
+  let stagnant = 0;
 
   for (let round = 1; round <= maxRounds; round++) {
     setTrajectory(trajectory, '执行', 'running', '第 ' + round + ' 轮执行子智能体');
     trajectoryEvent(onTool, trajectory);
-    const files = selectFiles(workspace, String(o.userText || '') + '\n' + plan.steps.join('\n'), settings.p0FileLimit || 6);
+    const files = selectFiles(workspace, String(o.userText || '') + '\n' + plan.steps.join('\n'), fileLimitSetting > 0 ? fileLimitSetting : 0);
     emit(onTool, 'p0-exec-' + round, '执行子智能体', {
       轮次: round, 候选文件: files, 计划: plan.steps,
     }, null);
@@ -365,6 +376,16 @@ async function run(opts) {
     trajectoryEvent(onTool, trajectory);
 
     if (lastAudit.ok) break;
+    // 不限轮数时的兜底：连续两轮审计结论一模一样（没改到任何新东西、命令结果也一样），
+    // 说明再跑下去只是重复烧算力，直接收尾并如实标记“未闭环”。
+    const signature = lastAudit.changed.map(x => x.change + ':' + x.path).sort().join('|')
+      + '#' + (lastAudit.verification ? lastAudit.verification.code : '') + '#' + lastAudit.ok;
+    if (signature === lastSignature) stagnant += 1; else stagnant = 0;
+    lastSignature = signature;
+    if (stagnant >= 2) {
+      lastAudit.facts.push('连续 ' + (stagnant + 1) + ' 轮没有任何新进展，已停止重试（可在设置里调整轮数或候选文件数）');
+      break;
+    }
     feedback = (lastExec && lastExec.output ? lastExec.output + '\n\n' : '') + lastAudit.facts.join('\n') + '\n' + clip(lastAudit.verification.output, 4000);
   }
 

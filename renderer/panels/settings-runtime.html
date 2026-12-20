@@ -39,6 +39,17 @@
                   <div class="row"><label>单条消息占预算比例</label><input id="setSingleRatio" type="number" min="0.1" max="1" step="0.05" /></div>
                   <div class="row"><label>长期摘要占上下文比例</label><input id="setMemorySummaryRatio" type="number" min="0.01" max="0.5" step="0.01" /><span class="unit">0.2=20%</span></div>
                   <div class="row"><label>长对话摘要触发条数</label><input id="setMemoryCompactAfter" type="number" min="0" step="4" /><span class="unit">0=只按上下文预算</span></div>
+                  <div class="row"><label>长任务最大轮数</label><input id="setP0MaxRounds" type="number" min="0" step="1" /><span class="unit">0=不限，无新进展自动停</span></div>
+                  <div class="row"><label>长任务候选文件数</label><input id="setP0FileLimit" type="number" min="0" step="1" /><span class="unit">0=全部候选</span></div>
+                  <div class="row"><label>长任务规划输出上限</label><input id="setP0SubMaxTokens" type="number" min="0" step="256" /><span class="unit">0=跟随主模型最大生成</span></div>
+                  <div class="row"><label>媒体提示词字数上限</label><input id="setMediaPromptChars" type="number" min="0" step="200" /><span class="unit">0=不截断</span></div>
+                  <div class="row"><label>研究候选条数</label><input id="setResearchCandidates" type="number" min="0" step="5" /><span class="unit">0=不截断</span></div>
+                  <div class="row"><label>研究摘录字数</label><input id="setResearchDigestChars" type="number" min="0" step="500" /><span class="unit">0=不截断</span></div>
+                  <div class="row"><label>研究摘录行数</label><input id="setResearchDigestLines" type="number" min="0" step="5" /><span class="unit">0=不截断</span></div>
+                  <div class="row"><label>研究文档正文字数</label><input id="setResearchDocsChars" type="number" min="0" step="2000" /><span class="unit">0=不截断</span></div>
+                  <div class="row"><label>官方文档探测次数</label><input id="setResearchTries" type="number" min="0" step="10" /><span class="unit">0=全部候选路径</span></div>
+                  <div class="row"><label>官方文档探测站点数</label><input id="setResearchOfficialRoots" type="number" min="1" step="1" /><span class="unit">默认 3</span></div>
+                  <div class="row"><label>辅助模型输出上限</label><input id="setAuxMaxTokens" type="number" step="256" /><span class="unit">0 或 -1=不限；各角色单独设置优先</span></div>
                 </div>
                 <div class="row"><label class="check"><input id="setMemorySummary" type="checkbox" /> 长对话压缩摘要（保留早期目标/决定/文件，不静默丢弃）</label></div>
                 <div class="row" id="thinkingProfileOut">思考能力：选择主模型后自动识别。</div>

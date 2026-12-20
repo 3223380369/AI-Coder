@@ -3,6 +3,14 @@
 // 媒体任务的确定性辅助：意图识别、数量/时长解析、旁白、文件名和真实产物补全。
 // execTool 由 agent 注入，避免与工具循环互相 require。
 
+// 媒体提示词长度由设置决定：0 表示不做任何截断，把用户原话完整交给生成后端。
+// 放在工厂函数外面，测试可以直接调用它验证“0=不截断”。
+function promptText(settings, text) {
+  const cap = Number(settings && settings.mediaPromptChars);
+  const s = String(text || '').trim();
+  return Number.isFinite(cap) && cap > 0 ? s.slice(0, Math.floor(cap)) : s;
+}
+
 function createMediaFlow({ execTool, media, intent, fs, path }) {
 const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 function cnNumber(raw) {
@@ -135,8 +143,7 @@ function requestedMediaPath(text, extRe, fallback) {
   return extRe.test(p) ? p : fallback;
 }
 
-function imageDimensions(file) {
-  try {
+function imageDimensions(file) {  try {
     const b = fs.readFileSync(file);
     if (b.length >= 24 && b.toString('ascii', 1, 4) === 'PNG') {
       return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
@@ -193,12 +200,12 @@ async function autoCompleteMedia(options) {  const { userText, answer, usedNames
     for (let i = 0; i < want; i++) {
       const args = infoChart
         ? {
-          prompt: String(userText || '').trim().slice(0, 880) + '；这是第' + (i + 1) + '张中文信息图，标题清晰，要点分区',
+          prompt: promptText(settings, userText) + '；这是第' + (i + 1) + '张中文信息图，标题清晰，要点分区',
           out: requestedMediaPath(userText, /\.(png|jpe?g|webp)$/i, 'out/信息图-' + (i + 1) + '.png'),
           width: 1024, height: 768, count: 1,
         }
         : {
-          prompt: String(userText || '').trim().slice(0, 880),
+          prompt: promptText(settings, userText),
           out: requestedMediaPath(userText, /\.(png|jpe?g|webp)$/i, 'out/图片-' + (i + 1) + '.png'),
           count: 1,
         };
@@ -223,7 +230,7 @@ async function autoCompleteMedia(options) {  const { userText, answer, usedNames
   if (intent.music && !audioDone.length) {
     const seconds = Number(intent.duration) > 0 ? Number(intent.duration) : Number(settings.musicLocalDurationSec) || 8;
     const r = await runOne('music_generate', {
-      prompt: String(userText || '').trim().slice(0, 1200),
+      prompt: promptText(settings, userText),
       path: requestedMediaPath(userText, /\.(wav|mp3|m4a|flac|ogg)$/i, 'out/音乐-1.wav'),
       format: 'wav',
       duration: seconds,
@@ -260,7 +267,7 @@ async function autoCompleteMedia(options) {  const { userText, answer, usedNames
     const per = perByFrames || (imgs.length && wantTotal ? Math.max(1, Math.round(wantTotal / imgs.length)) : 5);
     const narrationText = mediaNarration(String(userText || ''), String(answer || '').replace(/[#*`>|-]/g, ' ').replace(/\s+/g, ' ').trim(), wantTotal);
     const r = await runOne('video_generate', {
-      prompt: String(userText || '').trim().slice(0, 700),
+      prompt: promptText(settings, userText),
       images: imgs,
       out: 'out/长任务短片.mp4',
       duration: per,
@@ -302,4 +309,4 @@ async function autoCompleteMedia(options) {  const { userText, answer, usedNames
   };
 }
 
-module.exports = { createMediaFlow };
+module.exports = { createMediaFlow, promptText };

@@ -18,6 +18,16 @@ const SOURCE_NAMES = {
 const ALL_SOURCES = Object.keys(SOURCE_NAMES);
 const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
 
+// 研究环节的所有长度/条数上限都走设置：填 0 表示不限，交给上下文预算和模型自身结束条件决定。
+function capOf(settings, key) {
+  const v = Number(settings && settings[key]);
+  return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+}
+function capText(s, n) {
+  const str = String(s == null ? '' : s);
+  return n > 0 ? str.slice(0, n) : str;
+}
+
 function authority(url, source) {
   if (source === 'api') return 140;
   if (source === 'github-release') return 100;
@@ -231,9 +241,12 @@ async function githubEvidence(it, fetchText, settings, question) {
           if (/install|安装|依赖|dependenc/i.test(line)) score += 3;
           return { line, i, score };
         }).filter(Boolean).sort((a, b) => (b.score - a.score) || (a.i - b.i));
-        const digest = [...new Set(digestLines.map(x => x.line))].slice(0, 14).map(s => '- ' + s).join('\n').slice(0, 1150);
+        const digestCap = capOf(settings, 'researchDigestLines');
+        const digestUniq = [...new Set(digestLines.map(x => x.line))];
+        const digestText = (digestCap > 0 ? digestUniq.slice(0, digestCap) : digestUniq).map(s => '- ' + s).join('\n');
+        const digest = capText(digestText, capOf(settings, 'researchDigestChars'));
         if (digest) text = '【关键摘录】\n' + digest + '\n\n' + text;
-        if (docsText) text += docsText.slice(0, 9000);
+        if (docsText) text += capText(docsText, capOf(settings, 'researchDocsChars'));
         const out = { text, pageTitle: t.owner + '/' + t.repo + (t.file ? ' · ' + t.file : ' · README') };
         GH_EVIDENCE_CACHE.set(key, out);
         return out;
@@ -244,7 +257,7 @@ async function githubEvidence(it, fetchText, settings, question) {
   return null;
 }
 
-async function officialDocsItems(q, gathered, fetchText, blacklist) {
+async function officialDocsItems(q, gathered, fetchText, blacklist, settings) {
   if (!fetchText) return [];
   const s = String(q || '');
   // 只有“官方文档/API/文档/手册”这类问题才探测 docs 站；普通资讯研究不额外打站点。
@@ -271,7 +284,9 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
     [/kubernetes|k8s/i, ['https://kubernetes.io/docs/home/']],
   ];
   const roots = [];
-  for (const it of gathered.slice(0, 12)) {
+  const onwardCap = capOf(settings, 'researchCandidates');
+  const seedList = onwardCap > 0 ? gathered.slice(0, onwardCap) : gathered;
+  for (const it of seedList) {
     const h = hostOf(it.url);
     if (!h || farms.test(h) || h.startsWith('docs.')) continue;
     const parts = h.split('.');
@@ -281,7 +296,8 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
     const rootLabel = root.split('.')[0].toLowerCase();
     if (ents.length && !ents.some(e => rootLabel.includes(e) || e.includes(rootLabel))) continue;
     if (!roots.includes(root)) roots.push(root);
-    if (roots.length >= 3) break;
+    const rootCap = capOf(settings, 'researchOfficialRoots') || 3;
+    if (roots.length >= rootCap) break;
   }
   const tries = [];
   for (const [re, urls] of SEEDS) {
@@ -298,7 +314,8 @@ async function officialDocsItems(q, gathered, fetchText, blacklist) {
     }
   }
   const hit = [];
-  const queue = tries.slice(0, 26);
+  const tryCap = capOf(settings, 'researchTries');
+  const queue = tryCap > 0 ? tries.slice(0, tryCap) : tries;
   await Promise.all(queue.map(async (url) => {
     if (hit.length >= 2) return;
     if (blacklisted(url, blacklist)) return;
@@ -414,9 +431,12 @@ async function collect(question, opts) {
     .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q)));
   // 搜索页常把“官方文档”挤到第二页或被 SEO 站占满；对明确的 API/文档问题直接探测 docs 站，
   // 并把它作为高权威来源加入候选。找不到就跳过，不影响原有结果。
-  const officialDocs = await officialDocsItems(q, gathered, opts.fetchText, blacklist);
-  const scored = dedupe(gathered.concat(officialDocs)).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
+  const officialDocs = await officialDocsItems(q, gathered, opts.fetchText, blacklist, settings);
+  const scoredAll = dedupe(gathered.concat(officialDocs)).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
     .sort((a, b) => b.score - a.score);
+  // 候选条数由设置决定：0 表示不截断，把过滤后的全部候选交给重排与截取环节。
+  const candCap = Number(settings.researchCandidates);
+  const scored = Number.isFinite(candCap) && candCap > 0 ? scoredAll.slice(0, Math.floor(candCap)) : scoredAll;
   // 文档类问题里，标题/URL/摘要都不含问题实体的结果（例如查 OpenAlex 却返回飞书开放平台）直接剔除；没有实体可判时保持原样。
   const docsQuery = /api|documentation|docs?|官方|文档|手册|接口说明|开发者指南/i.test(q);
   const entityFiltered = docsQuery ? scored.filter(it => hasPrimaryEntity(it, q)) : scored;
@@ -598,4 +618,5 @@ module.exports = {
   queryEntities, hasPrimaryEntity, isContentFarm, scoreItem,
   stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
   validateAnswer, appendLedger,
+  capOf, capText,
 };

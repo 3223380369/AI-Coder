@@ -215,6 +215,17 @@ function fillSettings() {
   $('#setMemorySummary').checked = s.memorySummaryEnabled !== false;
   $('#setMemorySummaryRatio').value = s.memorySummaryRatio == null ? 0.2 : s.memorySummaryRatio;
   $('#setMemoryCompactAfter').value = s.memoryCompactAfter == null ? 40 : s.memoryCompactAfter;
+  $('#setP0MaxRounds').value = s.p0MaxRounds == null ? 0 : s.p0MaxRounds;
+  $('#setP0FileLimit').value = s.p0FileLimit == null ? 0 : s.p0FileLimit;
+  $('#setP0SubMaxTokens').value = s.p0SubMaxTokens == null ? 0 : s.p0SubMaxTokens;
+  $('#setMediaPromptChars').value = s.mediaPromptChars == null ? 0 : s.mediaPromptChars;
+  $('#setResearchCandidates').value = s.researchCandidates == null ? 0 : s.researchCandidates;
+  $('#setResearchDigestChars').value = s.researchDigestChars == null ? 0 : s.researchDigestChars;
+  $('#setResearchDigestLines').value = s.researchDigestLines == null ? 0 : s.researchDigestLines;
+  $('#setResearchDocsChars').value = s.researchDocsChars == null ? 0 : s.researchDocsChars;
+  $('#setResearchTries').value = s.researchTries == null ? 0 : s.researchTries;
+  $('#setResearchOfficialRoots').value = s.researchOfficialRoots == null ? 3 : s.researchOfficialRoots;
+  $('#setAuxMaxTokens').value = s.auxMaxTokens == null ? 0 : s.auxMaxTokens;
   $('#setToolFailLimit').value = s.toolFailLimit == null ? 2 : s.toolFailLimit;
   $('#setCodeMaxFiles').value = s.codeMaxFiles == null ? 500 : s.codeMaxFiles;
   $('#setRepoMapBudget').value = s.repoMapBudget == null ? 0 : s.repoMapBudget;
@@ -533,6 +544,17 @@ function collectSettings() {
     memorySummaryEnabled: $('#setMemorySummary').checked,
     memorySummaryRatio: Math.max(0.01, Math.min(0.5, Number($('#setMemorySummaryRatio').value) || 0.2)),
     memoryCompactAfter: Math.max(0, Number($('#setMemoryCompactAfter').value) || 0),
+    p0MaxRounds: Math.max(0, Number($('#setP0MaxRounds').value) || 0),
+    p0FileLimit: Math.max(0, Number($('#setP0FileLimit').value) || 0),
+    p0SubMaxTokens: Math.max(0, Number($('#setP0SubMaxTokens').value) || 0),
+    mediaPromptChars: Math.max(0, Number($('#setMediaPromptChars').value) || 0),
+    researchCandidates: Math.max(0, Number($('#setResearchCandidates').value) || 0),
+    researchDigestChars: Math.max(0, Number($('#setResearchDigestChars').value) || 0),
+    researchDigestLines: Math.max(0, Number($('#setResearchDigestLines').value) || 0),
+    researchDocsChars: Math.max(0, Number($('#setResearchDocsChars').value) || 0),
+    researchTries: Math.max(0, Number($('#setResearchTries').value) || 0),
+    researchOfficialRoots: Math.max(1, Number($('#setResearchOfficialRoots').value) || 3),
+    auxMaxTokens: Number($('#setAuxMaxTokens').value) || 0,
     temperature: Number($('#setTemp').value),
     topP: Number($('#setTopP').value),
     topK: Number($('#setTopK').value),
