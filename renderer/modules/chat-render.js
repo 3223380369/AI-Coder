@@ -76,13 +76,15 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
     });
     src = esc(src);
     src = mdTable(src);
+    // 独占一行的三条横线/星号是分隔线，不能把符号本身显示出来。
+    src = src.replace(/^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/gm, '<hr>');
     src = src.replace(/^#### (.+)$/gm, '<h4>$1</h4>').replace(/^### (.+)$/gm, '<h3>$1</h3>').replace(/^## (.+)$/gm, '<h2>$1</h2>').replace(/^# (.+)$/gm, '<h1>$1</h1>');
     src = src.replace(/^\s*[-*] (.+)$/gm, '<li>$1</li>');
     src = src.replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>').replace(/<\/ul>\s*<ul>/g, '');
     src = src.replace(/^\s*(\d+)\. (.+)$/gm, '<li>$2</li>');
     src = src.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
     src = src.split(/\n{2,}/).map(p => {
-      if (/^\s*<(h\d|ul|pre|blockquote|div|table)/.test(p)) return p;
+      if (/^\s*<(h\d|ul|pre|blockquote|div|table|hr)/.test(p)) return p;
       return '<p>' + p.replace(/\n/g, '<br>') + '</p>';
     }).join('\n');
     src = inline(src);

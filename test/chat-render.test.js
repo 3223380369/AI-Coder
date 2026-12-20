@@ -43,4 +43,12 @@ const code = render.md('```\necho $HOME $PATH\n```');
 assert.ok(/<pre><code>/.test(code), '代码块必须保留');
 assert.ok(/\$HOME/.test(code), '代码里的美元符必须原样保留：' + code);
 
+// 6. 独占一行的三条横线是分隔线，不能把符号本身露出来。
+const hr = render.md('上面一段\n\n---\n\n下面一段');
+assert.ok(/<hr>/.test(hr), '分隔线必须渲染成横线：' + hr);
+assert.ok(!/<p>---<\/p>/.test(hr), '不能把三条横线当正文段落');
+// 表格里的分隔行是表格结构，不能被当成横线吃掉。
+const tbl = render.md('| A | B |\n| --- | --- |\n| 1 | 2 |');
+assert.ok(/<table>/.test(tbl) && !/<hr>/.test(tbl), '表格分隔行不能被误判成横线：' + tbl);
+
 console.log('chat render checks passed');
