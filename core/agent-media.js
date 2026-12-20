@@ -248,7 +248,16 @@ async function autoCompleteMedia(options) {  const { userText, answer, usedNames
   if (intent.video && !videoDone) {
     const imgs = images.length ? images : existing.filter(f => /\.(png|jpe?g|webp)$/i.test(f));
     const wantTotal = Math.max(0, Number(intent.duration) || 0);
-    const per = imgs.length && wantTotal ? Math.max(1, Math.round(wantTotal / imgs.length)) : 5;
+    // 视频的宽高、帧率、帧数一律取用户设置，不再在代码里写死 1280×720 / 24fps / 121 帧。
+    // 本地扩散模式下这几项尤其关键：设置成 256×256、9 帧，CPU 也只要几分钟；
+    // 一旦被写死成 720p 121 帧，同一台机器要跑几个小时，等于把用户的配置废掉。
+    const vSet = settings || {};
+    const vWidth = Math.max(64, Math.round(Number(vSet.videoLocalWidth) || 1280));
+    const vHeight = Math.max(64, Math.round(Number(vSet.videoLocalHeight) || 720));
+    const vFps = Math.max(1, Math.round(Number(vSet.videoLocalFps) || 24));
+    const vFrames = Math.max(0, Math.round(Number(vSet.videoLocalFrames) || 0));
+    const perByFrames = vFrames ? Math.max(1, Math.round(vFrames / vFps)) : 0;
+    const per = perByFrames || (imgs.length && wantTotal ? Math.max(1, Math.round(wantTotal / imgs.length)) : 5);
     const narrationText = mediaNarration(String(userText || ''), String(answer || '').replace(/[#*`>|-]/g, ' ').replace(/\s+/g, ' ').trim(), wantTotal);
     const r = await runOne('video_generate', {
       prompt: String(userText || '').trim().slice(0, 700),
@@ -256,7 +265,7 @@ async function autoCompleteMedia(options) {  const { userText, answer, usedNames
       out: 'out/长任务短片.mp4',
       duration: per,
       total_duration: wantTotal || undefined,
-      width: 1280, height: 720, fps: 24,
+      width: vWidth, height: vHeight, fps: vFps,
       narration: true,
       narration_text: narrationText,
     });
