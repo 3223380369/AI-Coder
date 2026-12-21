@@ -17,7 +17,7 @@ const WRITE_TOOLS = new Set([
 // 只有这几件工具算“真验收”：它们会真的跑起来、真的出画面、真的出报告。
 const VERIFY_TOOLS = new Set([
   'run_tests', 'run_project', 'app_verify', 'apk_verify', 'web_render', 'web_autotest',
-  'sandbox_doctor', 'security_audit', 'dependency_audit',
+  'sandbox_doctor', 'sandbox_repair', 'security_audit', 'dependency_audit',
 ]);
 
 // 模型爱用的“完成”口气。只认这些强信号，避免把普通叙述误判成完工宣告。

@@ -37,6 +37,7 @@ const TOOL_LABELS = {
   web_autotest: '网页交互自测',
   apk_build: '打安卓包',
   sandbox_doctor: '查运行环境',
+  sandbox_repair: '修容器环境',
   runtime_bootstrap: '补运行环境',
   security_audit: '查安全隐患',
   dependency_audit: '查依赖风险',

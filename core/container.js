@@ -70,10 +70,43 @@ function wslDocker(distro, args, timeoutMs) {
   return exec(WSL_EXE, ['-d', distro, '-u', 'root', '--', 'docker'].concat(args), timeoutMs);
 }
 
+// 在子系统里跑任意命令（给修复工具和装包用，不走容器）。
+function wslExec(distro, args, timeoutMs) {
+  return exec(WSL_EXE, ['-d', distro, '-u', 'root', '--'].concat(args), timeoutMs);
+}
+
 // WSL 里没有 systemd 时 docker 守护进程不会自己起来，探测时顺手拉一次。
 async function ensureDockerd(distro) {
   const cmd = 'pgrep -x dockerd >/dev/null 2>&1 || (nohup dockerd >/var/log/dockerd.log 2>&1 & sleep 3)';
   await exec(WSL_EXE, ['-d', distro, '-u', 'root', '--', 'sh', '-lc', cmd], 15000);
+}
+
+// 自愈：容器跑不起来时，把最常见的几处缺件补上。
+// 只动本项目自带的发行版，不碰用户自己的子系统。
+// 检查顺序：防火墙工具在不在 → 后端是否兼容 → 容器解析地址 → 守护进程能不能应答。
+async function repairWsl(distro) {
+  const steps = [];
+  const sh = async (label, cmd, timeoutMs) => {
+    const r = await exec(WSL_EXE, ['-d', distro, '-u', 'root', '--exec', '/bin/bash', '-c', cmd], timeoutMs || 20000);
+    steps.push({ step: label, ok: !!r.ok, out: String(r.stdout || r.stderr || '').trim().slice(0, 240) });
+    return r;
+  };
+  const has = await sh('检查防火墙工具', 'command -v iptables >/dev/null && echo YES || echo NO');
+  if (!/YES/.test(has.stdout)) {
+    await sh('安装防火墙工具', 'DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq iptables >/dev/null 2>&1; command -v iptables >/dev/null && echo YES || echo NO', 240000);
+  }
+  const ver = await sh('检查防火墙后端', 'iptables --version 2>/dev/null || echo MISSING');
+  if (!/legacy/i.test(ver.stdout) && /v1\./.test(ver.stdout)) {
+    await sh('切换到兼容后端', 'update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null 2>&1; update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null 2>&1; iptables --version');
+  }
+  const dns = await sh('检查容器解析配置', 'test -f /etc/docker/daemon.json && echo YES || echo NO');
+  if (!/YES/.test(dns.stdout)) {
+    await sh('写入容器解析配置', 'mkdir -p /etc/docker && printf \'{\\n  "dns": ["223.5.5.5", "119.29.29.29"]\\n}\\n\' > /etc/docker/daemon.json && echo WRITTEN');
+  }
+  await ensureDockerd(distro);
+  const ready = await wslDocker(distro, ['version', '--format', '{{.Server.Version}}'], 15000);
+  steps.push({ step: '守护进程应答', ok: !!ready.ok, out: String(ready.stdout || ready.stderr || '').slice(0, 240) });
+  return { ok: !!ready.ok, distro, steps };
 }
 
 async function probeWsl(distro) {
@@ -89,6 +122,25 @@ async function probeWsl(distro) {
   const two = await wslDocker(distro, ['version', '--format', '{{.Server.Version}}'], 10000);
   if (two.ok && two.stdout) {
     return { name: 'wsl-docker', distro, installed: true, ready: true, version: cli.stdout.split('\n')[0], server: two.stdout, error: '' };
+  }
+  // 自带发行版：守护进程起不来时自愈一次，把缺件补齐再试。
+  if (String(distro).toLowerCase() === BUNDLED_DISTRO.toLowerCase()) {
+    try {
+      const rep = await repairWsl(distro);
+      if (rep.ok) {
+        return {
+          name: 'wsl-docker', distro, installed: true, ready: true,
+          version: cli.stdout.split('\n')[0], server: '', error: '',
+          repaired: rep.steps.filter(x => x.ok).map(x => x.step),
+        };
+      }
+      return {
+        name: 'wsl-docker', distro, installed: true, ready: false,
+        version: cli.stdout.split('\n')[0],
+        error: '守护进程起不来，自愈没成功：' + rep.steps.map(x => x.step + (x.ok ? '✓' : '✗')).join(' / '),
+        repair: rep.steps,
+      };
+    } catch (_) {}
   }
   return {
     name: 'wsl-docker', distro, installed: true, ready: false,
@@ -298,4 +350,4 @@ async function run(command, opts) {
   });
 }
 
-module.exports = { detect, plan, run, probe, imageReady, winToMount, winPathToWsl, CANDIDATES };
+module.exports = { detect, plan, run, probe, imageReady, winToMount, winPathToWsl, repairWsl, wslExec, CANDIDATES };

@@ -296,6 +296,7 @@ function fillSettings() {
   $('#setSandboxIsolateEnv').checked = s.sandboxIsolateEnv !== false;
   $('#setSandboxTrackChanges').checked = s.sandboxTrackChanges !== false;
   $('#setSandboxBlockNetwork').checked = s.sandboxBlockNetwork !== false;
+  if ($('#setSandboxNetworkAsk')) $('#setSandboxNetworkAsk').checked = s.sandboxNetworkAsk !== false;
   $('#setSandboxScrubSecrets').checked = s.sandboxScrubSecrets !== false;
   $('#setSandboxTrackLimit').value = s.sandboxTrackLimit == null ? 20000 : s.sandboxTrackLimit;
   $('#setSandboxCommandMaxChars').value = s.sandboxCommandMaxChars == null ? 6000 : s.sandboxCommandMaxChars;
@@ -626,6 +627,7 @@ function collectSettings() {
     sandboxIsolateEnv: $('#setSandboxIsolateEnv').checked,
     sandboxTrackChanges: $('#setSandboxTrackChanges').checked,
     sandboxBlockNetwork: $('#setSandboxBlockNetwork').checked,
+    sandboxNetworkAsk: $('#setSandboxNetworkAsk') ? $('#setSandboxNetworkAsk').checked : true,
     sandboxScrubSecrets: $('#setSandboxScrubSecrets').checked,
     sandboxTrackLimit: Math.max(0, Number($('#setSandboxTrackLimit').value) || 0),
     sandboxCommandMaxChars: Math.max(0, Number($('#setSandboxCommandMaxChars').value) || 0),

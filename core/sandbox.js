@@ -117,7 +117,20 @@ function guard(command, root, settings, opts) {
   if (settings && settings.sandboxBlockNetwork !== false) {
     for (const re of NETWORK) {
       if (re.test(cmd)) {
-        return { ok: false, error: '沙盒已拦截联网/安装命令；确需联网请在设置里关闭“拦截常见联网命令”。命中：' + cmd.slice(0, 100) };
+        // 三态：先问用户 / 直接拦死 / 放行。默认先问，避免“一放开就全放开”。
+        const askFirst = settings.sandboxNetworkAsk !== false;
+        const approved = !!(opts && opts.networkApproved);
+        if (askFirst && !approved) {
+          return {
+            ok: false,
+            needsNetworkApproval: true,
+            networkCommand: cmd,
+            error: '这条命令要联网下载或安装东西，需要你先确认',
+          };
+        }
+        if (!askFirst) {
+          return { ok: false, error: '沙盒已拦截联网/安装命令；确需联网请在设置里关闭“拦截常见联网命令”。命中：' + cmd.slice(0, 100) };
+        }
       }
     }
   }
@@ -244,6 +257,20 @@ async function run(command, opts) {
   try { root = workspaceRoot(opts.workspace); } catch (e) { return { ok: false, code: -1, error: e.message }; }
   const guardResult = guard(command, root, opts.settings, opts);
   if (!guardResult.ok) {
+    // 需要用户点头才能联网：不打失败审计，交给上层弹确认后带批准标记重跑。
+    if (guardResult.needsNetworkApproval) {
+      return {
+        ok: false,
+        code: -1,
+        needsNetworkApproval: true,
+        networkCommand: String(guardResult.networkCommand || command || ''),
+        error: guardResult.error,
+        cwd: root,
+        command: String(command || ''),
+        stdout: '',
+        stderr: '',
+      };
+    }
     audit({ at: new Date().toISOString(), tool: opts.tool || 'sandbox', cwd: root, command: String(command).slice(0, 4000), ok: false, code: -1, error: guardResult.error });
     return { ok: false, code: -1, error: guardResult.error, cwd: root, command: String(command || ''), stdout: '', stderr: '' };
   }

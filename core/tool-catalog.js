@@ -96,6 +96,8 @@ const TOOL_ROUTES = [
   { re: /长任务|多步骤|分阶段|断点|续跑|继续上次|跨对话|台账|里程碑|checkpoint|完整验证|全链路|继续完善|继续优化|继续升级/i, names: ['task_ledger', 'run_tests', 'run_project', 'code_task'] },
   { re: /沙盒|项目运行|运行项目|执行项目|跑项目|启动项目|开发服务器|dev server|serve|npm run|启动命令/i, names: ['run_project', 'run_tests'] },
   { re: /环境检测|运行时检测|工具链检测|沙盒检测|运行环境|能跑什么|支持哪些语言|docker|wsl|本机运行时|容器里|容器中/i, names: ['sandbox_doctor', 'run_project', 'run_code'] },
+  // 容器起不来、容器里缺命令：先修再装，别让用户自己去子系统里敲命令。
+  { re: /容器(?:起不来|打不开|用不了|坏了|没启动|启动失败|装工具|缺工具|里缺|里没有)|修复容器|修容器|自检自愈|装进容器|容器联网|容器解析/i, names: ['sandbox_repair', 'sandbox_doctor'] },
   // 缺解释器时先查能不能补齐：容器镜像里常常没有 python/node。
   { re: /补齐运行时|补运行环境|装运行(?:时)?环境|装运行时|装解释器|缺(?:少)?运行时|没有解释器|找不到解释器|没找到解释器|缺\s*python|缺\s*node|runtime_bootstrap/i, names: ['runtime_bootstrap', 'sandbox_doctor'] },
   { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
@@ -114,7 +116,7 @@ const TOOL_ROUTES = [
 ];
 
 const EXTRA_TOOL_PRIORITY = [
-  'project_index', 'multi_edit', 'run_tests', 'run_project', 'run_code', 'sandbox_doctor', 'edit_file', 'file_info', 'document_extract',
+  'project_index', 'multi_edit', 'run_tests', 'run_project', 'run_code', 'sandbox_doctor', 'sandbox_repair', 'edit_file', 'file_info', 'document_extract',
   'audio_transcribe', 'code_task', 'deep_research', 'glob_files', 'grep_files',
   'http_request', 'media_probe', 'kb_search', 'web_render', 'apk_verify', 'web_autotest', 'app_verify',
 ];

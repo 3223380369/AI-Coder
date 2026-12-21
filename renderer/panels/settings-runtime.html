@@ -195,6 +195,7 @@
                   <div class="row"><label class="check"><input id="setSandboxIsolateEnv" type="checkbox" /> 隔离 HOME/TEMP/包缓存，避免污染用户配置</label></div>
                   <div class="row"><label class="check"><input id="setSandboxTrackChanges" type="checkbox" /> 记录每次执行真实改动/新增/删除的文件</label></div>
                   <div class="row"><label class="check"><input id="setSandboxBlockNetwork" type="checkbox" /> 拦截常见联网/安装命令（curl、git clone、npm install 等）</label></div>
+                  <div class="row"><label class="check"><input id="setSandboxNetworkAsk" type="checkbox" /> 下载类命令先问我（仅此次 / 本会话都允许 / 拒绝）</label></div>
                   <div class="row"><label class="check"><input id="setSandboxScrubSecrets" type="checkbox" /> 清除 API Key/Token/密码等敏感环境变量</label></div>
                   <div class="row"><label>改动扫描文件上限</label><input id="setSandboxTrackLimit" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>单条命令长度上限</label><input id="setSandboxCommandMaxChars" type="number" min="0" step="1000" /><span class="unit">0=不限</span></div>

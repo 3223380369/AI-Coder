@@ -276,6 +276,20 @@ function registerChatIpc({
           });
           return r.response === 0 ? 'once' : r.response === 1 ? 'session' : 'no';
         },
+        confirmNetwork: async (command) => {
+          if (!win) return 'no';
+          const r = await dialog.showMessageBox(win, {
+            type: 'question',
+            title: '联网下载确认',
+            message: '模型要执行一条会联网下载或安装东西的命令：',
+            detail: String(command || '').slice(0, 800) + '\n\n只允许这一次，还是本会话都允许？',
+            buttons: ['仅此次', '本会话', '拒绝'],
+            defaultId: 0,
+            cancelId: 2,
+            noLink: true,
+          });
+          return r.response === 0 ? 'once' : r.response === 1 ? 'session' : 'no';
+        },
         fetchText,
         signal: ctrl.signal,
         context: extra,

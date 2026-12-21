@@ -624,12 +624,28 @@ async function execToolInner(tool, ctx) {
       if (ctx.researchDone && /(?:curl|wget|Invoke-WebRequest|git\s+ls-remote|gh\s+api|api\.github\.com|https?:\/\/)/i.test(command)) {
         return { ok: false, output: '本轮联网资料已经由系统检索完成，直接用已提供的 [1] [2] 资料回答；不要用 run_command 发 curl/wget 联网，也不要依赖 Windows 没有的 grep。' };
       }
-      const r = await sandbox.run(String(tool.command || ''), {
+      const execOpts = {
         workspace: ws,
         timeout: Number(settings.codeTimeoutSec) || 120,
         settings,
         tool: 'run_command',
-      });
+      };
+      let r = await sandbox.run(String(tool.command || ''), (ctx.flags && ctx.flags.networkApprovedSession) ? Object.assign({}, execOpts, { networkApproved: true }) : execOpts);
+      // 下载类命令不直接放行也不直接拦死：先问用户（仅此次 / 本会话都允许 / 拒绝）。
+      if (r && r.needsNetworkApproval) {
+        const target = String(r.networkCommand || tool.command || '');
+        if (typeof ctx.confirmNetwork === 'function') {
+          const choice = await ctx.confirmNetwork(target);
+          if (choice === 'once' || choice === 'session') {
+            if (choice === 'session') { if (ctx.flags) ctx.flags.networkApprovedSession = true; }
+            r = await sandbox.run(String(tool.command || ''), Object.assign({}, execOpts, { networkApproved: true }));
+          } else {
+            return { ok: false, output: '用户没有同意这次联网下载，命令已取消，没有执行：' + target.slice(0, 300) };
+          }
+        } else {
+          return { ok: false, output: '这条命令要联网下载，但当前没有可用的确认入口，已按拒绝处理：' + target.slice(0, 300) };
+        }
+      }
       if (r.error) return { ok: false, output: '沙盒拒绝执行：' + r.error };
       const cap = Number(settings.toolOutputCap);
       const body = [r.output || '(没有输出)'];
@@ -914,6 +930,8 @@ async function runTurn(opts) {
   const contextWindow = () => Number(opts.contextWindow && opts.contextWindow()) || models.effectiveCtx(settings, 16384);
   const ws = opts.workspace || store.workspace();
   const agentMode = opts.agentMode !== false && !looksLikeSimpleChat(userText);
+  // 本轮共享的“已批准”状态：每次工具调用都会新建 ctx，批准结果放在共享对象里才留得住。
+  const sharedFlags = { networkApprovedSession: false };
   // 用户这句话里如果出现了长期要求（“以后都……”“这个项目用……”），先记进项目记忆，
   // 下一轮起就自动带上，不用他再讲一遍。
   try { projectMemory.learnFromUser(ws, settings, userText); } catch (_) {}
@@ -1037,6 +1055,8 @@ async function runTurn(opts) {
       if (onTool) { try { onTool({ name: pointed, args: Object.assign({ tool: pointed }, pArgs) }); } catch (_) {} }
       const pr = await execTool(Object.assign({ tool: pointed }, pArgs), {
         workspace: ws, runId: opts.runId, fetchText: opts.fetchText, settings, base, complete, signal, userText,
+        confirmNetwork: opts.confirmNetwork, confirmOutsideWrite: opts.confirmOutsideWrite,
+        outsideWriteApproved: opts.outsideWriteApproved, flags: sharedFlags,
       });
       usedNames.add(pointed);
       toolCount++;
@@ -1209,7 +1229,7 @@ async function runTurn(opts) {
           usedTools.add(key);
           if (onTool) onTool({ id: c.id, name: t.tool, args: t });
           const startedAt = Date.now();
-          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, runId: opts.runId, userText, researchDone, beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool });
+          result = await execTool(t, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, runId: opts.runId, userText, researchDone, beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool, confirmNetwork: opts.confirmNetwork, confirmOutsideWrite: opts.confirmOutsideWrite, outsideWriteApproved: opts.outsideWriteApproved, flags: sharedFlags });
           noteLedger(t.tool, t, result);
           receipts.record(opts.runId, { tool: t.tool, ok: !(result && result.ok === false), ms: Date.now() - startedAt, args: t, output: result && result.output, exit: result ? result.code : undefined, error: result && result.ok === false ? (result.output || result.error) : '' });
         }
@@ -1325,7 +1345,7 @@ async function runTurn(opts) {
     const callId = 'txt_' + toolCount;
     const textToolStartedAt = Date.now();
     if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool });
-    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, runId: opts.runId, userText, researchDone, beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool });
+    const result = await execTool(t.tool, { workspace: ws, fetchText: opts.fetchText, settings, base, complete, signal, allowedTools, runId: opts.runId, userText, researchDone, beforeHeavyTool: opts.beforeHeavyTool, afterHeavyTool: opts.afterHeavyTool, confirmNetwork: opts.confirmNetwork, confirmOutsideWrite: opts.confirmOutsideWrite, outsideWriteApproved: opts.outsideWriteApproved, flags: sharedFlags });
     noteLedger(t.tool.tool, t.tool, result);
     receipts.record(opts.runId, { tool: t.tool.tool, ok: !(result && result.ok === false), ms: Date.now() - textToolStartedAt, args: t.tool, output: result && result.output, exit: result ? result.code : undefined, error: result && result.ok === false ? (result.output || result.error) : '' });
     if (onTool) onTool({ id: callId, name: t.tool.tool, args: t.tool, result });
