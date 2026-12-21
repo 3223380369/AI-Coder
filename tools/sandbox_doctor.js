@@ -125,9 +125,11 @@ module.exports = {
       try {
         const r = await sandbox.run(cmd, { workspace, timeout: 20, settings, tool: 'sandbox_doctor' });
         const first = String((r && r.output) || '').split(/\r?\n/)[0];
-        if (r && r.ok && r.mode === 'host-fallback') boxLines.push(label + ' 容器里没有、靠回落本机执行（' + first + '）');
-        else if (r && r.ok) boxLines.push(label + ' 沙盒内原生可用（' + first + '）');
-        else boxLines.push(label + ' 沙盒里跑不了（' + String((r && r.output) || '').slice(0, 120) + '）');
+        const mode = (r && r.mode) || '';
+        if (!r || !r.ok) boxLines.push(label + ' 沙盒里跑不了（' + String((r && r.output) || '').slice(0, 120) + '）');
+        else if (mode === 'host-fallback') boxLines.push(label + ' 容器里没有、靠回落本机执行（' + first + '）');
+        else if (mode === 'container') boxLines.push(label + ' 容器内原生可用（' + first + '）');
+        else boxLines.push(label + ' 本机执行，容器没参与（' + first + '；原因：' + String((r && r.container && r.container.reason) || '容器未启用或不可用') + '）');
       } catch (e) { boxLines.push(label + ' 检测异常：' + ((e && e.message) || e)); }
     }
     const notes = [

@@ -21,7 +21,13 @@ const ASSETS = [
   { file: 'ubuntu-base-22.04.tar.gz', kind: 'rootfs', desc: '基础系统包' },
   { file: 'docker-static-27.5.1.tgz', kind: 'docker', desc: '容器引擎（免安装）' },
   { file: 'wsl_update_x64.msi', kind: 'kernel', desc: '子系统内核' },
+  { file: 'tools', kind: 'toolset', desc: '离线工具包' },
 ];
+
+// 基础系统自带的命令太少，容器里连 curl、git 都没有，换机后又要联网重装。
+// 这里把这批常客的 deb 包随包带上，导入镜像后离线装进去，换机即用。
+const TOOL_DEB_DIR = 'tools';
+const TOOL_COMMANDS = ['curl', 'wget', 'jq', 'git', 'unzip', 'zip', 'file', 'xz'];
 
 function assetsDir() {
   return path.join(__dirname, '..', 'container');
@@ -47,6 +53,19 @@ async function assets() {
   for (const a of ASSETS) {
     const p = assetPath(a.file);
     const row = { file: a.file, desc: a.desc, kind: a.kind, path: p, ok: false, size: 0, sha256: '' };
+    if (a.kind === 'toolset') {
+      // 目录型资源：看里面有没有 deb 包、一共多大。
+      try {
+        const names = fs.readdirSync(p).filter(n => n.endsWith('.deb'));
+        let total = 0;
+        for (const n of names) total += fs.statSync(path.join(p, n)).size;
+        row.size = total;
+        row.count = names.length;
+        row.ok = names.length > 0 && total > 1024 * 1024;
+      } catch (_) {}
+      list.push(row);
+      continue;
+    }
     try {
       const st = fs.statSync(p);
       row.size = st.size;
@@ -240,7 +259,48 @@ async function prepareDistro(distro, progress) {
   if (!/image-ready/.test(imp.stdout || '')) {
     return { ok: false, error: '基础镜像导入失败：' + (imp.stderr || imp.stdout || '').slice(-300) };
   }
-  return { ok: true };
+
+  progress && progress('检查容器里的常备工具');
+  let toolset = { ok: true, installed: [] };
+  try { toolset = await ensureImageTools(distro, progress); } catch (e) { toolset = { ok: false, error: (e && e.message) || String(e) }; }
+  if (!toolset.ok) {
+    // 工具没装全不致命：容器还能跑，只是缺命令时会回落本机。如实往上带。
+    progress && progress('离线工具没装全：' + (toolset.error || '未知原因'));
+  }
+  return { ok: true, toolset };
+}
+
+// 基础系统精简过头：连 curl、git 都没有。项目里随包带了这批 deb，
+// 导入镜像后离线装进去，换机器就不用再联网补。装完清掉包列表缓存，别让镜像虚胖。
+async function ensureImageTools(distro, progress) {
+  const dir = assetPath(TOOL_DEB_DIR);
+  let debs = [];
+  try { debs = fs.readdirSync(dir).filter(n => n.endsWith('.deb')); } catch (_) {}
+  if (!debs.length) return { ok: true, skipped: true, installed: [], reason: '项目里没有随包离线工具' };
+
+  const probe = 'docker run --rm --network none ' + IMAGE + ' sh -c \''
+    + TOOL_COMMANDS.map(t => 'command -v ' + t + ' >/dev/null 2>&1 || echo MISS:' + t).join('; ')
+    + '; test -s /etc/ssl/certs/ca-certificates.crt || echo MISS:证书\'';
+  const before = await runScript(distro, probe, 240000);
+  if (!/MISS:/.test(before.stdout || '')) return { ok: true, already: true, installed: [] };
+  const missing = (String(before.stdout || '').match(/MISS:[^\s]+/g) || []).map(x => x.slice(5));
+
+  progress && progress('容器里缺 ' + missing.join('、') + '，用随包离线包装上');
+  const hostDir = winToWsl(dir);
+  const r = await runScript(distro, [
+    'set -e',
+    'C=$(docker create ' + IMAGE + ' sleep 900)',
+    'docker cp "' + hostDir + '/." $C:/tmp/aicoder-debs',
+    'docker start $C >/dev/null',
+    // dpkg 一次可能因依赖顺序失败，跑两遍再收尾
+    'docker exec $C sh -c "dpkg -i /tmp/aicoder-debs/*.deb >/dev/null 2>&1 || true; dpkg -i /tmp/aicoder-debs/*.deb >/dev/null 2>&1 || true; dpkg --configure -a >/dev/null 2>&1 || true; rm -rf /tmp/aicoder-debs /var/lib/apt/lists/* /var/cache/apt/* /usr/share/doc/* /usr/share/man/*"',
+    'docker commit $C ' + IMAGE + ' >/dev/null',
+    'docker rm -f $C >/dev/null',
+    probe,
+  ].join('\n'), 900000);
+  const still = (String(r.stdout || '').match(/MISS:[^\s]+/g) || []).map(x => x.slice(5));
+  if (still.length) return { ok: false, error: '随包离线工具没装全，仍缺：' + still.join('、'), installed: missing };
+  return { ok: true, installed: missing };
 }
 
 // 一次完整的准备流程。progress 用来给界面推进度。
@@ -288,7 +348,7 @@ async function provision(opts) {
   if (!prep.ok) return { ok: false, error: prep.error };
 
   say('准备工作完成，可以用容器执行了');
-  return { ok: true, distro, image: IMAGE, backend: 'wsl-docker:' + distro };
+  return { ok: true, distro, image: IMAGE, backend: 'wsl-docker:' + distro, toolset: prep.toolset };
 }
 
 // 只读状态：给界面显示“还差什么”
