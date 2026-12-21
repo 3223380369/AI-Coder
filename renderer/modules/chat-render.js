@@ -68,7 +68,8 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
   }
 
   function md(text) {
-    let src = String(text || '');
+    // 正文里出现的英文工具名一律先换成中文（代码块内原样保留）。
+    let src = localizeToolText(String(text || ''));
     const blocks = [];
     src = src.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
       blocks.push('<pre><code>' + esc(code.replace(/\n$/, '')) + '</code></pre>');
@@ -179,7 +180,7 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
       a.el.bub.insertBefore(chip, a.el.body);
     }
     chip.className = 'tool-chip' + (t.result ? (t.result.ok ? '' : ' fail') : ' pending');
-    chip.textContent = '🔧 ' + (t.name || '工具') + (t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
+    chip.textContent = '🔧 ' + toolLabel(t.name) + (t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
     attachToolDetail(chip, t);
     return chip;
   }
@@ -237,7 +238,7 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
         if (t && t.trajectory) { renderTrajectory(bub, t); continue; }
         const chip = document.createElement('div');
         chip.className = 'tool-chip';
-        chip.textContent = '🔧 ' + (t && t.name ? t.name : '工具') + (t && t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : '');
+        chip.textContent = '🔧 ' + toolLabel(t && t.name) + (t && t.result ? (t.result.ok ? ' · 完成' : ' · 失败') : '');
         attachToolDetail(chip, t);
         bub.insertBefore(chip, body);
         if (t && t.result && t.result.ok && Array.isArray(t.result.files) && t.result.files.length) renderToolMedia(bub, t.result.files, t.name);

@@ -17,7 +17,7 @@ module.exports = {
     const q = String(args.query || '').trim();
     if (!q) return { ok: false, output: 'query 不能为空' };
     const n = Math.max(1, Math.min(8, Number(args.top_n) || 4));
-    const hits = kb.search(q, ctx.base || '', n);
+    const hits = await kb.search(q, ctx.base || '', n, Number((ctx.settings || {}).kbMinScore));
     if (!hits.length) return { ok: true, output: '本地知识库没有命中。不要编造资料；可以提示用户先导入文件。' };
     return {
       ok: true,

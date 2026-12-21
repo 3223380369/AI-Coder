@@ -21,7 +21,10 @@ const TOOL_ALIAS = {
   read: 'read_file', write: 'write_file', list: 'list_dir', ls: 'list_dir',
   shell: 'run_command', bash: 'run_command', exec: 'run_command',
   edit: 'edit_file', patch: 'edit_file', replace: 'edit_file',
-  apply_patch: 'multi_edit', multi_patch: 'multi_edit', batch_edit: 'multi_edit',
+  multi_patch: 'multi_edit', batch_edit: 'multi_edit',
+  mv: 'move_file', move: 'move_file', rename: 'move_file',
+  rm: 'delete_file', del: 'delete_file', remove: 'delete_file',
+  patch: 'apply_patch',
   code_index: 'project_index', project_map: 'project_index',
   test: 'run_tests', tests: 'run_tests', run_test: 'run_tests',
   project_run: 'run_project', run_project_task: 'run_project', project_test: 'run_project', sandbox: 'run_project',
@@ -48,10 +51,13 @@ const TOOL_PROMPT = `
 本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
 一次要改多个文件或多个位置用 multi_edit：先全部校验 old 唯一匹配，任一失败整批不写盘；涉及重命名/批量替换优先用它。
 改完代码用 run_tests 真正跑测试/构建，把退出码和失败日志作为验收；不要只口头说“应该能跑”。需要跑项目脚本、lint、typecheck、启动命令时用 run_project，它会在工作区沙盒里执行并回收真实改动文件。执行前想确认本机到底装了哪些运行时、Docker/WSL 是否可用，用 sandbox_doctor 做只读检测。
+沙盒报“command not found / not found”说明执行环境里缺这个语言运行时：先用 runtime_bootstrap 不带下载地址查一遍（它会说清本机与沙盒分别缺什么、给官方来源），再把搜到的官方压缩包直链传给它，由它下载、解压、登记并校验版本；不要反复重跑同一条注定找不到命令的脚本。
 核对文件大小、行数、SHA-256 用 file_info；读 docx/xlsx/pptx/odt/epub 用 document_extract；调用用户 API 用 http_request。
 回答里写文件大小、行数或哈希时，只能引用工具结果中出现的真实值；没有工具结果就不要写数字，更不要根据内容长度估算。
 音视频转文字、字幕、听写用 audio_transcribe：本地离线 Paraformer，不联网。转写音视频时只调用 audio_transcribe，禁止用 run_command 跑 python/ffmpeg 做语音识别，禁止用 read_file 读音视频。
 音乐、歌曲、配乐、纯音乐、音效生成用 music_generate：先按设置里的本地 audio.cpp 引擎生成，禁止用 run_command 跑 python 或 ffmpeg 自己拼音频，也不要先 list_dir 找音乐库。用户描述风格、乐器、情绪和时长时，直接传给 music_generate。
+用户说“用你工具箱里的某个能力”时，必须直接调用那个工具本身；不要改用 code_task、run_command、run_code 或自己写脚本代跑。工具箱里确实没有这种能力时，才换别的方式，并说明原因。
+交付前自检对应工具：安卓安装包用 apk_verify 验签名与包内文件；电脑版程序用 app_verify 真启动、截窗口画面、发按键看有没有反应；网页效果用 web_render 截图、交互用 web_autotest。只凭“打包成功”不算验收通过，必须有工具返回的真实画面或结论。
 {"tool":"read_file","path":"相对路径"}
 {"tool":"write_file","path":"相对路径","content":"完整文件内容"}
 {"tool":"list_dir","path":"."}
@@ -69,6 +75,8 @@ const TOOL_PROMPT = `
 <<END>>
 <<SEARCH:搜索词>>
 <<FETCH:https://...>>
+只用上面列出的调用方式（原生工具调用、一行 JSON、或 READ/WRITE/LIST/RUN_CMD/SEARCH/FETCH 块）。禁止自创 <<RUN:某工具>>、<<TOOL:...>>、<<CALL:...>> 这类标签，系统不认，只会白跑一整轮；想用某件工具就直接输出它的 JSON。
+写块格式时两个右尖括号必须写全，例如 <<READ:文件名>>；只写一个右尖括号会被当成正文，调用不会发生。写文件必须写完 <<END>> 收尾；拿不准就用一行 JSON，比块格式稳。
 收到工具结果后继续完成任务；不需要工具时直接回答。不要编造没有读到的文件内容。
 `;
 
@@ -80,16 +88,25 @@ const TOOL_ROUTES = [
   { re: /文档|表格|word|docx|xlsx|excel|ppt|pptx|pdf|epub|odt|ods|读取文件|解析文件/i, names: ['document_extract', 'file_info'] },
   { re: /修改|替换|编辑|补丁|patch|edit|refactor|重构/i, names: ['multi_edit', 'edit_file', 'file_info'] },
   { re: /跨文件|多处|批量(?:修改|替换|改写)|一起改|批量重构|rename|重命名/i, names: ['multi_edit', 'project_index', 'code_outline'] },
+  { re: /移动|挪(?:一下|到)|重命名|改名|rename/i, names: ['move_file', 'file_info'] },
+  { re: /删除文件|删掉|删除目录|清理掉|delete\b|\brm\b/i, names: ['delete_file', 'file_info'] },
+  { re: /打补丁|按行(?:号)?(?:改|替换)|第\s*\d+\s*行(?:到|至)?\s*\d*\s*行|patch/i, names: ['apply_patch', 'edit_file'] },
   { re: /项目结构|项目地图|代码地图|代码索引|架构|入口|哪些文件|文件结构|接手项目|项目分析|代码库/i, names: ['project_index', 'code_outline', 'glob_files'] },
   { re: /运行测试|跑测试|测试|单测|构建|build|typecheck|lint|ci|验收|验证/i, names: ['task_ledger', 'run_tests', 'run_project', 'code_task'] },
   { re: /长任务|多步骤|分阶段|断点|续跑|继续上次|跨对话|台账|里程碑|checkpoint|完整验证|全链路|继续完善|继续优化|继续升级/i, names: ['task_ledger', 'run_tests', 'run_project', 'code_task'] },
   { re: /沙盒|项目运行|运行项目|执行项目|跑项目|启动项目|开发服务器|dev server|serve|npm run|启动命令/i, names: ['run_project', 'run_tests'] },
-  { re: /环境检测|运行时检测|工具链检测|沙盒检测|能跑什么|支持哪些语言|docker|wsl|本机运行时/i, names: ['sandbox_doctor', 'run_project', 'run_code'] },
+  { re: /环境检测|运行时检测|工具链检测|沙盒检测|运行环境|能跑什么|支持哪些语言|docker|wsl|本机运行时|容器里|容器中/i, names: ['sandbox_doctor', 'run_project', 'run_code'] },
+  // 缺解释器时先查能不能补齐：容器镜像里常常没有 python/node。
+  { re: /补齐运行时|补运行环境|装运行(?:时)?环境|装运行时|装解释器|缺(?:少)?运行时|没有解释器|找不到解释器|没找到解释器|缺\s*python|缺\s*node|runtime_bootstrap/i, names: ['runtime_bootstrap', 'sandbox_doctor'] },
   { re: /知识库|资料库|本地文档|kb|rag|检索本地/i, names: ['kb_search', 'kb_add', 'kb_list', 'kb_remove'] },
   { re: /研究|查证|多来源|论文|事实核对|调研|deep research/i, names: ['deep_research', 'http_request'] },
-  { re: /重构|跨文件|实现功能|修\s*bug|写测试|测试覆盖|code task|子智能体/i, names: ['code_task', 'code_outline', 'glob_files', 'grep_files'] },
+  { re: /重构|跨文件|实现功能|修\s*bug|写测试|测试覆盖|code task|子智能体|代码子任务|子任务链/i, names: ['code_task', 'code_outline', 'glob_files', 'grep_files'] },
   { re: /安全|漏洞|审计|渗透|注入|xss|csrf|供应链|依赖|binary|二进制|加壳|逆向/i, names: ['security_audit', 'dependency_audit', 'binary_inspect', 'http_audit', 'code_outline'] },
-  { re: /apk|安卓|android|打包|gradle|安装包/i, names: ['apk_build'] },
+  { re: /apk|安卓|android|打包|gradle|安装包/i, names: ['apk_build', 'apk_verify'] },
+  { re: /截图|截.{0,3}图|渲染|预览|长什么样|什么样子|页面效果|画面|看着怎么样|screenshot|render|preview/i, names: ['web_render', 'web_autotest'] },
+  { re: /按键|键盘|滑动|手势|点击页面|交互测试|自测|自动化测试页面|能不能动|会动吗|真的在动|玩一下|跑一遍页面/i, names: ['web_autotest', 'web_render'] },
+  { re: /签名|验签|能不能装|装得上|包名|版本号|证书|apksigner|aapt/i, names: ['apk_verify', 'apk_build'] },
+  { re: /exe|电脑版|桌面版|桌面程序|双击|能不能跑|跑得起来|启动程序|窗口标题|程序界面|按键测试|真的能玩/i, names: ['app_verify', 'binary_inspect'] },
   { re: /下载|模型|工具包|断点续传|download/i, names: ['download_file', 'file_info'] },
   { re: /查找|搜索|定位|grep|glob|哪个文件|文件在哪/i, names: ['glob_files', 'grep_files', 'file_info'] },
   { re: /api|接口|webhook|http\s*请求|状态码|响应头/i, names: ['http_request'] },
@@ -99,11 +116,29 @@ const TOOL_ROUTES = [
 const EXTRA_TOOL_PRIORITY = [
   'project_index', 'multi_edit', 'run_tests', 'run_project', 'run_code', 'sandbox_doctor', 'edit_file', 'file_info', 'document_extract',
   'audio_transcribe', 'code_task', 'deep_research', 'glob_files', 'grep_files',
-  'http_request', 'media_probe', 'kb_search',
+  'http_request', 'media_probe', 'kb_search', 'web_render', 'apk_verify', 'web_autotest', 'app_verify',
 ];
 
-function stableArgs(tool) {
-  const args = {};
+// 用户点名要用哪件验收工具：这些必须在 schema 里排第一，不能被条数上限挤掉。
+const POINTED_ROUTES = [
+  [/代码子任务|代码子智能体|交给子智能体|用子智能体|子任务链/, 'code_task'],
+  [/电脑程序验收|验收电脑|电脑版验收|桌面程序验收|电脑版.*验收|验收.*电脑版/, 'app_verify'],
+  [/安装包核验|安装包验收|核验安装包|验一下安装包|安装包.*核验/, 'apk_verify'],
+  [/网页截图|页面截图|渲染截图|截个图|截图.*页面/, 'web_render'],
+  [/网页交互|交互自测|自测页面|自动测试页面/, 'web_autotest'],
+  [/补齐运行时|补运行环境|装运行(?:时)?环境|装运行时|装解释器|缺解释器|找不到解释器|没找到解释器|运行时补齐/, 'runtime_bootstrap'],
+];
+
+function pointedNames(text) {
+  const s = String(text || '');
+  const out = [];
+  for (const [re, name] of POINTED_ROUTES) {
+    if (re.test(s) && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+function stableArgs(tool) {  const args = {};
   for (const k of Object.keys(tool || {}).sort()) {
     if (k === 'tool' || k === 'raw') continue;
     args[k] = tool[k];
@@ -153,6 +188,15 @@ function selectToolSchemas(settings, query, history, content) {
   for (const name of wanted) {
     const s = available.get(name);
     if (s && !picked.includes(s)) picked.push(s);
+  }
+  // 用户点名的验收类工具必须排在最前，否则会被 toolSchemaLimit 截掉，
+  // 模型根本看不到它，只能绕去 list_dir、run_command 空转。
+  for (const name of pointedNames(text)) {
+    const s = available.get(name);
+    if (!s) continue;
+    const i = picked.indexOf(s);
+    if (i >= 0) picked.splice(i, 1);
+    picked.unshift(s);
   }
   if (!allExtra) {
     for (const name of EXTRA_TOOL_PRIORITY) {

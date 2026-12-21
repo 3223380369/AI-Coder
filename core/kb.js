@@ -39,6 +39,34 @@ function chunkText(text, size, overlap) {
   return out.slice(0, 2000);
 }
 
+function cosine(a, b) {
+  const n = Math.min(a.length, b.length);
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < n; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+  if (!na || !nb) return 0;
+  return dot / Math.sqrt(na * nb);
+}
+
+// 给已有资料补算向量：入库时嵌入服务没开的话，这里补齐一次，检索才有语义召回。
+async function reindex(base) {
+  if (!base) return { ok: false, updated: 0, error: '嵌入服务没有启动' };
+  const docs = loadDocs();
+  const vecs = loadVecs();
+  let updated = 0;
+  for (const d of docs) {
+    const chunks = chunkText(readDocText(d));
+    if (!chunks.length) continue;
+    const vs = vecs[d.id];
+    if (Array.isArray(vs) && vs.length === chunks.length && Array.isArray(vs[0]) && vs[0].length) continue;
+    try {
+      const r = await embed(chunks, base);
+      if (r && r.length === chunks.length) { vecs[d.id] = r; updated++; }
+    } catch (_) {}
+  }
+  if (updated) saveVecs(vecs);
+  return { ok: true, updated, total: docs.length };
+}
+
 function tokenize(s) {
   const t = String(s || '').toLowerCase();
   const cn = t.match(/[\u4e00-\u9fa5]{2,}/g) || [];
@@ -49,9 +77,26 @@ function tokenize(s) {
 function keywordScore(query, text) {
   const qs = tokenize(query);
   if (!qs.length) return 0;
+  const low = String(text || '').toLowerCase();
   let hit = 0;
-  for (const q of qs) if (text.includes(q)) hit++;
-  return hit / qs.length;
+  let longHit = 0;
+  for (const q of qs) {
+    if (low.includes(q)) {
+      hit++;
+      // 长词的区分度远高于“文件”“保存”“代码”这类泛词，单独记一份。
+      if (q.length >= 4) longHit++;
+    }
+  }
+  // 只公告一个词就命中的情况太多是巧合（比如两边都有“文件”“AI”），
+  // 这里要求：单词查询至少 3 个字；多词查询要么命中两个以上且占比够，要么占比很高。
+  if (qs.length === 1) return (qs[0].length >= 3 && hit) ? 1 : 0;
+  const ratio = hit / qs.length;
+  if (hit >= 2 && ratio >= 0.3) return ratio;
+  if (hit === 1 && ratio >= 0.6) return ratio;
+  // 只命中一个长词、但占到一半以上时仍算相关（例：“openalex 接口”命中 openalex）。
+  // 泛词不算，避免“文件 保存”这类无区分度的组合误命中。
+  if (longHit >= 1 && ratio >= 0.5) return 0.6;
+  return 0;
 }
 
 async function embed(texts, base) {
@@ -112,25 +157,37 @@ function clearAll() {
   return docs.length;
 }
 
-function search(query, base, topN) {
+async function search(query, base, topN, minScore) {
   const docs = loadDocs();
   const vecs = loadVecs();
-  const qTokens = tokenize(query);
+  const floor = typeof minScore === 'number' && minScore >= 0 ? minScore : 0.3;
+  // 语义召回的单独门槛：余弦相似度 0.55 以上算相关，避免“什么都像”的弱匹配。
+  const VEC_FLOOR = 0.55;
+  let qv = null;
+  if (base) {
+    try {
+      const r = await embed([String(query || '')], base);
+      qv = (r && r[0]) || null;
+    } catch (_) { qv = null; }
+  }
   const scored = [];
   for (const d of docs) {
     // 重新按相同规则切块，保证文本与向量对应
     const chunks = chunkText(readDocText(d));
-    const vs = vecs[d.id];
-    if (vs && base && vs.length === chunks.length) {
-      // 有向量时先用关键词粗筛，避免每次请求都做嵌入
-      for (let i = 0; i < chunks.length; i++) {
-        const kw = keywordScore(query, chunks[i]);
-        if (kw > 0) scored.push({ doc: d, text: chunks[i], score: kw, idx: i });
-      }
-    } else {
-      for (let i = 0; i < chunks.length; i++) {
-        const kw = keywordScore(query, chunks[i]);
-        if (kw > 0) scored.push({ doc: d, text: chunks[i], score: kw, idx: i });
+    let vs = vecs[d.id];
+    // 老资料入库时嵌入服务没开，这里现场补算一次并落盘，之后就有语义召回了。
+    if (qv && (!Array.isArray(vs) || vs.length !== chunks.length)) {
+      try {
+        const r = await embed(chunks, base);
+        if (r && r.length === chunks.length) { vs = r; vecs[d.id] = r; saveVecs(vecs); }
+        else vs = null;
+      } catch (_) { vs = null; }
+    }
+    for (let i = 0; i < chunks.length; i++) {
+      const kw = keywordScore(query, chunks[i]);
+      const cos = (qv && Array.isArray(vs) && Array.isArray(vs[i])) ? cosine(qv, vs[i]) : 0;
+      if (kw >= floor || cos >= VEC_FLOOR) {
+        scored.push({ doc: d, text: chunks[i], score: Math.max(kw, cos), kw, cos, idx: i });
       }
     }
   }
@@ -152,4 +209,4 @@ function stats() {
   return { docs: docs.length, chars: docs.reduce((n, d) => n + (d.chars || 0), 0) };
 }
 
-module.exports = { addDoc, addDocWithFile, removeDoc, readDoc, clearAll, search, loadDocs, stats, chunkText, embed, kbDir };
+module.exports = { addDoc, addDocWithFile, removeDoc, readDoc, clearAll, search, reindex, loadDocs, stats, chunkText, embed, kbDir };

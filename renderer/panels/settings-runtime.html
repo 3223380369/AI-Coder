@@ -101,6 +101,15 @@
                 <div class="row"><span class="muted">外部工具首次调用会弹窗确认，并按项目记住</span></div>
                 <div class="muted" id="mcpAllowBox" style="white-space:pre-wrap;line-height:1.8;font-size:12px"></div>
                 <div class="row"><label class="check"><input id="setTaskLedgerEnabled" type="checkbox" /> 长任务台账（跨轮/跨对话保存目标、计划、验收和检查点）</label></div>
+                <div class="row"><label class="check"><input id="setProjectMemoryEnabled" type="checkbox" /> 项目记忆（跨对话记住项目约定、常用文件与常用命令，下回不用再讲一遍）</label></div>
+                <div class="row"><label>项目记忆条数上限（0=不限）</label><input id="setProjectMemoryMaxItems" type="number" min="0" step="10" /></div>
+                <div class="row"><label>项目记忆注入字数（0=不限）</label><input id="setProjectMemoryInjectChars" type="number" min="0" step="500" /></div>
+                <div class="row"><label>项目记忆存放目录（空=默认位置）</label><input id="setProjectMemoryDir" type="text" placeholder="留空即用默认目录" /></div>
+                <div class="row"><label class="check"><input id="setDesignGuideEnabled" type="checkbox" /> 界面设计规范（做页面/按钮/卡片时自动带统一配色与尺寸）</label></div>
+                <div class="row"><label>界面风格</label><select id="setDesignGuideStyle"><option value="dark">深色</option><option value="light">浅色</option></select></div>
+                <div class="row"><label>长任务时间预算（分钟，0=不限）</label><input id="setP0MaxMinutes" type="number" min="0" step="5" /></div>
+                <div class="row"><button id="btnMemoryShow" class="small-btn">查看项目记忆</button><button id="btnMemoryClear" class="small-btn">清空项目记忆</button></div>
+                <div class="muted" id="memoryBox" style="white-space:pre-wrap;line-height:1.8;font-size:12px;max-height:200px;overflow:auto"></div>
                 <div class="row"><button id="btnReloadTools" class="small-btn">重新加载工具</button><button id="btnPackTools" class="small-btn">下载/更新工具包</button><button id="btnTaskLedger" class="small-btn">查看长任务台账</button><span class="muted" id="toolListHint"></span></div>
                 <div class="muted" id="toolList" style="white-space:pre-wrap;line-height:1.6;max-height:190px;overflow:auto;font-size:12px"></div>
                 <div class="muted">只填可信的 https 清单；远程工具会在本机执行，等同安装插件。</div>

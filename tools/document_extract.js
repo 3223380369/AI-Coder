@@ -104,8 +104,15 @@ function extractXlsx(zip) {
     }
   }
   const sheets = zip.match(/^xl\/worksheets\/sheet\d+\.xml$/i).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  // 取真实工作表名，别把内部文件路径当标题露出来
+  const sheetNames = [];
+  try {
+    const wb = zip.read('xl/workbook.xml') || '';
+    for (const m of wb.matchAll(/<sheet\b[^>]*?name="([^"]*)"/gi)) sheetNames.push(decodeEntities(m[1]));
+  } catch (_) {}
   const chunks = [];
-  for (const sheet of sheets) {
+  for (let si = 0; si < sheets.length; si++) {
+    const sheet = sheets[si];
     const xml = zip.read(sheet.name);
     const rows = [];
     for (const r of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/gi)) {
@@ -126,7 +133,7 @@ function extractXlsx(zip) {
       }
       if (cells.some(x => x != null && x !== '')) rows.push(cells.join('\t'));
     }
-    chunks.push('[' + sheet.name + ']\n' + rows.join('\n'));
+    chunks.push('--- 工作表 ' + (si + 1) + (sheetNames[si] ? '：' + sheetNames[si] : '') + ' ---\n' + rows.join('\n'));
   }
   return chunks.join('\n\n');
 }
@@ -148,18 +155,72 @@ function extractPptx(zip) {
   }).join('\n\n');
 }
 
-function extractPdf(full) {
-  const r = spawnSync('pdftotext', ['-layout', full, '-'], { encoding: 'utf8', timeout: 30000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  if (r.error && r.error.code === 'ENOENT') {
-    return { ok: false, text: '当前系统没有 pdftotext，无法直接解析 PDF。可先安装 poppler 的 pdftotext，或把 PDF 转成图片后做 OCR。' };
+// PDF 文本抽取：优先用系统的 pdftotext（排版还原更好），
+// 没有就退到项目自带的解析库，做到换台电脑也能读 PDF，不用另外装东西。
+let pdfjsLib = null;
+function loadPdfjs() {
+  if (pdfjsLib !== null) return pdfjsLib;
+  try {
+    const m = require('pdfjs-dist/legacy/build/pdf.js');
+    pdfjsLib = (m && typeof m.getDocument === 'function') ? m : (m && m.default) || false;
+  } catch (_) {
+    pdfjsLib = false;
   }
-  if (r.status !== 0) return { ok: false, text: 'pdftotext 失败：' + String(r.stderr || r.error || '').slice(0, 300) };
-  return { ok: true, text: r.stdout || '' };
+  return pdfjsLib;
+}
+
+async function extractPdfByJs(full) {
+  const lib = loadPdfjs();
+  if (!lib) return { ok: false, text: '这台机器上没有可用的 PDF 解析组件，也没有 pdftotext。' };
+  const data = new Uint8Array(fs.readFileSync(full));
+  const baseDir = path.join(__dirname, '..', 'node_modules', 'pdfjs-dist');
+  const opt = {
+    data,
+    isEvalSupported: false,
+    disableFontFace: true,
+    useSystemFonts: false,
+    cMapUrl: path.join(baseDir, 'cmaps') + path.sep,
+    cMapPacked: true,
+    standardFontDataUrl: path.join(baseDir, 'standard_fonts') + path.sep,
+  };
+  const doc = await lib.getDocument(opt).promise;
+  const out = [];
+  let total = 0;
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const tc = await page.getTextContent();
+    let line = '';
+    for (const it of tc.items) {
+      line += it.str || '';
+      if (it.hasEOL) { out.push(line); total += line.length; line = ''; }
+    }
+    if (line) { out.push(line); total += line.length; }
+    out.push('');
+    if (total > 4 * 1024 * 1024) { out.push('[内容超长，后面的页没有继续抽取]'); break; }
+  }
+  try { await doc.destroy(); } catch (_) {}
+  return { ok: true, text: out.join('\n') };
+}
+
+async function extractPdf(full) {
+  const r = spawnSync('pdftotext', ['-layout', full, '-'], { encoding: 'utf8', timeout: 30000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  if (!r.error && r.status === 0 && String(r.stdout || '').trim()) {
+    return { ok: true, text: r.stdout || '' };
+  }
+  // 系统没有 pdftotext，或抽出来是空的（扫描件、特殊编码），走内置解析。
+  try {
+    const byJs = await extractPdfByJs(full);
+    if (byJs.ok && String(byJs.text || '').trim()) return byJs;
+    if (byJs.ok) return { ok: false, text: '这个 PDF 里没有可抽取的文字，可能是扫描件或纯图片，需要先做文字识别。' };
+    return byJs;
+  } catch (e) {
+    return { ok: false, text: 'PDF 解析失败：' + (e && e.message ? e.message : e) };
+  }
 }
 
 module.exports = {
   name: 'document_extract',
-  description: '读取工作区里的 Office/电子书并抽取正文：docx、xlsx、pptx、odt/ods、epub、html、csv、txt。xlsx 按工作表输出制表符分隔行；pdf 仅在系统有 pdftotext 时可用。只读，不执行宏。',
+  description: '读取工作区里的 Office/电子书并抽取正文：docx、xlsx、pptx、odt/ods、epub、html、csv、txt、pdf。xlsx 按工作表输出制表符分隔行；pdf 自带解析组件，换台电脑不用另装工具。只读，不执行宏。',
   parameters: {
     type: 'object',
     properties: {
@@ -192,7 +253,7 @@ module.exports = {
         const z = readXmlZip(full);
         text = z.match(/\.(xhtml|html|htm)$/i).map(e => stripXml(z.read(e.name))).join('\n\n');
       } else if (ext === '.pdf') {
-        const r = extractPdf(full);
+        const r = await extractPdf(full);
         if (!r.ok) return { ok: false, output: r.text };
         text = r.text;
       } else if (['.txt', '.md', '.markdown', '.json', '.csv', '.tsv', '.log', '.xml', '.html', '.htm', '.yaml', '.yml'].includes(ext)) {

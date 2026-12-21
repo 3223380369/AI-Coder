@@ -279,6 +279,13 @@ function fillSettings() {
   $('#setResearchFetchChars').value = s.researchFetchChars == null ? 18000 : s.researchFetchChars;
   $('#setResearchSnippetChars').value = s.researchSnippetChars == null ? 1200 : s.researchSnippetChars;
   $('#setTaskLedgerEnabled').checked = s.taskLedgerEnabled !== false;
+  if ($('#setProjectMemoryEnabled')) $('#setProjectMemoryEnabled').checked = s.projectMemoryEnabled !== false;
+  if ($('#setProjectMemoryMaxItems')) $('#setProjectMemoryMaxItems').value = s.projectMemoryMaxItems == null ? 60 : s.projectMemoryMaxItems;
+  if ($('#setProjectMemoryInjectChars')) $('#setProjectMemoryInjectChars').value = s.projectMemoryInjectChars == null ? 3000 : s.projectMemoryInjectChars;
+  if ($('#setProjectMemoryDir')) $('#setProjectMemoryDir').value = s.projectMemoryDir || '';
+  if ($('#setDesignGuideEnabled')) $('#setDesignGuideEnabled').checked = s.designGuideEnabled !== false;
+  if ($('#setDesignGuideStyle')) $('#setDesignGuideStyle').value = s.designGuideStyle === 'light' ? 'light' : 'dark';
+  if ($('#setP0MaxMinutes')) $('#setP0MaxMinutes').value = s.p0MaxMinutes == null ? 0 : s.p0MaxMinutes;
   $('#setTaskLedgerInjectChars').value = s.taskLedgerInjectChars == null ? 6000 : s.taskLedgerInjectChars;
   $('#setTaskLedgerDir').value = s.taskLedgerDir || '';
   $('#setTtsMaxChars').value = s.ttsMaxChars || 0;
@@ -604,6 +611,13 @@ function collectSettings() {
     taskLedgerEnabled: $('#setTaskLedgerEnabled').checked,
     taskLedgerInjectChars: Math.max(500, Number($('#setTaskLedgerInjectChars').value) || 6000),
     taskLedgerDir: $('#setTaskLedgerDir').value.trim(),
+    projectMemoryEnabled: $('#setProjectMemoryEnabled') ? $('#setProjectMemoryEnabled').checked : true,
+    projectMemoryMaxItems: $('#setProjectMemoryMaxItems') ? Math.max(0, Number($('#setProjectMemoryMaxItems').value) || 0) : 60,
+    projectMemoryInjectChars: $('#setProjectMemoryInjectChars') ? Math.max(0, Number($('#setProjectMemoryInjectChars').value) || 0) : 3000,
+    projectMemoryDir: $('#setProjectMemoryDir') ? $('#setProjectMemoryDir').value.trim() : '',
+    designGuideEnabled: $('#setDesignGuideEnabled') ? $('#setDesignGuideEnabled').checked : true,
+    designGuideStyle: $('#setDesignGuideStyle') ? $('#setDesignGuideStyle').value : 'dark',
+    p0MaxMinutes: $('#setP0MaxMinutes') ? Math.max(0, Number($('#setP0MaxMinutes').value) || 0) : 0,
     ttsMaxChars: Math.max(0, Number($('#setTtsMaxChars').value) || 0),
     ttsTimeoutSec: Math.max(10, Number($('#setTtsTimeout').value) || 600),
     writeCapMb: Number($('#setWriteCap').value) || 2,

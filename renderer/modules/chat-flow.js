@@ -202,7 +202,7 @@ function runAdd(name, ok, meta, runId) {
   row.className = 'run-step ' + (ok === false ? 'fail' : ok === true ? 'ok' : 'running');
   row.dataset.name = name || '';
   if (runId) row.dataset.runId = String(runId);
-  row.innerHTML = `<div class="rs-line"><span class="rs-name">${esc(name || '工具')}</span><span class="rs-meta">${esc(ok === false ? '失败' : ok === true ? '完成' : '执行中')}</span></div>${meta ? `<div class="rs-meta">${esc(meta)}</div>` : ''}`;
+  row.innerHTML = `<div class="rs-line"><span class="rs-name">${esc(toolLabel(name) || '工具')}</span><span class="rs-meta">${esc(ok === false ? '失败' : ok === true ? '完成' : '执行中')}</span></div>${meta ? `<div class="rs-meta">${esc(meta)}</div>` : ''}`;
   list.appendChild(row);
   list.scrollTop = list.scrollHeight;
 }
@@ -242,7 +242,7 @@ function handleEvent(ev) {
       th.innerHTML = '<summary>思考过程</summary><pre></pre>';
       a.el.bub.insertBefore(th, a.el.body);
     }
-    th.querySelector('pre').textContent = a.thinking.slice(-2500);
+    th.querySelector('pre').textContent = localizeToolText(a.thinking.slice(-2500));
   } else if (ev.type === 'tool') {
     if (ev.tool && ev.tool.trajectory) {
       renderTrajectory(a.el.bub, ev.tool);
@@ -263,7 +263,7 @@ function handleEvent(ev) {
     if (callId) chip.dataset.call = callId;
     const prev = Array.from(a.el.bub.querySelectorAll('.tool-chip')).reverse()
       .find(x => callId ? x.dataset.call === callId : (x.dataset.tool === chip.dataset.tool && x.classList.contains('pending')));
-    chip.textContent = '🔧 ' + chip.dataset.tool + (ev.tool && ev.tool.result ? (ev.tool.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
+    chip.textContent = '🔧 ' + toolLabel(chip.dataset.tool) + (ev.tool && ev.tool.result ? (ev.tool.result.ok ? ' · 完成' : ' · 失败') : ' · 执行中');
     attachToolDetail(chip, ev.tool);
     if (prev) {
       prev.className = chip.className;
@@ -306,7 +306,7 @@ function handleEvent(ev) {
     if (Array.isArray(ev.tools)) ev.tools.forEach(t => ensureToolChip(a, t));
     if (!a.content && Array.isArray(ev.tools) && ev.tools.length) {
       const last = ev.tools[ev.tools.length - 1];
-      if (last && last.result && last.result.ok) a.content = '工具 `' + (last.name || '工具') + '` 已执行完成。\n\n' + String(last.result.output || '');
+      if (last && last.result && last.result.ok) a.content = '工具“' + toolLabel(last.name) + '”已执行完成。\n\n' + String(last.result.output || '');
       a.msg.text = a.content;
       a.el.body.innerHTML = md(a.content);
     }

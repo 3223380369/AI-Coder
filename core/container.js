@@ -229,7 +229,22 @@ async function run(command, opts) {
   }
   const extra = String((o.settings && o.settings.sandboxContainerArgs) || '').trim();
   if (extra) args.push(...extra.split(/\s+/).filter(Boolean));
-  args.push(p.image, 'sh', '-lc', String(command));
+  // 已经补齐并登记过的 Linux 运行时目录挂进容器，并把它们的 bin 放到 PATH 最前面：
+  // 镜像里没有 python/node 时也能直接跑，不必重建镜像。
+  // 注意：这里只能用字面量 PATH，不能写 $PATH —— 经 wsl.exe 传参时 $PATH 会被
+  // WSL 提前展开成含 “Program Files (x86)” 的 Windows 路径，直接把命令行拆坏。
+  const BASE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+  let rtPrefix = '';
+  try {
+    for (const b of require('./runtimes').binDirs(o.settings, 'linux')) {
+      const hostDir = isWsl ? winPathToWsl(b.path) : b.path;
+      args.push('-v', hostDir + ':/rt/' + b.name + ':ro');
+      rtPrefix += '/rt/' + b.name + ':';
+    }
+  } catch (_) {}
+  const finalCommand = rtPrefix ? 'export PATH=' + rtPrefix + BASE_PATH + '; ' + command : command;
+  if (rtPrefix) args.push('-e', 'PATH=' + rtPrefix + BASE_PATH);
+  args.push(p.image, 'sh', '-lc', String(finalCommand));
   const spawned = isWsl
     ? { file: WSL_EXE, args: ['-d', spec.distro, '-u', 'root', '--', 'docker'].concat(args) }
     : { file: spec.name, args };

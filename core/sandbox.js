@@ -135,6 +135,11 @@ function isolatedEnv(workspace, settings) {
   const base = Object.assign({}, process.env);
   const nodeDir = resources.nodeBinDir(settings);
   if (nodeDir) base.PATH = nodeDir + path.delimiter + (base.PATH || base.Path || '');
+  // 已经补齐到本机、登记过的语言运行时（python 等）也要能被沙盒里的命令找到。
+  try {
+    const extra = require('./runtimes').binDirs(settings, process.platform === 'win32' ? 'win' : 'linux').map(x => x.path).filter(Boolean);
+    if (extra.length) base.PATH = extra.join(path.delimiter) + path.delimiter + (base.PATH || '');
+  } catch (_) {}
   if (!settings || settings.sandboxIsolateEnv === false) {
     // 即使不隔离目录，也默认不把 API Key/Token/密码带进子进程。
     return settings && settings.sandboxScrubSecrets === false ? base : scrubSecrets(base);
@@ -251,6 +256,16 @@ async function run(command, opts) {
   if (plan.use) {
     const res = await container.run(guardResult.command, Object.assign({}, opts, { workspace: root, cwd, plan }));
     if (res) res.plan = plan;
+    // 容器里缺命令（镜像没装 python/node）时不要直接判失败：回落到本机真实跑一次，
+    // 并在结果里写明这次是回落执行，避免用户误以为代码本身有错。
+    const missing = res && (res.code === 127 || /not found|command not found/i.test(String(res.output || '')));
+    if (missing) {
+      const host = await runHost(guardResult.command, root, cwd, opts);
+      host.mode = 'host-fallback';
+      host.container = plan;
+      host.containerError = String(res.output || '').slice(0, 400);
+      return host;
+    }
     return res;
   }
   const res = await runHost(guardResult.command, root, cwd, opts);

@@ -9,6 +9,12 @@ const research = require('./research');
 const media = require('./media');
 const toolbox = require('./toolbox');
 const toolAssert = require('./tool-assert');
+const stageGate = require('./stage-gate');
+const projectMemory = require('./project-memory');
+const designGuide = require('./design-guide');
+
+// 记录“同一次任务里同一个文件同一段被读了几次”，用来打断反复读同一个文件。
+const recentReads = new Map();
 const sandbox = require('./sandbox');
 const memory = require('./memory');
 const intent = require('./intent');
@@ -21,6 +27,7 @@ const thinking = require('./thinking');
 const engineRegistry = require('./engine-registry');
 
 const catalog = require('./tool-catalog');
+const toolLabels = require('./tool-labels');
 const contextPlan = require('./context-plan');
 const { createMediaFlow } = require('./agent-media');
 
@@ -319,24 +326,86 @@ function findTool(text) {
     } catch (_) {}
   }
   // 3) 块格式
-  const read = s.match(/<<READ:([^>]+)>>/);
+  const read = s.match(/<<READ:([^>]+)>>?/);
   if (read) return { tool: { tool: 'read_file', path: read[1].trim() }, raw: read[0] };
-  const list = s.match(/<<LIST:([^>]+)>>/);
+  const list = s.match(/<<LIST:([^>]+)>>?/);
   if (list) return { tool: { tool: 'list_dir', path: list[1].trim() }, raw: list[0] };
-  const write = s.match(/<<WRITE:([^>]+)>>([\s\S]*?)<<END>>/);
+  const write = s.match(/<<WRITE:([^>]+)>>?([\s\S]*?)<<END>>/);
   if (write) return { tool: { tool: 'write_file', path: write[1].trim(), content: write[2].replace(/^\n/, '') }, raw: write[0] };
-  const cmd = s.match(/<<RUN_CMD>>([\s\S]*?)<<END>>/);
+  // 只写了开头、忘了 <<END>> 收尾：只要后面紧跟代码块，就按代码块内容落盘。
+  // 总比整轮白跑强，同时不会把解释性正文误写进文件。
+  const writeNoEnd = s.match(/<<WRITE:([^>]+)>>?([\s\S]*)$/);
+  if (writeNoEnd) {
+    const fence = writeNoEnd[2].match(/```[a-zA-Z0-9_+-]*\r?\n([\s\S]*?)```/);
+    if (fence) {
+      const tagM = s.match(/<<WRITE:[^>]+>>?/);
+      const start = tagM ? s.indexOf(tagM[0]) : 0;
+      const fenceStart = s.indexOf(fence[0], start);
+      return {
+        tool: { tool: 'write_file', path: writeNoEnd[1].trim(), content: fence[1] },
+        raw: s.slice(start, fenceStart + fence[0].length),
+      };
+    }
+  }
+  const cmd = s.match(/<<RUN_CMD>>?([\s\S]*?)<<END>>/);
   if (cmd) return { tool: { tool: 'run_command', command: cmd[1].replace(/^\n/, '') }, raw: cmd[0] };
-  const srch = s.match(/<<SEARCH:([^>]+)>>/);
+  const srch = s.match(/<<SEARCH:([^>]+)>>?/);
   if (srch) return { tool: { tool: 'search_web', query: srch[1].trim() }, raw: srch[0] };
-  const fetchM = s.match(/<<FETCH:(https?:\/\/[^>]+)>>/);
+  const fetchM = s.match(/<<FETCH:(https?:\/\/[^>]+)>>?/);
   if (fetchM) return { tool: { tool: 'fetch_url', url: fetchM[1].trim() }, raw: fetchM[0] };
+  // 兜底：模型会自创标签（<<RUN:查运行环境>>、<<TOOL:sandbox_doctor>>、<<SANDBOX:doctor>>）。
+  // 名字能还原成真实工具就当调用执行，还原不了就不当调用，绝不吞正文。
+  const odd = s.match(/<<\s*([A-Za-z_\u4e00-\u9fa5]{1,12})\s*[:：]\s*([^<>]{1,40})>>?/);
+  if (odd) {
+    let name = toolLabels.resolveToolName(odd[2], catalog.TOOL_ALIAS);
+    if (!name) {
+      const seed = odd[1] + ':' + odd[2];
+      for (const [re, target] of TAG_HINTS) {
+        if (re.test(seed)) { name = target; break; }
+      }
+    }
+    if (name) return { tool: { tool: name }, raw: odd[0] };
+  }
   return null;
 }
 
+// 正文里残留的伪工具标签（模型写了但没被执行）：展示前剔掉，别让用户看到无效标记。
+const PSEUDO_TAG_ANY = /<<\s*[A-Za-z_\u4e00-\u9fa5]{1,12}\s*[:：]\s*[^<>]{0,40}>?/;
+const PSEUDO_TAG = new RegExp(PSEUDO_TAG_ANY.source, 'g');
+
+// 模型常把“工具类别”写进标签名（<<SANDBOX:doctor>>、<<RUNTIME:bootstrap>>），
+// 只凭后面的 yyy 认不出工具，这里按类别兜一层。
+const TAG_HINTS = [
+  [/SANDBOX|DOCTOR|ENV/i, 'sandbox_doctor'],
+  [/RUNTIME|BOOTSTRAP|INSTALL/i, 'runtime_bootstrap'],
+  [/SEARCH|WEB|BROWSE/i, 'search_web'],
+  [/FETCH|URL|CRAWL/i, 'fetch_url'],
+  [/READ|CAT/i, 'read_file'],
+  [/WRITE|SAVE/i, 'write_file'],
+  [/LIST|DIR|LS/i, 'list_dir'],
+  [/CMD|SHELL|EXEC|COMMAND/i, 'run_command'],
+  [/TEST/i, 'run_tests'],
+  [/CODE/i, 'run_code'],
+  [/VERIFY|APPVERIFY/i, 'app_verify'],
+];
+
+// 单行 JSON 工具调用不该出现在正文里：模型常带缩进，按原样匹配会漏。
+function isToolJsonLine(line) {
+  const t = String(line || '').trim();
+  if (!/^\{[\s\S]*"tool"\s*:/.test(t)) return false;
+  try {
+    const o = JSON.parse(t);
+    const name = toolLabels.resolveToolName(o && o.tool, catalog.TOOL_ALIAS);
+    return !!name;
+  } catch (_) { return false; }
+}
+
 function rmToolBlock(text, raw) {
-  if (!raw) return text;
-  return String(text).replace(raw, '').replace(/\n{3,}/g, '\n\n').trim();
+  let s = String(text == null ? '' : text);
+  if (raw) s = s.replace(raw, '');
+  s = s.split(/\r?\n/).filter(l => !isToolJsonLine(l)).join('\n');
+  s = s.replace(PSEUDO_TAG, '');
+  return s.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 const REPEATABLE_TOOLS = new Set([
@@ -345,6 +414,61 @@ const REPEATABLE_TOOLS = new Set([
   'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit', 'project_index', 'run_tests', 'run_project', 'sandbox_doctor', 'task_ledger',
 ]);
 const PREFETCH_TOOLS = new Set(['search_web', 'deep_research', 'fetch_url']);
+
+// 用户怎么“点名”要某个能力 → 对应工具。命中就让这件工具成为本轮第一个动作。
+const POINTED_RULES = [
+  [/电脑程序验收|验收电脑|电脑版验收|桌面程序验收|电脑版.*验收|验收.*电脑版/, 'app_verify'],
+  [/安装包核验|安装包验收|核验安装包|验一下安装包|安装包.*核验/, 'apk_verify'],
+  [/网页截图|页面截图|渲染截图|截个图|截图.*页面/, 'web_render'],
+  [/网页交互|交互自测|自测页面|自动测试页面/, 'web_autotest'],
+];
+
+function pickPointedTool(text) {
+  const s = String(text || '');
+  for (const [re, name] of POINTED_RULES) {
+    if (re.test(s)) return name;
+  }
+  return '';
+}
+
+// 只有这四类验收工具允许“点名即直调”：参数能从句子里稳定抽出来，跑的都是只读核验，不会误改项目。
+const POINTED_AUTO = new Set(['app_verify', 'apk_verify', 'web_render', 'web_autotest']);
+
+function pointedHeadline(name) {
+  if (name === 'app_verify') return '电脑程序验收结果';
+  if (name === 'apk_verify') return '安卓安装包核验结果';
+  if (name === 'web_render') return '网页渲染截图结果';
+  if (name === 'web_autotest') return '网页交互自测结果';
+  return '验收结果';
+}
+
+function pickPointedArgs(name, text) {  const t = String(text || '');
+  const out = {};
+  const exe = t.match(/([^\s，。、"'（）()]+\.exe)/i);
+  const apk = t.match(/([^\s，。、"'（）()]+\.apk)/i);
+  const url = t.match(/https?:\/\/[^\s，。、"'）)]+/i);
+  const html = t.match(/([^\s，。、"'（）()]+\.(?:html?|htm))/i);
+  if (name === 'app_verify') {
+    if (exe) out.exe = exe[1];
+    const keys = [];
+    const re = /(^|[^A-Z])(SPACE|ENTER|ESC|TAB|UP|DOWN|LEFT|RIGHT|F[1-6])(?![A-Z])/gi;
+    let m;
+    while ((m = re.exec(t))) keys.push(m[2].toUpperCase());
+    if (!keys.length) {
+      const cn = { 空格: 'SPACE', 回车: 'ENTER', 上: 'UP', 下: 'DOWN', 左: 'LEFT', 右: 'RIGHT' };
+      for (const k of Object.keys(cn)) if (t.includes(k + '键')) keys.push(cn[k]);
+    }
+    if (keys.length) out.keys = Array.from(new Set(keys)).join(',');
+    // 用户只说“按一下键看看动不动”但没点名按键时，给一组通用按键，否则只会出一张启动图。
+    else out.keys = 'SPACE,ENTER';
+  } else if (name === 'apk_verify') {
+    if (apk) out.apk = apk[1];
+  } else if (name === 'web_render' || name === 'web_autotest') {
+    if (url) out.target = url[0];
+    else if (html) out.target = html[1];
+  }
+  return out;
+}
 const LOOP_SENSITIVE = new Set(['search_web', 'fetch_url', 'deep_research', 'http_request']);
 
 function paginateText(text, offset, cap) {
@@ -430,6 +554,18 @@ async function execToolInner(tool, ctx) {
       if (media.isMedia(rel)) {
         return { ok: false, output: '这是音视频文件，read_file 只读文本，不读二进制；转写用 audio_transcribe，查时长/编码用 media_probe。' };
       }
+      // 同一个文件同一段内容，短时间连着读第二遍就不再把全文塞回去：
+      // 小模型很容易反复读同一个文件空转，一次几十秒，白烧上下文。
+      const readKey = String(ctx.runId || '') + '|' + path.resolve(ws, rel) + '|' + String(tool.offset || 1);
+      const readCount = (recentReads.get(readKey) || 0) + 1;
+      recentReads.set(readKey, readCount);
+      if (readCount === 2) {
+        return {
+          ok: true,
+          output: '[同一个文件这一段刚刚已经读过，内容和你上一次拿到的一样，直接接着用，别再重复读]\n文件：' + rel + '\n如果确实要找别的位置，请换一个起始行号。',
+          files: [rel],
+        };
+      }
       const text = store.readFile(rel, ws);
       const pageSetting = Number(settings.readPageChars);
       const pageCap = pageSetting > 0 && outCapSetting > 0
@@ -446,9 +582,16 @@ async function execToolInner(tool, ctx) {
       return { ok: true, output: meta + page.output, files: [rel] };
     }
     if (tool.tool === 'write_file') {
+      // 路径为空或指向目录时，直接说清要文件名，别把 EISDIR 之类的系统报错丢给模型和用户。
+      if (!String(rel || '').trim()) return { ok: false, output: '缺少文件名：请给出要写入的文件路径，例如 测试甲.txt，不能留空。' };
       const content = tool.content == null ? '' : String(tool.content);
       if (content.length > writeCap) return { ok: false, output: '写入内容超过 ' + Math.round(writeCap / 1048576 * 10) / 10 + 'MB，已拒绝；可在设置里调大 writeCapMb' };
       const targetAbs = path.resolve(ws, String(rel || ''));
+      try {
+        if (fs.existsSync(targetAbs) && fs.statSync(targetAbs).isDirectory()) {
+          return { ok: false, output: '目标是目录，不是文件：' + rel + '。请给出完整的文件名。' };
+        }
+      } catch (_) {}
       if (!insideWorkspace(ws, targetAbs)) {
         let ok = !!(ctx.outsideWriteApproved && ctx.outsideWriteApproved.has(targetAbs));
         if (!ok && typeof ctx.confirmOutsideWrite === 'function') {
@@ -771,6 +914,9 @@ async function runTurn(opts) {
   const contextWindow = () => Number(opts.contextWindow && opts.contextWindow()) || models.effectiveCtx(settings, 16384);
   const ws = opts.workspace || store.workspace();
   const agentMode = opts.agentMode !== false && !looksLikeSimpleChat(userText);
+  // 用户这句话里如果出现了长期要求（“以后都……”“这个项目用……”），先记进项目记忆，
+  // 下一轮起就自动带上，不用他再讲一遍。
+  try { projectMemory.learnFromUser(ws, settings, userText); } catch (_) {}
   let context = '';
   if (opts.context) context += opts.context;
   const hist = normMessages(history);
@@ -780,14 +926,33 @@ async function runTurn(opts) {
   const coreNames = new Set(TOOL_SCHEMAS.map(s => s.function.name));
   const extraNames = new Set(initialSchemas.map(s => s.function.name).filter(n => !coreNames.has(n)));
   const extraPrompt = agentMode ? toolbox.prompt(settings, extraNames) : '';
+  // 用户点名要用某个能力时，9B 这类小模型常绕去 list_dir/run_command/code_task。
+  // 这里做成确定性约束：命中点名，就把那件工具写死成“第一个动作”，不再等模型自己想起来。
+  const pointed = agentMode ? pickPointedTool(userText) : '';
+  const pointedBlock = pointed && extraNames.has(pointed)
+    ? '\n\n本轮用户点名要用工具 ' + pointed + '。第一个动作必须是直接调用它，禁止先 list_dir、read_file、file_info、run_command 或 code_task。'
+    : '';
   const ledgerBlock = agentMode ? ledger.promptBlock(settings, ws) : '';
+  // 项目记忆：以前对话里定下来的约定、常用文件与命令，直接带上，不用再问一遍。
+  const memoryBlock = agentMode ? projectMemory.block(ws, settings) : '';
+  // 做界面类任务时，把统一的设计规范带上，避免配色、字号、间距每次都不一样。
+  const designBlock = agentMode ? designGuide.block(settings, userText) : '';
   const skillBlock = agentMode ? skillPack.promptBlock(settings) : '';
   const hasVisionText = Array.isArray(userContent) && userContent.some(p => String((p && p.text) || '').startsWith('[图片内容'));
-  let system = (settings.systemPrompt || '')
+  // 流程闸门：探索 → 改动 → 验收 → 交付，每一步都要有真实证据才允许往下走。
+  const gate = agentMode ? stageGate.create({ userText }) : null;
+  const baseSystem = (settings.systemPrompt || '')
     + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
+    + pointedBlock
     + (ledgerBlock ? '\n\n' + ledgerBlock : '')
+    + (memoryBlock ? '\n\n' + memoryBlock : '')
+    + (designBlock ? '\n\n' + designBlock : '')
     + (skillBlock ? '\n\n' + skillBlock : '')
     + (context ? '\n\n' + context : '');
+  let system = baseSystem;
+  // 用户明确要求：界面上不出现英文工具名、英文参数名。
+  // 界面侧已把工具标签换成中文，这里再约束模型自己的思考与回答文字。
+  system += '\n\n写思考和回答时一律用中文白话：提到工具就写中文名（读文件、改文件、写文件、跑命令、跑测试、跑项目、联网搜索、读网页、电脑程序验收、安装包核验、网页截图、网页交互自测等），不要写英文工具名（如 read_file、edit_file、write_file、run_command、run_tests、web_search、read_url、app_verify、apk_check、web_shot、web_probe），也不要写 offset、limit、path 这类英文参数名，改用“从第几行开始”“只读几行”“文件路径”。';
   if (hasVisionText) {
     system += '\n\n本轮图片附件已经由本地视觉模型完成识别，结果就在用户消息的「[图片内容]」段落里。直接依据这段文字回答；禁止调用 audio_transcribe、vision 或任何工具重复识别同一张图，禁止编造图片中不存在的文字。';
   }
@@ -811,6 +976,7 @@ async function runTurn(opts) {
   let toolFails = 0;
   // 模型把工具结果编进正文时的纠正机会，只给一次
   let selfHealTried = false;
+  let pseudoTagTried = false;
   let prefetchBlocked = false;
   let lastToolName = '';
   let lastToolResult = null;
@@ -858,6 +1024,47 @@ async function runTurn(opts) {
         if (!s || !s.url) continue;
         collectedLocalSources.push(s);
       }
+    }
+  }
+  // 用户点名的那件验收工具，系统直接按句子里的参数跑一次，把真实结果交给模型总结。
+  // 9B 这类小模型经常绕去 list_dir、run_command 空转，不能指望它自己想起来调用。
+  let pointedDone = false;
+  let pointedRunText = '';
+  if (agentMode && pointed && POINTED_AUTO.has(pointed) && extraNames.has(pointed)) {
+    const pArgs = pickPointedArgs(pointed, userText);
+    try {
+      if (onThinking) onThinking('按你点名的能力直接执行：' + pointedHeadline(pointed).replace(/结果$/, ''));
+      if (onTool) { try { onTool({ name: pointed, args: Object.assign({ tool: pointed }, pArgs) }); } catch (_) {} }
+      const pr = await execTool(Object.assign({ tool: pointed }, pArgs), {
+        workspace: ws, runId: opts.runId, fetchText: opts.fetchText, settings, base, complete, signal, userText,
+      });
+      usedNames.add(pointed);
+      toolCount++;
+      try { noteSources(pr); } catch (_) {}
+      if (gate) { try { gate.note(pointed, pArgs, pr); } catch (_) {} }
+      if (onTool) { try { onTool({ name: pointed, args: Object.assign({ tool: pointed }, pArgs), result: pr }); } catch (_) {} }
+      const cap = toolResultCap > 0 ? Math.min(toolResultCap, 6000) : 6000;
+      const body = String((pr && pr.output) || '').slice(0, cap);
+      pointedDone = !!(pr && pr.ok);
+      pointedRunText = '工具：' + pointed + '\n参数：' + JSON.stringify(pArgs) + '\n'
+        + (pr && pr.ok ? '执行成功。\n' : '执行失败。\n') + body;
+      if (pointedDone) {
+        // 验收类工具的结果本身就是结论，直接把中文结果作为回答，不再让 9B 二次转述，
+        // 避免它拖长时间、空转或编造。
+        const human = '【' + pointedHeadline(pointed) + '】\n' + body;
+        if (onDelta) onDelta(human, human);
+        return { answer: human, tools: toolCount, usage: null, sources: [], localSources: [], memory: { compacted: 0 } };
+      }
+      messages.push({
+        role: 'user',
+        content: '【你点名的能力已经由系统直接执行，下面是真实结果】\n' + pointedRunText
+          + '\n\n请只根据上面这份真实结果写结论：程序有没有真的跑起来、图在哪、能不能交付。不要再调用别的工具重复做同一件事，也不要编造没出现的数字。',
+      });
+    } catch (e) {
+      messages.push({
+        role: 'user',
+        content: '【你点名的能力执行时出错】' + (e && e.message ? e.message : String(e)) + '\n请如实说明失败原因，不要编造成功。',
+      });
     }
   }
   const failSetting = Number(settings.toolFailLimit);
@@ -911,6 +1118,8 @@ async function runTurn(opts) {
     return formatLedgerGuard(ledgerTrace);
   }
   let contextGrowAttempts = 0;
+  // 闸门自动补做只给一次机会：拦下来 → 自己补跑验收 → 再下结论。
+  let gateRepaired = 0;
   for (let step = 0; step < maxSteps; step++) {
     let r;
     let allowedTools = null;
@@ -924,7 +1133,7 @@ async function runTurn(opts) {
         if (!grown || !grown.ok) break;
       }
       fitMessages(messages, settings, contextWindow());
-      const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit) ? 'none' : 'auto') : 'none';
+      const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit || (pointedDone && step === 0)) ? 'none' : 'auto') : 'none';
       const schemas = selectToolSchemas(settings, userText, messages.slice(-4), userContent)
         .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name));
       // 媒体转写是单一路径：只允许本轮 schema 里的工具，防止模型绕到 video_edit/read_file/run_command。
@@ -932,6 +1141,13 @@ async function runTurn(opts) {
       // 本地项目/媒体任务只允许本轮 schema 里的工具，防止模型绕到未暴露的联网、图片或视频工具。
       const scenario = intent.classify(userText || '');
       const localRestricted = scenario.localCode;
+      // 每步都刷新一次流程状态，模型才知道自己现在卡在哪一步、还差什么证据。
+      if (gate) {
+        try {
+          const gb = gate.promptBlock();
+          if (messages[0] && messages[0].role === 'system') messages[0].content = gb ? system + '\n\n' + gb : system;
+        } catch (_) {}
+      }
       if (agentMode && ((names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) || localRestricted)) {
         allowedTools = new Set(names);
       }
@@ -986,6 +1202,7 @@ async function runTurn(opts) {
         const key = toolKey(t);
         let result;
         if (!c.name) result = { ok: false, output: '模型返回了空工具名' };
+        else if (pointed && !usedNames.has(pointed) && c.name !== pointed) { result = { ok: false, output: '本轮用户点名要先调用工具 ' + pointed + '。不要先用 ' + c.name + ' 做准备工作，直接一次把 ' + pointed + ' 调起来，参数从用户这句话里取。' }; }
         else if (researchDone && PREFETCH_TOOLS.has(c.name)) { result = { ok: false, output: '本轮资料已由系统检索完成，请直接根据已提供的资料回答，不要再次搜索。' }; prefetchBlocked = true; }
         else if (usedTools.has(key) && (!REPEATABLE_TOOLS.has(c.name) || LOOP_SENSITIVE.has(c.name))) result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
         else {
@@ -1005,6 +1222,8 @@ async function runTurn(opts) {
         }
         noteSources(result);
         noteFail(t.tool, t, result);
+        if (gate) { try { gate.note(t.tool, t, result); } catch (_) {} }
+        try { projectMemory.learnFromTool(ws, settings, t.tool, t, result); } catch (_) {}
         if (result && result.ok) toolFails = 0; else toolFails++;
         messages.push({ role: 'tool', tool_call_id: c.id, content: String(result.output || '').slice(0, toolResultCap) });
         if (directToolResult && result && result.ok) {
@@ -1022,6 +1241,19 @@ async function runTurn(opts) {
     }
 
     const t = agentMode ? findTool(answer) : null;
+    // 伪标签空转：模型写了系统不认的 <<XXX:yyy>>，去掉标签后几乎没有实质内容。
+    // 不纠正就直接结束，等于白跑一整轮（实测单轮六分钟）。给它一次明确的格式纠正。
+    if (!t && agentMode && !pseudoTagTried && step < maxSteps - 1 && PSEUDO_TAG_ANY.test(answer)) {
+      const leftover = String(answer || '').replace(PSEUDO_TAG, '').trim();
+      if (leftover.length < 60) {
+        pseudoTagTried = true;
+        if (bestAnswer === answer) bestAnswer = '';
+        messages.push({ role: 'assistant', content: answer });
+        messages.push({ role: 'user', content: '你刚才写的是自造标签，系统不认，一个工具都没执行。要用工具就单独一行输出 JSON，例如 {"tool":"sandbox_doctor"}；不要写 <<...>> 这种标签。现在按这个格式重新发起一次。' });
+        answer = '';
+        continue;
+      }
+    }
     // 正文里编出了"工具返回"，但本轮一次工具都没真正执行：这是自述，不能当答案交付。
     // 给它一次纠正机会：要么真调工具，要么老实说做不了。只纠正一次，避免死循环。
     if (!t && agentMode && toolCount === 0 && !selfHealTried && (toolAssert.looksLikeToolOutput(answer) || toolAssert.claimsFileChange(answer))) {
@@ -1040,7 +1272,30 @@ async function runTurn(opts) {
       answer = '';
       continue;
     }
-    if (!t) break;
+    if (!t) {
+      // 流程闸门：真改过文件、却一次验收都没跑就说完成，不让它直接收尾。
+      // 同一轮里先让它自己补做一次；补完仍然不过关，末尾再把答案改写成“没过校验”。
+      if (agentMode && gate && !gateRepaired && answer && step < maxSteps - 2) {
+        let verdict = null;
+        try { verdict = gate.check(answer); } catch (_) {}
+        let st = null;
+        try { st = gate.stats ? gate.stats() : null; } catch (_) {}
+        // 两种没过都补做：说了改了但没落盘（no-write）、落盘了但没验收（no-verify）。
+        const fixable = verdict && !verdict.ok && (verdict.code === 'no-write' || verdict.code === 'no-verify');
+        if (fixable && (verdict.code === 'no-write' || (st && st.writes > 0))) {
+          gateRepaired = 1;
+          messages.push({ role: 'assistant', content: answer });
+          const hint = verdict.code === 'no-write'
+            ? '现在真的把改动落到文件上：用改文件工具一次改准，改完再把文件读回来确认内容真的变了，然后把真实结果写清楚。没改成不许说改成。'
+            : '现在就真的补做一次：跑测试、启动程序看画面、截图、核验安装包，任选一种真实做一遍，然后把真实结果写清楚。跑失败就如实说失败，不许写成通过。';
+          messages.push({ role: 'user', content: '【流程校验没过】' + verdict.reason + '\n' + verdict.missing + '\n' + hint });
+          answer = '';
+          if (onThinking) onThinking(verdict.code === 'no-write' ? '这一轮说改了却没落盘，先补做一次再下结论' : '这一轮改了东西但没验收，先补做一次再下结论');
+          continue;
+        }
+      }
+      break;
+    }
     if (researchDone && PREFETCH_TOOLS.has(t.tool.tool)) {
       answer = '';
       break;
@@ -1049,6 +1304,14 @@ async function runTurn(opts) {
     const clean = rmToolBlock(answer, t.raw);
     if (clean && onDelta) onDelta(clean, '');
     if (clean && !isProcessPlaceholder(clean) && clean.length > bestAnswer.length) bestAnswer = clean;
+    if (pointed && !usedNames.has(pointed) && t.tool.tool !== pointed) {
+      const blocked = { ok: false, output: '本轮用户点名要先调用工具 ' + pointed + '。不要先用 ' + t.tool.tool + ' 做准备，直接一次把 ' + pointed + ' 调起来，参数从用户这句话里取。' };
+      if (onTool) onTool({ name: t.tool.tool, args: t.tool, result: blocked });
+      messages.push({ role: 'assistant', content: answer });
+      messages.push({ role: 'user', content: '[工具结果]\n' + blocked.output });
+      answer = '';
+      continue;
+    }
     const key = toolKey(t.tool);
     if (usedTools.has(key) && (!REPEATABLE_TOOLS.has(t.tool.tool) || LOOP_SENSITIVE.has(t.tool.tool))) {
       const result = { ok: false, output: '重复工具调用已被拦截：' + key + '。请换一个操作或直接回答。' };
@@ -1074,6 +1337,8 @@ async function runTurn(opts) {
     }
     noteSources(result);
     noteFail(t.tool.tool, t.tool, result);
+    if (gate) { try { gate.note(t.tool.tool, t.tool, result); } catch (_) {} }
+    try { projectMemory.learnFromTool(ws, settings, t.tool.tool, t.tool, result); } catch (_) {}
     if (result && result.ok) toolFails = 0; else toolFails++;
     messages.push({ role: 'assistant', content: answer });
     messages.push({ role: 'user', content: '[工具结果]\n' + String(result.output || '').slice(0, toolResultCap) + '\n\n请根据结果继续，直接给最终答案；如果还需要工具，继续输出一行 JSON。' });
@@ -1145,6 +1410,13 @@ async function runTurn(opts) {
       if (onDelta) onDelta((answer ? answer + '\n\n' : '') + note, '\n\n' + note);
       answer = (answer ? answer + '\n\n' : '') + note;
     }
+  }
+  // 流程闸门：没有真写盘就不许说改好了，没有真验收就不许说完成或可交付。
+  if (gate) {
+    try {
+      const verdict = gate.check(answer);
+      if (!verdict.ok) answer = gate.rewrite(answer, verdict);
+    } catch (_) {}
   }
   const ledgerGuard = ledgerGuardAnswer();
   if (ledgerGuard) answer = ledgerGuard;
@@ -1247,6 +1519,6 @@ async function complete(base, messages, settings, signal) {  function cleanAnswe
   return content;
 }
 
-module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, paginateText, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult, hasMediaIntent, mediaCount, mediaNarration, autoCompleteMedia, looksLikeSimpleChat };
+module.exports = { runTurn, streamChat, complete, cleanPlaceholder, visibleStreamText, findTool, execTool, normMessages, fitMessages, TOOL_PROMPT, selectToolSchemas, toolKey, formatLedgerGuard, wantsRawToolResult, hasMediaIntent, mediaCount, mediaNarration, autoCompleteMedia, looksLikeSimpleChat, paginateText, rmToolBlock };
 
 

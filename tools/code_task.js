@@ -245,6 +245,7 @@ module.exports = {
 
     let verification = null;
     let currentFiles = files.slice();
+    let envMissing = false;
     const repairs = [];
     if (args.apply === true && applied.some(x => x.ok) && args.verify !== false) {
       if (!(ctx.settings && ctx.settings.allowCodeExec)) {
@@ -252,8 +253,13 @@ module.exports = {
       } else {
         const verifyOnce = async (label) => {
           const task = String(args.verify_task || 'test');
+          // 只产出一个入口文件时（脚本、小游戏、单文件程序），即使验收类型写的是 test，
+          // 也要退到“直接运行这个文件”来验，否则没有测试框架的项目永远判失败。
+          const singleRun = (task !== 'test' && task !== 'build' && task !== 'typecheck' && task !== 'lint')
+            ? ''
+            : (currentFiles.length === 1 ? suggestRunCommand(currentFiles) : '');
           const command = String(args.verify_command || '').trim()
-            || (task === 'run' || task === 'start' ? suggestRunCommand(currentFiles) : '');
+            || (task === 'run' || task === 'start' ? suggestRunCommand(currentFiles) : singleRun);
           const r = await project.run({
             task,
             command: command || undefined,
@@ -264,6 +270,10 @@ module.exports = {
         };
         try {
           verification = await verifyOnce('初次验收');
+          // 沙盒里没有这个解释器（python/node 未安装）时，再让修复子智能体改代码也没用，
+          // 只会白跑几轮重写文件。这里直接停手，并把“没验收成”的原因写在结果里。
+          envMissing = !!(verification && verification.code === 127 && /not found/i.test(String(verification.output || '')));
+          if (envMissing) trace.push('沙盒里没有验收所需的解释器，已跳过自动修复，避免空转重写文件');
         } catch (e) {
           trace.push('自动验收异常：' + e.message);
         }
@@ -271,7 +281,7 @@ module.exports = {
         // 4) 修复闭环：只依据真实失败输出修复，避免“生成完就算完成”。
         const rawLimit = args.repair_attempts != null ? Number(args.repair_attempts) : Number(ctx.settings && ctx.settings.codeTaskRepairAttempts);
         const repairLimit = Number.isFinite(rawLimit) ? Math.max(0, rawLimit) : 0;
-        if (verification && !verification.ok && verification.command && repairLimit > 0) {
+        if (verification && !verification.ok && verification.command && repairLimit > 0 && !envMissing) {
           for (let attempt = 1; attempt <= repairLimit; attempt++) {
             const feedback = clip(verification.output || '', cap);
             const currentSources = readSources(currentFiles.map(f => f.path), ws, cap);
@@ -338,6 +348,7 @@ module.exports = {
     else if (args.apply === true && appliedOk() === 0) out.push('未落地：写入阶段没有成功修改任何文件。');
     if (repairs.length) out.push('自动修复：' + repairs.map(x => '第 ' + x.attempt + ' 轮 ' + x.summary).join('；'));
     if (verification) out.push('自动验收（' + (verification.ok ? '通过' : '未通过') + '）：\n' + String(verification.output || '').slice(0, 6000));
+    if (envMissing) out.push('说明：文件已经写入工作区，但沙盒里没有验收所需的解释器（命令不存在），这一步没能真跑起来验证；建议在本机手动运行确认，或先在沙盒里装好对应运行时。');
     if (!args.apply) out.push('未写盘：如需落地，显式传 apply=true；建议先看 reviewer 的问题。');
     out.push('子智能体链路：\n' + trace.join('\n'));
 

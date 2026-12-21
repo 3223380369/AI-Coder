@@ -117,8 +117,22 @@ module.exports = {
     const containerLine = cplan && cplan.use
       ? '已启用（' + cplan.backend + ' · 镜像 ' + cplan.image + ' · ' + (cplan.network ? '允许联网' : '不联网') + ' · 只挂载工作区）'
       : '未启用（' + ((cplan && cplan.reason) || '未配置') + '）；当前使用工作区级沙盒：目录锁定、危险命令拦截、环境隔离';
+    // 沙盒里真跑一次，把“原生可用”和“靠回落本机”分开说：
+    // 只报本机可用会掩盖容器里缺解释器，模型会以为容器能跑。
+    const boxLines = [];
+    for (const cmd of ['python --version', 'node --version']) {
+      const label = cmd.split(' ')[0];
+      try {
+        const r = await sandbox.run(cmd, { workspace, timeout: 20, settings, tool: 'sandbox_doctor' });
+        const first = String((r && r.output) || '').split(/\r?\n/)[0];
+        if (r && r.ok && r.mode === 'host-fallback') boxLines.push(label + ' 容器里没有、靠回落本机执行（' + first + '）');
+        else if (r && r.ok) boxLines.push(label + ' 沙盒内原生可用（' + first + '）');
+        else boxLines.push(label + ' 沙盒里跑不了（' + String((r && r.output) || '').slice(0, 120) + '）');
+      } catch (e) { boxLines.push(label + ' 检测异常：' + ((e && e.message) || e)); }
+    }
     const notes = [
       '工作区：' + workspace,
+      '沙盒实测：' + boxLines.join(' ｜ '),
       'Android 构建链：' + (tc
         ? 'JDK ' + (tc.jdk ? tc.jdk.home : '未找到') + ' · SDK ' + (tc.sdk ? tc.sdk.home : '未找到') + ' · Gradle ' + (tc.wrapper || '未找到')
         : '检测失败'),

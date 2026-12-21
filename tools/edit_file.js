@@ -1,6 +1,7 @@
 'use strict';
 
 const store = require('../core/store');
+const textMatch = require('../core/text-match');
 
 function countOccurrences(hay, needle) {
   if (!needle) return 0;
@@ -42,17 +43,25 @@ module.exports = {
       return { ok: false, output: '读取失败：' + e.message };
     }
     const hits = countOccurrences(text, oldText);
-    if (hits === 0) {
-      return { ok: false, output: '没有找到原文。请先用 read_file 确认空白、缩进和换行是否完全一致；不要用近似文本。' };
+    // 精确找不到时，试一次“忽略空格与全半角差异”的宽松定位：唯一命中才用。
+    let loose = null;
+    if (hits === 0) loose = textMatch.looseFind(text, oldText);
+    if (hits === 0 && !loose) {
+      const near = textMatch.suggestLines(text, oldText).join('\n');
+      return { ok: false, output: '没有找到原文。请先用 read_file 确认空白、缩进和换行是否完全一致；不要用近似文本。' + (near ? '\n文件里最接近的几行（照抄这里的写法）：\n' + near : '') };
     }
     if (hits > 1 && args.replace_all !== true) {
       return { ok: false, output: '原文出现 ' + hits + ' 次。请补充上下文让它唯一，或显式设置 replace_all=true。' };
     }
     if (args.dry_run === true) {
-      return { ok: true, output: '试运行：匹配 ' + hits + ' 处，未写盘。' };
+      return { ok: true, output: '试运行：匹配 ' + (loose ? 1 : hits) + ' 处' + (loose ? '（忽略空格与全半角差异后命中）' : '') + '，未写盘。' };
     }
     let next;
-    if (args.replace_all === true) {
+    let note = '';
+    if (loose) {
+      next = text.slice(0, loose.start) + newText + text.slice(loose.end);
+      note = '（原文与文件里的空白/全半角写法不同，已按唯一位置替换）';
+    } else if (args.replace_all === true) {
       next = text.split(oldText).join(newText);
     } else {
       const at = text.indexOf(oldText);
@@ -67,7 +76,7 @@ module.exports = {
     const afterLines = next.split(/\r?\n/).length;
     return {
       ok: true,
-      output: '已替换 ' + hits + ' 处：' + rel + '（' + beforeLines + ' → ' + afterLines + ' 行）',
+      output: '已替换 ' + (loose ? 1 : hits) + ' 处：' + rel + '（' + beforeLines + ' → ' + afterLines + ' 行）' + note,
     };
   },
 };

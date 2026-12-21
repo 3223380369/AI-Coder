@@ -919,6 +919,29 @@ $('#btnPackTools').addEventListener('click', async () => {
   await refreshTools();
   toast(r && r.ok ? '工具包已更新 · ' + (r.count || 0) + ' 个' : '工具包下载失败：' + ((r && r.error) || '未知错误'));
 });
+// 项目记忆：看看记了什么、要不要清掉
+async function refreshMemoryBox() {
+  const box = $('#memoryBox');
+  if (!box) return;
+  let r = null;
+  try { r = await api.invoke('memory:list'); } catch (e) { box.textContent = '读取失败：' + (e.message || e); return; }
+  if (!r || !r.ok) { box.textContent = '读取失败：' + ((r && r.error) || '未知错误'); return; }
+  if (!r.count) { box.textContent = '这个项目还没有记下任何内容。'; return; }
+  const names = { goal: '目标', convention: '约定', file: '常用文件', command: '常用命令', fact: '事实' };
+  const groups = {};
+  for (const it of r.items) {
+    const k = names[it.kind] || '其他';
+    (groups[k] = groups[k] || []).push('- ' + it.text);
+  }
+  box.textContent = '共 ' + r.count + ' 条，更新于 ' + (r.updatedAt || '未知') + '\n\n' +
+    Object.keys(groups).map(k => k + '：\n' + groups[k].join('\n')).join('\n\n');
+}
+if ($('#btnMemoryShow')) $('#btnMemoryShow').addEventListener('click', refreshMemoryBox);
+if ($('#btnMemoryClear')) $('#btnMemoryClear').addEventListener('click', async () => {
+  const r = await api.invoke('memory:clear');
+  await refreshMemoryBox();
+  toast(r && r.ok ? '项目记忆已清空' : '清空失败：' + ((r && r.error) || '未知错误'));
+});
 $('#btnTaskLedger').addEventListener('click', async () => {
   const r = await api.invoke('ledger:list', 30);
   const box = $('#toolList');

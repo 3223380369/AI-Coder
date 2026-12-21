@@ -340,6 +340,18 @@ const DEFAULTS = {
   taskLedgerEnabled: true,
   taskLedgerInjectChars: 6000,
   taskLedgerDir: '',
+  // 项目记忆：把跨会话的约定、常用文件与命令记在本地，下次直接带上。
+  projectMemoryEnabled: true,
+  projectMemoryInjectChars: 3000,
+  projectMemoryMaxItems: 60,
+  projectMemoryDir: '',
+  // 界面设计规范：做页面、按钮、卡片时自动带上一套统一配色与尺度。
+  designGuideEnabled: true,
+  designGuideStyle: 'dark',
+  // 长任务时间预算（分钟）：0 表示不限；超了会停下来并如实说明没跑完。
+  p0MaxMinutes: 0,
+  // 知识库命中门槛：低于这个相关度就不往回答里塞引用，避免出现和问题无关的资料。
+  kbMinScore: 0.3,
 };
 
 module.exports = { DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST };

@@ -298,8 +298,21 @@ async function run(opts) {
   let feedback = '';
   let lastSignature = '';
   let stagnant = 0;
+  // 任务预算：整段长任务最多能跑多少分钟（0=不限）。
+  // 超了就停，并把“没跑完、因为超预算”如实写进结果，不假装收尾。
+  const budgetMinutes = Math.max(0, Number(settings.p0MaxMinutes) || 0);
+  const startedAt = Date.now();
+  let budgetExceeded = false;
 
   for (let round = 1; round <= maxRounds; round++) {
+    if (budgetMinutes > 0 && Date.now() - startedAt > budgetMinutes * 60000) {
+      budgetExceeded = true;
+      emit(onTool, 'p0-budget-' + round, '预算检查', { 上限分钟: budgetMinutes, 已用分钟: Math.round((Date.now() - startedAt) / 60000) }, {
+        ok: false,
+        output: '已超过任务时间预算 ' + budgetMinutes + ' 分钟，停止继续重试。可在设置里调大。',
+      });
+      break;
+    }
     setTrajectory(trajectory, '执行', 'running', '第 ' + round + ' 轮执行子智能体');
     trajectoryEvent(onTool, trajectory);
     const files = selectFiles(workspace, String(o.userText || '') + '\n' + plan.steps.join('\n'), fileLimitSetting > 0 ? fileLimitSetting : 0);
@@ -426,7 +439,14 @@ async function run(opts) {
   if (ok) setTrajectory(trajectory, '执行', 'done', '已产生真实文件改动');
   trajectory.status = ok ? 'done' : 'failed';
   trajectoryEvent(onTool, trajectory);
-  const answer = formatAnswer(o, plan, lastAudit || { changed: [], verification: { ok: false, command: '', code: null, output: '没有审计结果' } }, lastExec && lastExec.output, ledgerState);
+  let answer = formatAnswer(o, plan, lastAudit || { changed: [], verification: { ok: false, command: '', code: null, output: '没有审计结果' } }, lastExec && lastExec.output, ledgerState);
+  if (budgetExceeded) {
+    answer = '**这次没有跑完，是撞到时间预算了。**\n\n'
+      + '- 设置里的“长任务时间预算”是 ' + budgetMinutes + ' 分钟，实际已经用了 ' + Math.round((Date.now() - startedAt) / 60000) + ' 分钟。\n'
+      + '- 上面这些是已经真实做出来的部分，剩下的没做完，不能说完成。\n'
+      + '- 要继续就把预算调大，或者把任务拆小一点。\n\n'
+      + answer;
+  }
   return {
     ok,
     answer,
@@ -435,6 +455,7 @@ async function run(opts) {
     plan,
     audit: lastAudit,
     ledger: ledgerState,
+    budgetExceeded,
   };
 }
 

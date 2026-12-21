@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const store = require('../core/store');
+const textMatch = require('../core/text-match');
 
 function countOccurrences(hay, needle) {
   if (!needle) return 0;
@@ -50,6 +51,7 @@ module.exports = {
     const current = new Map();
     const original = new Map();
     const hitsByFile = new Map();
+    const looseFiles = new Set();
     const lineDelta = new Map();
     for (let idx = 0; idx < edits.length; idx++) {
       const e = edits[idx] || {};
@@ -69,14 +71,22 @@ module.exports = {
       }
       const text = current.get(rel);
       const hits = countOccurrences(text, oldText);
-      if (!hits) return { ok: false, output: '第 ' + (idx + 1) + ' 项在 ' + rel + ' 找不到 old；整批未写盘' };
+      let loose = null;
+      if (!hits) loose = textMatch.looseFind(text, oldText);
+      if (!hits && !loose) {
+        const near = textMatch.suggestLines(text, oldText).join('\n');
+        return { ok: false, output: '第 ' + (idx + 1) + ' 项在 ' + rel + ' 找不到 old；整批未写盘' + (near ? '\n文件里最接近的几行（照抄这里的写法，不要自己加空格或改字）：\n' + near : '') };
+      }
       if (hits > 1 && e.replace_all !== true) {
         return { ok: false, output: '第 ' + (idx + 1) + ' 项在 ' + rel + ' 出现 ' + hits + ' 次；请补充上下文让 old 唯一，或显式 replace_all=true。整批未写盘' };
       }
-      const next = e.replace_all === true ? text.split(oldText).join(newText)
-        : text.slice(0, text.indexOf(oldText)) + newText + text.slice(text.indexOf(oldText) + oldText.length);
+      const next = loose
+        ? text.slice(0, loose.start) + newText + text.slice(loose.end)
+        : (e.replace_all === true ? text.split(oldText).join(newText)
+          : text.slice(0, text.indexOf(oldText)) + newText + text.slice(text.indexOf(oldText) + oldText.length));
       if (next.length > writeCap) return { ok: false, output: rel + ' 修改后超过写入上限 ' + Math.round(writeCap / 1048576 * 10) / 10 + 'MB；整批未写盘' };
-      hitsByFile.set(rel, (hitsByFile.get(rel) || 0) + hits);
+      hitsByFile.set(rel, (hitsByFile.get(rel) || 0) + (loose ? 1 : hits));
+      if (loose) looseFiles.add(rel);
       lineDelta.set(rel, (lineDelta.get(rel) || 0) + lineCount(next) - lineCount(text));
       current.set(rel, next);
     }
@@ -85,7 +95,7 @@ module.exports = {
       const h = hitsByFile.get(rel) || 0;
       const d = lineDelta.get(rel) || 0;
       return '- ' + rel + '：' + h + ' 处，' + (d >= 0 ? '+' : '') + d + ' 行';
-    }).join('\n');
+    }).join('\n') + (looseFiles.size ? '\n（' + Array.from(looseFiles).join('、') + ' 的原文与文件里空白/全半角写法不同，已按唯一位置替换）' : '');
     if (args.dry_run === true) return { ok: true, output: '试运行通过，未写盘。\n' + report, files };
     const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
     const backups = [];

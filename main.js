@@ -153,7 +153,9 @@ function tzFor(text) {
   return { zone: 'Asia/Shanghai', label: 'Asia/Shanghai' };
 }
 function kbRefs(hits) {
-  return (hits || []).map((h, i) => ({
+  // 传进来的可能是还没 await 的检索结果或空值：引用列表坏了不该把整轮回答顶掉。
+  if (!Array.isArray(hits)) return [];
+  return hits.map((h, i) => ({
     n: 'K' + (i + 1),
     title: h.doc && h.doc.title || '未命名资料',
     source: h.doc && h.doc.source || '',
@@ -166,6 +168,7 @@ const runner = require('./core/runner');
 const media = require('./core/media');
 const toolbox = require('./core/toolbox');
 const taskLedger = require('./core/task-ledger');
+const projectMemory = require('./core/project-memory');
 
 app.setName('AI码匠');
 const gotLock = app.requestSingleInstanceLock();
@@ -614,6 +617,9 @@ function registerIpc() {
 
   ipcMain.handle('tools:list', () => toolbox.all().map(t => ({ name: t.name, description: t.description, source: t.source })));
   ipcMain.handle('ledger:list', (e, limit) => taskLedger.list(store.getSettings(), store.workspace(), limit));
+  ipcMain.handle('memory:list', () => projectMemory.list(store.workspace(), store.getSettings()));
+  ipcMain.handle('memory:clear', () => projectMemory.clear(store.workspace(), store.getSettings()));
+  ipcMain.handle('memory:forget', (e, kind, text) => projectMemory.forget(store.workspace(), store.getSettings(), kind, text));
   ipcMain.handle('ledger:status', (e, id) => {
     const r = taskLedger.status(id || null, store.getSettings(), store.workspace());
     if (!r.ok) return r;

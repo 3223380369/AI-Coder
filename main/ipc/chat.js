@@ -120,7 +120,7 @@ function registerChatIpc({
       }
       let kbHits = [];
       if (payload.useKb && s.useKb) {
-        const hits = kb.search(payload.text, embedBase(), 4);
+        const hits = await kb.search(payload.text, embedBase(), 4, Number(s.kbMinScore));
         kbHits = hits;
         if (hits.length) {
           extra += '\n\n[本地知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}${h.doc.source ? '（' + h.doc.source + '）' : ''}\n${h.text}`).join('\n\n')
