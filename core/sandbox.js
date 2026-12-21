@@ -41,15 +41,35 @@ const DANGEROUS = [
 
 const SECRET_ENV = /(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|COOKIE|SESSION)/i;
 
+// curl / wget 只在真要联网时才需要点头：查版本、看帮助都是本地自检，不该弹窗。
+// 例如 `curl --version | head -1 && git --version && jq --version` 这种探测命令，
+// 一弹确认就把整轮堵在那儿，用户还以为卡死了。
+const HTTP_FETCH = [/\bcurl(?:\.exe)?\b/i, /\bwget(?:\.exe)?\b/i];
 const NETWORK = [
-  /\bcurl(?:\.exe)?\b/i, /\bwget(?:\.exe)?\b/i, /\bInvoke-WebRequest\b/i,
-  /\bInvoke-RestMethod\b/i, /\bgit\s+(?:clone|fetch|pull|ls-remote|push)\b/i,
+  /\bInvoke-WebRequest\b/i,
+  /\bInvoke-RestMethod\b/i,
+  /\bgit\s+(?:clone|fetch|pull|ls-remote|push)\b/i,
   /\b(?:npm|pnpm|yarn)\s+(?:install|add|update|publish|login|ci)\b/i,
   /\b(?:pip|pip3|python|python3)\s+(?:-m\s+)?(?:pip\s+)?(?:install|download)\b/i,
   /\b(?:go|cargo)\s+(?:get|install|fetch|publish|mod\s+download)\b/i,
   /\bbundle\s+install\b/i,
   /\bcomposer\s+(?:install|require|update)\b/i,
 ];
+
+// 只做本地自检的下载器调用：只带版本/帮助参数，没有地址。
+function onlyLocalProbe(cmd) {
+  const re = /\b(curl|wget)(?:\.exe)?\b([^|;&\n]*)/gi;
+  let m;
+  let saw = false;
+  while ((m = re.exec(cmd))) {
+    saw = true;
+    const rest = String(m[2] || '').trim();
+    if (!rest) return false;                       // 光写 curl，行为不确定，按联网处理
+    const localOnly = /^(?:-{1,2}(?:version|help|manual)\b|-V\b)/i.test(rest) && !/https?:\/\//i.test(rest);
+    if (!localOnly) return false;
+  }
+  return saw;
+}
 
 function norm(p) {
   return process.platform === 'win32' ? String(p).toLowerCase() : String(p);
@@ -115,22 +135,22 @@ function guard(command, root, settings, opts) {
     return { ok: false, error: '命令不能使用 .. 跳出工作区' };
   }
   if (settings && settings.sandboxBlockNetwork !== false) {
-    for (const re of NETWORK) {
-      if (re.test(cmd)) {
-        // 三态：先问用户 / 直接拦死 / 放行。默认先问，避免“一放开就全放开”。
-        const askFirst = settings.sandboxNetworkAsk !== false;
-        const approved = !!(opts && opts.networkApproved);
-        if (askFirst && !approved) {
-          return {
-            ok: false,
-            needsNetworkApproval: true,
-            networkCommand: cmd,
-            error: '这条命令要联网下载或安装东西，需要你先确认',
-          };
-        }
-        if (!askFirst) {
-          return { ok: false, error: '沙盒已拦截联网/安装命令；确需联网请在设置里关闭“拦截常见联网命令”。命中：' + cmd.slice(0, 100) };
-        }
+    const httpHit = HTTP_FETCH.some(re => re.test(cmd)) && !onlyLocalProbe(cmd);
+    const otherHit = NETWORK.find(re => re.test(cmd));
+    if (httpHit || otherHit) {
+      // 三态：先问用户 / 直接拦死 / 放行。默认先问，避免“一放开就全放开”。
+      const askFirst = settings.sandboxNetworkAsk !== false;
+      const approved = !!(opts && opts.networkApproved);
+      if (askFirst && !approved) {
+        return {
+          ok: false,
+          needsNetworkApproval: true,
+          networkCommand: cmd,
+          error: '这条命令要联网下载或安装东西，需要你先确认',
+        };
+      }
+      if (!askFirst) {
+        return { ok: false, error: '沙盒已拦截联网/安装命令；确需联网请在设置里关闭“拦截常见联网命令”。命中：' + cmd.slice(0, 100) };
       }
     }
   }
