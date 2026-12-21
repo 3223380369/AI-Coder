@@ -95,7 +95,7 @@ public class SettingsView extends LinearLayout {
     private static final String[] PAGE_TITLES = {
             "设置", "模型与推理", "联网研究", "音频与附件",
             "运行环境", "日志与自检", "数据与清理", "关于", "知识库", "子智能体", "API 服务",
-            "备份与恢复", "模型文件管理"};
+            "备份与恢复", "模型文件管理", "生成与媒体"};
 
     private final Context ctx;
     private final Prefs prefs;
@@ -107,7 +107,7 @@ public class SettingsView extends LinearLayout {
     private TextView saveTop;
 
     // 页面容器（0 总览，1..8 二级页）
-    private final View[] pages = new View[13];
+    private final View[] pages = new View[14];
     private int curPage = 0;
 
     // 总览卡片副标题（保存后要刷）
@@ -126,6 +126,14 @@ public class SettingsView extends LinearLayout {
     private EditText ttsRateEt;
     private CheckBox attachCb;
     private CheckBox audioNativeCb;
+    // 生成与媒体（出图）
+    private CheckBox imageCb;
+    private EditText imageWEt;
+    private EditText imageHEt;
+    private EditText imageApiEt;
+    private EditText imageKeyEt;
+    private TextView imageTestOut;
+    private volatile boolean imageTestBusy = false;
     // 打开设置页时的多媒体开关快照：保存时如果这几项变了，必须卸载模型重挂投影器，
     // 否则 mtmd 还挂着旧文件，用户会以为“改了没生效”。
     private boolean origVision, origAudioNative;
@@ -282,6 +290,7 @@ public class SettingsView extends LinearLayout {
             case 10: return buildHttpPage();
             case 11: return buildBackupPage();
             case 12: return buildModelMgrPage();
+            case 13: return buildImagePage();
             default: return buildHub();
         }
     }
@@ -454,6 +463,7 @@ public class SettingsView extends LinearLayout {
         navCard(body, "🔌", "API 服务", "把手机模型开成 Ollama / OpenAI 兼容接口", 10);
         navCard(body, "💾", "备份与恢复", "配置 + 会话 + 模型清单，一键导出/导入", 11);
         navCard(body, "🗂", "模型文件管理", "看清每个文件的体积与角色，设主模型 / 删除", 12);
+        navCard(body, "🎨", "生成与媒体", "手机出图（在线通道）、尺寸、自定义接口", 13);
         navCard(body, "📚", "知识库（RAG）", "把工作区文档建成向量索引，提问时自动引用", 8);
         navCard(body, "🎧", "音频与附件", "本地转写、系统朗读、原生音频、📎 附件", 3);
         navCard(body, "🧪", "运行环境", "Linux 沙箱装 Node/gcc、网络诊断", 4);
@@ -1811,6 +1821,76 @@ public class SettingsView extends LinearLayout {
         return body;
     }
 
+    // ---------------------------------------------------------------- 二级：生成与媒体
+
+    /**
+     * 手机端出图：不搞本地扩散（那套要几 GB 模型和显卡，手机跑不动），
+     * 走电脑版也有的在线通道。想换成自己的服务，把接口模板填进来即可。
+     */
+    private LinearLayout buildImagePage() {
+        LinearLayout body = newBody();
+        body.addView(groupLabel("出图"));
+        imageCb = check("允许 AI 出图（对话里遇到「画一张…」会真的生成图片）",
+                prefs.b("image_gen_on", true));
+        body.addView(imageCb);
+        body.addView(hint("生成结果保存在工作区，文件名形如 image-20261222-101500.jpg。"
+                + "手机不做本地扩散：那需要几 GB 权重和显卡，比不过电脑；这里走在线通道，和电脑版的在线出图是同一套地址。"));
+        body.addView(groupLabel("尺寸"));
+        imageWEt = fieldGroup(body, "宽（256–2048）", String.valueOf(prefs.i("image_w", 768)),
+                InputType.TYPE_CLASS_NUMBER);
+        imageHEt = fieldGroup(body, "高（256–2048）", String.valueOf(prefs.i("image_h", 768)),
+                InputType.TYPE_CLASS_NUMBER);
+        body.addView(groupLabel("接口"));
+        body.addView(hint("留空用默认在线服务（免密，速度一般）。要换自己的服务，填一个带占位符的地址，"
+                + "支持 {prompt} {width} {height} {seed} 四个占位符，例如：\n"
+                + "https://你的服务/imagine?q={prompt}&w={width}&h={height}"));
+        imageApiEt = fieldGroup(body, "接口模板（留空＝默认在线服务）",
+                prefs.str("image_api_base", ""), InputType.TYPE_TEXT_VARIATION_URI);
+        imageKeyEt = fieldGroup(body, "访问令牌（没有就留空）",
+                prefs.str("image_api_key", ""), InputType.TYPE_CLASS_TEXT);
+        body.addView(groupLabel("试一张"));
+        LinearLayout r = new LinearLayout(ctx);
+        r.setOrientation(HORIZONTAL);
+        r.addView(button("🎨 生成测试图", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runImageTest();
+            }
+        }));
+        body.addView(r);
+        imageTestOut = hint("还没试过。点上面的按钮会真的生成一张图，并告诉你存到哪。");
+        body.addView(imageTestOut);
+        return body;
+    }
+
+    /** 现场出一张图：不是假装成功，失败会把接口原话贴出来。 */
+    private void runImageTest() {
+        if (imageTestBusy || imageTestOut == null) return;
+        imageTestBusy = true;
+        imageTestOut.setText("正在出图…（首次可能要十几秒）");
+        saveAll();
+        final Prefs p = prefs;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Workspace w = new Workspace(ctx);
+                final ImageGen.Result r = ImageGen.generate(w, p, "a small red apple on a white desk, soft light");
+                imageTestOut.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        imageTestBusy = false;
+                        if (r.ok) {
+                            imageTestOut.setText("出图成功：" + r.file + "（" + Math.max(1, r.bytes / 1024)
+                                    + " KB），已存到工作区。");
+                        } else {
+                            imageTestOut.setText("出图失败：" + r.error);
+                        }
+                    }
+                });
+            }
+        }, "image-test").start();
+    }
+
     // ---------------------------------------------------------------- 二级：模型管理
 
     private LinearLayout modelListBox;
@@ -2605,6 +2685,12 @@ public class SettingsView extends LinearLayout {
             if (base.length() > 0 && !base.startsWith("http")) base = "http://" + base;
             prefs.setStr("searx_base", base);
         }
+        // 生成与媒体（出图）
+        if (imageCb != null) prefs.setB("image_gen_on", imageCb.isChecked());
+        if (imageWEt != null) prefs.setI("image_w", ImageGen.clampSize(parseInt(imageWEt, prefs.i("image_w", 768))));
+        if (imageHEt != null) prefs.setI("image_h", ImageGen.clampSize(parseInt(imageHEt, prefs.i("image_h", 768))));
+        if (imageApiEt != null) prefs.setStr("image_api_base", imageApiEt.getText().toString().trim());
+        if (imageKeyEt != null) prefs.setStr("image_api_key", imageKeyEt.getText().toString().trim());
         // 多媒体开关/投影器路径改了：立刻卸载模型，下一次提问会按新设置重新挂。
         boolean mediaChanged = origVision != prefs.visionOn()
                 || origAudioNative != prefs.audioNative()

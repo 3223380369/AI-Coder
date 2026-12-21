@@ -1,0 +1,170 @@
+package com.codeagent.local;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.Random;
+
+/**
+ * 手机端出图。电脑版有本地扩散，手机跑不动那套大模型，所以这里对齐的是电脑版也有的「在线通道」：
+ * 默认走免密的在线出图服务，也可以在设置里填自己的接口模板（含 {prompt}/{width}/{height}/{seed} 占位符）和令牌。
+ * 不做本地降级示意图——画不出来就如实说画不出来，不拿占位图冒充。
+ */
+public class ImageGen {
+
+    public static final String DEF_BASE = "https://image.pollinations.ai/prompt/{prompt}?width={width}&height={height}&seed={seed}&nologo=true";
+
+    public static class Result {
+        public boolean ok;
+        public String file = "";
+        public long bytes;
+        public String error = "";
+        public String url = "";
+    }
+
+    public static int clampSize(int v) {
+        if (v <= 0) return 768;
+        if (v < 256) return 256;
+        if (v > 2048) return 2048;
+        return v;
+    }
+
+    /** 设置里填的模板；留空用默认在线服务。 */
+    public static String template(Prefs p) {
+        String t = p.str("image_api_base", "").trim();
+        return t.length() == 0 ? DEF_BASE : t;
+    }
+
+    public static String buildUrl(Prefs p, String prompt, int w, int h, long seed) {
+        String t = template(p);
+        String enc;
+        try {
+            enc = URLEncoder.encode(prompt, "UTF-8");
+        } catch (Exception e) {
+            enc = prompt.replace(" ", "%20");
+        }
+        return t.replace("{prompt}", enc)
+                .replace("{width}", String.valueOf(w))
+                .replace("{height}", String.valueOf(h))
+                .replace("{seed}", String.valueOf(seed));
+    }
+
+    public static Result generate(Workspace ws, Prefs p, String prompt) {
+        Result r = new Result();
+        if (!p.b("image_gen_on", true)) {
+            r.error = "出图功能已在设置里关掉";
+            return r;
+        }
+        String pt = prompt == null ? "" : prompt.trim();
+        if (pt.length() == 0) {
+            r.error = "提示词是空的";
+            return r;
+        }
+        if (pt.length() > 1800) pt = pt.substring(0, 1800);
+
+        int w = clampSize(p.i("image_w", 768));
+        int h = clampSize(p.i("image_h", 768));
+        long seed = new Random().nextInt(2000000000);
+        String url = buildUrl(p, pt, w, h, seed);
+        r.url = url;
+
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(new Date());
+        String name = "image-" + stamp + ".jpg";
+        File out = ws.resolve(name);
+        if (out == null) {
+            r.error = "文件名不合法";
+            return r;
+        }
+
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL(url);
+            c = (HttpURLConnection) u.openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(120000);
+            c.setRequestProperty("User-Agent", Util.UA);
+            String key = p.str("image_api_key", "").trim();
+            if (key.length() > 0) c.setRequestProperty("Authorization", "Bearer " + key);
+            int code = c.getResponseCode();
+            if (code != 200) {
+                String body = readText(c.getErrorStream(), 300);
+                r.error = "接口返回 " + code + (body.length() > 0 ? "：" + body : "");
+                return r;
+            }
+            String type = String.valueOf(c.getContentType());
+            InputStream in = c.getInputStream();
+            long n = copy(in, out);
+            if (n < 512) {
+                out.delete();
+                r.error = "返回内容太小（" + n + " 字节），不像一张图";
+                return r;
+            }
+            r.ok = true;
+            r.file = name;
+            r.bytes = n;
+            if (type.toLowerCase(Locale.US).startsWith("image/")) {
+                // 服务端给的是 JPEG/PNG 都可能，按内容类型纠正后缀
+                if (type.toLowerCase(Locale.US).contains("png") && name.endsWith(".jpg")) {
+                    File png = ws.resolve(name.substring(0, name.length() - 4) + ".png");
+                    if (png != null && out.renameTo(png)) {
+                        r.file = png.getName();
+                    }
+                }
+            }
+            return r;
+        } catch (Exception e) {
+            r.error = "连接失败：" + e.getMessage();
+            return r;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static long copy(InputStream in, File out) throws Exception {
+        OutputStream os = new java.io.FileOutputStream(out);
+        long n = 0;
+        try {
+            byte[] buf = new byte[16384];
+            int k;
+            while ((k = in.read(buf)) > 0) {
+                os.write(buf, 0, k);
+                n += k;
+            }
+        } finally {
+            try {
+                os.close();
+            } catch (Exception ignored) {
+            }
+            try {
+                in.close();
+            } catch (Exception ignored) {
+            }
+        }
+        return n;
+    }
+
+    private static String readText(InputStream in, int cap) {
+        if (in == null) return "";
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int k;
+            while ((k = in.read(buf)) > 0 && bo.size() < cap) bo.write(buf, 0, k);
+            return new String(bo.toByteArray(), "UTF-8").replaceAll("\\s+", " ").trim();
+        } catch (Exception e) {
+            return "";
+        } finally {
+            try {
+                in.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+}
