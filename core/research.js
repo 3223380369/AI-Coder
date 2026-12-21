@@ -7,6 +7,7 @@ const path = require('path');
 const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, normalizeQuery, searchUrl, clipText, queryTerms, offTopic, noisyTitle } = require('./research-text');
 const { searchSource } = require('./research-engines');
 const { financeItems, weatherItems } = require('./research-realtime');
+const renderFetch = require('./render-fetch');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const SOURCE_NAMES = {
@@ -535,8 +536,23 @@ async function collect(question, opts) {
       const html = await opts.fetchText(it.url, fetchChars);
       const x = extractText(html, it.url);
       text = x.text; pageTitle = x.title;
+      // 靠脚本渲染的页面，静态取回来只有半空壳子。开关打开时再走一遍无头浏览器。
+      if (String(text || '').replace(/\s+/g, '').length < renderFetch.minChars(settings)) {
+        const rr = await renderFetch.rescue(it.url, text, { settings });
+        if (rr && rr.ok && rr.text) {
+          ledger.issues.push('静态正文只有 ' + (rr.from || 0) + ' 字，已用无头浏览器补回 ' + rr.to + ' 字：' + host);
+          text = rr.text;
+        } else if (rr && !rr.ok && !rr.skipped) {
+          ledger.issues.push('无头浏览器兜底失败（' + host + '）：' + (rr.error || '未知原因'));
+        }
+      }
     } catch (err) {
       ledger.issues.push('抓取失败：' + host + '（' + err.message + '）');
+      const rr = await renderFetch.rescue(it.url, text, { settings }).catch(() => null);
+      if (rr && rr.ok && rr.text) {
+        ledger.issues.push('直接抓取失败，已改用无头浏览器取回正文：' + host);
+        text = rr.text;
+      }
     }
     return { it, text, pageTitle };
   });

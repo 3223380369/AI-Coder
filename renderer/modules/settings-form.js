@@ -305,6 +305,11 @@ function fillSettings() {
   if ($('#setContainerBackend')) $('#setContainerBackend').value = s.sandboxContainerBackend || 'auto';
   if ($('#setContainerImage')) $('#setContainerImage').value = s.sandboxContainerImage || '';
   if ($('#setContainerNetwork')) $('#setContainerNetwork').checked = s.sandboxContainerNetwork === true;
+  if ($('#setRenderFetch')) $('#setRenderFetch').checked = s.renderFetchEnabled === true;
+  if ($('#setRenderFetchImage')) $('#setRenderFetchImage').value = s.renderFetchImage || 'lightpanda/browser:nightly';
+  if ($('#setRenderFetchMirror')) $('#setRenderFetchMirror').value = s.renderFetchMirror == null ? 'docker.1ms.run' : s.renderFetchMirror;
+  if ($('#setRenderFetchMinChars')) $('#setRenderFetchMinChars').value = s.renderFetchMinChars == null ? 600 : s.renderFetchMinChars;
+  if ($('#setRenderFetchTimeout')) $('#setRenderFetchTimeout').value = s.renderFetchTimeoutSec == null ? 90 : s.renderFetchTimeoutSec;
   if ($('#setContainerArgs')) $('#setContainerArgs').value = s.sandboxContainerArgs || '';
   $('#setCodeTimeout').value = s.codeTimeoutSec || 120;
   $('#setTestTimeout').value = s.testTimeoutSec || 900;
@@ -637,6 +642,11 @@ function collectSettings() {
     sandboxContainerImage: $('#setContainerImage') ? $('#setContainerImage').value.trim() : '',
     sandboxContainerNetwork: $('#setContainerNetwork') ? $('#setContainerNetwork').checked : false,
     sandboxContainerArgs: $('#setContainerArgs') ? $('#setContainerArgs').value.trim() : '',
+    renderFetchEnabled: $('#setRenderFetch') ? $('#setRenderFetch').checked : false,
+    renderFetchImage: $('#setRenderFetchImage') ? ($('#setRenderFetchImage').value.trim() || 'lightpanda/browser:nightly') : 'lightpanda/browser:nightly',
+    renderFetchMirror: $('#setRenderFetchMirror') ? $('#setRenderFetchMirror').value.trim() : '',
+    renderFetchMinChars: $('#setRenderFetchMinChars') ? (Math.max(1, Number($('#setRenderFetchMinChars').value) || 600)) : 600,
+    renderFetchTimeoutSec: $('#setRenderFetchTimeout') ? (Math.max(10, Number($('#setRenderFetchTimeout').value) || 90)) : 90,
     codeTimeoutSec: Number($('#setCodeTimeout').value) || 120,
     testTimeoutSec: Number($('#setTestTimeout').value) || 900,
     codeTaskRepairAttempts: Math.max(0, Number($('#setCodeTaskRepairAttempts').value) || 0),

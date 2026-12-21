@@ -219,6 +219,24 @@ async function prepareDistro(distro, progress) {
     return { ok: false, error: '容器引擎放置失败：' + (setup.stderr || setup.stdout || '').slice(-300) };
   }
 
+  // 发行版本身也要有根证书，否则 docker pull 会报 x509。之前这台机器就是手工补的，
+  // 换机器必须自动补，不然联网拉镜像一律失败。
+  const toolsWsl = winToWsl(assetPath(TOOL_DEB_DIR));
+  const certs = await runScript(distro, [
+    'if [ -s /etc/ssl/certs/ca-certificates.crt ]; then echo certs-ok; exit 0; fi',
+    'if ls ' + toolsWsl + '/ca-certificates_*.deb >/dev/null 2>&1; then',
+    '  dpkg -i ' + toolsWsl + '/ca-certificates_*.deb >/dev/null 2>&1 || true',
+    '  dpkg --configure -a >/dev/null 2>&1 || true',
+    '  command -v update-ca-certificates >/dev/null 2>&1 && update-ca-certificates >/dev/null 2>&1 || true',
+    'fi',
+    'test -s /etc/ssl/certs/ca-certificates.crt && echo certs-ok || echo certs-missing',
+  ].join('\n'), 180000);
+  if (!/certs-ok/.test(certs.stdout || '')) {
+    progress && progress('根证书没装好：容器能跑，但联网拉镜像会失败');
+  } else {
+    progress && progress('根证书就绪');
+  }
+
   progress && progress('容器引擎已就位，启动守护进程');
   const start = await runScript(distro, [
     'mkdir -p /var/log',

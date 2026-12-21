@@ -214,6 +214,12 @@ const DEFAULTS = {
   sandboxContainerArgs: '',
   sandboxMaxCodeKb: 1024,
   sandboxMaxArgs: 50,
+  // 动态网页兜底抓取：默认关，开了之后首次使用时联网拉取无头浏览器镜像（不随包）。
+  renderFetchEnabled: false,
+  renderFetchImage: 'lightpanda/browser:nightly',
+  renderFetchMirror: 'docker.1ms.run',
+  renderFetchMinChars: 600,
+  renderFetchTimeoutSec: 90,
   apkProjectDir: '',
   apkTask: 'assembleDebug',
   apkBuildTimeoutSec: 1800,

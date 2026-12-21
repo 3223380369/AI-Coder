@@ -1386,6 +1386,50 @@ $('#btnAcceptance').addEventListener('click', async () => {
     hint.textContent = '验收失败';
   }
 });
+$('#btnRenderFetchPull').addEventListener('click', async () => {
+  const out = $('#renderFetchOut'), hint = $('#renderFetchHint');
+  out.textContent = '';
+  out.classList.remove('hidden');
+  hint.textContent = '正在拉取镜像…（约 150MB，第一次要等一会）';
+  const lines = [];
+  const off = api.on('renderFetch:pullLog', (m) => {
+    lines.push(String(m));
+    out.textContent = lines.join('\n');
+  });
+  try {
+    const r = await api.invoke('renderFetch:pull');
+    if (r && r.logs && r.logs.length && !lines.length) out.textContent = r.logs.join('\n');
+    if (r && r.ok) {
+      hint.textContent = '镜像已就绪：' + (r.image || '');
+      toast('兜底浏览器已准备好');
+    } else {
+      hint.textContent = (r && r.error) || '拉取失败，见下方日志';
+    }
+  } catch (e) {
+    hint.textContent = '拉取失败：' + e.message;
+  } finally {
+    try { off(); } catch (_) {}
+  }
+});
+$('#btnRenderFetchTest').addEventListener('click', async () => {
+  const out = $('#renderFetchOut'), hint = $('#renderFetchHint');
+  out.textContent = '';
+  out.classList.remove('hidden');
+  hint.textContent = '正在用兜底浏览器抓取示例页面…';
+  try {
+    const r = await api.invoke('renderFetch:test', 'https://quotes.toscrape.com/js/');
+    if (r && r.ok) {
+      const text = String(r.text || '');
+      out.textContent = '地址：' + r.url + '\n耗时：' + (r.ms || 0) + ' 毫秒\n正文 ' + text.length + ' 字\n\n' + text.slice(0, 1200);
+      hint.textContent = '抓到 ' + text.length + ' 字，说明兜底可用';
+    } else {
+      out.textContent = (r && r.error) || '抓取失败';
+      hint.textContent = (r && r.error) || '抓取失败';
+    }
+  } catch (e) {
+    hint.textContent = '试抓失败：' + e.message;
+  }
+});
 $('#btnContainerProvision').addEventListener('click', async () => {
   const out = $('#containerProvisionOut'), hint = $('#containerProvisionHint');
   out.textContent = '';

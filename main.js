@@ -35,6 +35,7 @@ const toolchains = require('./core/toolchains');
 const resources = require('./core/resources');
 const container = require('./core/container');
 const containerProvision = require('./core/container-provision');
+const renderFetch = require('./core/render-fetch');
 const acceptance = require('./core/acceptance');
 const paths = require('./core/paths');
 const orchestrator = require('./core/orchestrator');
@@ -668,6 +669,35 @@ function registerIpc() {
       return Object.assign({ logs }, r);
     } catch (err) {
       return { ok: false, error: '容器自备失败：' + err.message };
+    }
+  });
+  ipcMain.handle('renderFetch:status', async () => {
+    try {
+      return await renderFetch.status(store.getSettings());
+    } catch (e) {
+      return { ok: false, error: '兜底浏览器状态检查失败：' + e.message };
+    }
+  });
+  ipcMain.handle('renderFetch:pull', async (e) => {
+    try {
+      const logs = [];
+      const r = await renderFetch.ensureImage(store.getSettings(), (m) => {
+        logs.push(m);
+        try { e.sender.send('renderFetch:pullLog', m); } catch (_) {}
+      });
+      return Object.assign({ logs }, r);
+    } catch (err) {
+      return { ok: false, error: '拉取兜底浏览器镜像失败：' + err.message };
+    }
+  });
+  ipcMain.handle('renderFetch:test', async (e, url) => {
+    try {
+      const s = store.getSettings();
+      const target = String(url || '').trim() || 'https://example.com';
+      const r = await renderFetch.fetchPage(target, { settings: s, force: true });
+      return Object.assign({ url: target }, r);
+    } catch (err) {
+      return { ok: false, error: '试抓失败：' + err.message };
     }
   });
   ipcMain.handle('app:acceptance', async () => {
