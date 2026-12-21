@@ -243,7 +243,17 @@ function registerChatIpc({
       receipts.begin(runId, {
         workspace: store.workspace(),
         mode: payload.agentMode === false ? 'chat' : 'agent',
-        model: (s && (s.model || s.modelPath)) || '',
+        // 收据上要写清这一轮到底用的哪个模型：优先正在跑的那个，没加载就写设置里选定的主模型。
+        model: (() => {
+          try {
+            const svc = getChatSvc && getChatSvc();
+            const live = svc && svc.info ? String(svc.info().model || '').trim() : '';
+            if (live) return path.basename(live);
+          } catch (_) {}
+          const local = String((s && s.chatModel) || '').trim();
+          if (local) return path.basename(local);
+          return String((s && s.remoteModel) || '').trim();
+        })(),
         text: payload.text,
       });
       let heavyUnloaded = false;
