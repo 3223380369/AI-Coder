@@ -27,6 +27,10 @@ public class ImageGen {
         public long bytes;
         public String error = "";
         public String url = "";
+        /** local = 手机本地扩散模型；online = 在线通道。 */
+        public String via = "online";
+        /** 附加说明：比如指定了自动、本地失败后回落在线，这里写清为什么回落。 */
+        public String note = "";
     }
 
     public static int clampSize(int v) {
@@ -62,6 +66,34 @@ public class ImageGen {
             r.error = "出图功能已在设置里关掉";
             return r;
         }
+        String pt0 = prompt == null ? "" : prompt.trim();
+        if (pt0.length() == 0) {
+            r.error = "提示词是空的";
+            return r;
+        }
+        // 先看用户选的路子：自动 = 本地能跑就跑本地，跑不了才走在线；本地 = 只跑本地；在线 = 只走在线。
+        String eng = p.str("image_engine", "auto").trim();
+        boolean localReady = ImageLocal.available(p);
+        String localWhy = "";
+        if ("local".equals(eng)) {
+            return ImageLocal.generate(ws, p, pt0);
+        }
+        if ("auto".equals(eng) && localReady) {
+            Result lr = ImageLocal.generate(ws, p, pt0);
+            if (lr.ok) return lr;
+            localWhy = lr.error;
+        } else if ("auto".equals(eng)) {
+            localWhy = ImageLocal.ready(p);
+        }
+        Result online = generateOnline(ws, p, pt0);
+        if (online.ok && localWhy != null && localWhy.length() > 0) {
+            online.note = "这次走的是在线通道：" + localWhy;
+        }
+        return online;
+    }
+
+    private static Result generateOnline(Workspace ws, Prefs p, String prompt) {
+        Result r = new Result();
         String pt = prompt == null ? "" : prompt.trim();
         if (pt.length() == 0) {
             r.error = "提示词是空的";

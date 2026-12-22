@@ -13,6 +13,8 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -134,6 +136,15 @@ public class SettingsView extends LinearLayout {
     private EditText imageKeyEt;
     private TextView imageTestOut;
     private volatile boolean imageTestBusy = false;
+    private RadioGroup imageEngineRg;
+    private EditText imageLocalModelEt;
+    private EditText imageLocalVaeEt;
+    private EditText imageLocalStepsEt;
+    private EditText imageLocalThreadsEt;
+    private EditText imageLocalSamplerEt;
+    private EditText imageLocalNegativeEt;
+    private EditText imageLocalTimeoutEt;
+    private TextView imageLocalState;
     // 打开设置页时的多媒体开关快照：保存时如果这几项变了，必须卸载模型重挂投影器，
     // 否则 mtmd 还挂着旧文件，用户会以为“改了没生效”。
     private boolean origVision, origAudioNative;
@@ -1833,14 +1844,65 @@ public class SettingsView extends LinearLayout {
         imageCb = check("允许 AI 出图（对话里遇到「画一张…」会真的生成图片）",
                 prefs.b("image_gen_on", true));
         body.addView(imageCb);
-        body.addView(hint("生成结果保存在工作区，文件名形如 image-20261222-101500.jpg。"
-                + "手机不做本地扩散：那需要几 GB 权重和显卡，比不过电脑；这里走在线通道，和电脑版的在线出图是同一套地址。"));
+        body.addView(hint("生成结果保存在工作区。电脑版那条线这里都有：本地扩散引擎随安装包一起进，"
+                + "模型自己放；在线通道留作备用。手机性能不设限——步数、线程、尺寸、超时全部按你填的来跑。"));
+        body.addView(groupLabel("走哪条路"));
+        imageEngineRg = new RadioGroup(ctx);
+        imageEngineRg.setOrientation(RadioGroup.HORIZONTAL);
+        String[] labels = {"自动（本地优先）", "只走本地", "只走在线"};
+        String[] vals = {"auto", "local", "online"};
+        String cur = prefs.str("image_engine", "auto");
+        for (int i = 0; i < labels.length; i++) {
+            RadioButton rb = new RadioButton(ctx);
+            rb.setText(labels[i]);
+            rb.setId(7300 + i);
+            rb.setTag(vals[i]);
+            rb.setTextSize(12.5f);
+            rb.setChecked(vals[i].equals(cur));
+            imageEngineRg.addView(rb);
+        }
+        body.addView(imageEngineRg);
+
+        body.addView(groupLabel("本地扩散"));
+        imageLocalModelEt = fieldGroup(body, "模型文件绝对路径（.safetensors / .ckpt / .gguf；留空则自动在 models 目录里找）",
+                prefs.str("image_local_model", ""), InputType.TYPE_TEXT_VARIATION_URI);
+        imageLocalVaeEt = fieldGroup(body, "外挂 VAE 路径（可留空，模型自带就够）",
+                prefs.str("image_local_vae", ""), InputType.TYPE_TEXT_VARIATION_URI);
+        imageLocalStepsEt = fieldGroup(body, "步数（按需填，不设上限）",
+                String.valueOf(prefs.i("image_local_steps", 20)), InputType.TYPE_CLASS_NUMBER);
+        imageLocalThreadsEt = fieldGroup(body, "线程数（0＝由引擎按机器自己定）",
+                String.valueOf(prefs.i("image_local_threads", 0)), InputType.TYPE_CLASS_NUMBER);
+        imageLocalSamplerEt = fieldGroup(body, "采样器（留空用引擎默认，例如 euler_a / dpm++2m）",
+                prefs.str("image_local_sampler", "euler_a"), InputType.TYPE_CLASS_TEXT);
+        imageLocalNegativeEt = fieldGroup(body, "负面提示词（可留空）",
+                prefs.str("image_local_negative", ""), InputType.TYPE_CLASS_TEXT);
+        imageLocalTimeoutEt = fieldGroup(body, "单张超时秒数（0＝不限，按机器慢慢跑）",
+                String.valueOf(prefs.i("image_local_timeout", 0)), InputType.TYPE_CLASS_NUMBER);
+        LinearLayout rl = new LinearLayout(ctx);
+        rl.setOrientation(HORIZONTAL);
+        rl.addView(button("🔍 检查本地引擎", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkLocal();
+            }
+        }));
+        rl.addView(button("⬇ 把模型放进界面可见目录", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Toast.makeText(ctx, "把模型放到：" + localModelDir(), Toast.LENGTH_LONG).show();
+            }
+        }));
+        body.addView(rl);
+        imageLocalState = hint("点上面的按钮查一下本地引擎在不在、模型认没认到。");
+        body.addView(imageLocalState);
+
         body.addView(groupLabel("尺寸"));
-        imageWEt = fieldGroup(body, "宽（256–2048）", String.valueOf(prefs.i("image_w", 768)),
-                InputType.TYPE_CLASS_NUMBER);
-        imageHEt = fieldGroup(body, "高（256–2048）", String.valueOf(prefs.i("image_h", 768)),
-                InputType.TYPE_CLASS_NUMBER);
-        body.addView(groupLabel("接口"));
+        imageWEt = fieldGroup(body, "宽（本地按 64 对齐，在线 256–2048）",
+                String.valueOf(prefs.i("image_w", 512)), InputType.TYPE_CLASS_NUMBER);
+        imageHEt = fieldGroup(body, "高（同上）",
+                String.valueOf(prefs.i("image_h", 512)), InputType.TYPE_CLASS_NUMBER);
+
+        body.addView(groupLabel("在线接口（走在线时才用）"));
         body.addView(hint("留空用默认在线服务（免密，速度一般）。要换自己的服务，填一个带占位符的地址，"
                 + "支持 {prompt} {width} {height} {seed} 四个占位符，例如：\n"
                 + "https://你的服务/imagine?q={prompt}&w={width}&h={height}"));
@@ -1848,6 +1910,7 @@ public class SettingsView extends LinearLayout {
                 prefs.str("image_api_base", ""), InputType.TYPE_TEXT_VARIATION_URI);
         imageKeyEt = fieldGroup(body, "访问令牌（没有就留空）",
                 prefs.str("image_api_key", ""), InputType.TYPE_CLASS_TEXT);
+
         body.addView(groupLabel("试一张"));
         LinearLayout r = new LinearLayout(ctx);
         r.setOrientation(HORIZONTAL);
@@ -1858,9 +1921,30 @@ public class SettingsView extends LinearLayout {
             }
         }));
         body.addView(r);
-        imageTestOut = hint("还没试过。点上面的按钮会真的生成一张图，并告诉你存到哪。");
+        imageTestOut = hint("还没试过。点上面的按钮会真的生成一张图，并告诉你存到哪、走的哪条路。");
         body.addView(imageTestOut);
         return body;
+    }
+
+    private String localModelDir() {
+        File d = new File(ctx.getFilesDir(), "models");
+        if (!d.exists()) d.mkdirs();
+        return d.getAbsolutePath();
+    }
+
+    /** 查本地引擎：引擎在不在、模型认没认到，一次说清。 */
+    private void checkLocal() {
+        if (imageLocalState == null) return;
+        saveAll();
+        String why = ImageLocal.ready(prefs);
+        if (why.length() == 0) {
+            File bin = ImageLocal.binary();
+            File m = ImageLocal.model(prefs);
+            imageLocalState.setText("本地引擎就绪。引擎：" + (bin == null ? "?" : bin.getName())
+                    + "；模型：" + (m == null ? "?" : m.getName() + "（" + Math.max(1, m.length() / 1048576) + " MB）"));
+        } else {
+            imageLocalState.setText("还不能跑本地：" + why + "\n模型可以放在：" + localModelDir());
+        }
     }
 
     /** 现场出一张图：不是假装成功，失败会把接口原话贴出来。 */
@@ -1880,8 +1964,10 @@ public class SettingsView extends LinearLayout {
                     public void run() {
                         imageTestBusy = false;
                         if (r.ok) {
-                            imageTestOut.setText("出图成功：" + r.file + "（" + Math.max(1, r.bytes / 1024)
-                                    + " KB），已存到工作区。");
+                            String via = "local".equals(r.via) ? "本地扩散引擎" : "在线通道";
+                            imageTestOut.setText("出图成功（走的是" + via + "）：" + r.file + "（"
+                                    + Math.max(1, r.bytes / 1024) + " KB），已存到工作区。"
+                                    + (r.note.length() > 0 ? "\n" + r.note : ""));
                         } else {
                             imageTestOut.setText("出图失败：" + r.error);
                         }
@@ -2685,12 +2771,24 @@ public class SettingsView extends LinearLayout {
             if (base.length() > 0 && !base.startsWith("http")) base = "http://" + base;
             prefs.setStr("searx_base", base);
         }
-        // 生成与媒体（出图）
+        // 生成与媒体（出图）：尺寸只保证为正，不按机型加天花板；在线通道自己会按 256–2048 处理。
         if (imageCb != null) prefs.setB("image_gen_on", imageCb.isChecked());
-        if (imageWEt != null) prefs.setI("image_w", ImageGen.clampSize(parseInt(imageWEt, prefs.i("image_w", 768))));
-        if (imageHEt != null) prefs.setI("image_h", ImageGen.clampSize(parseInt(imageHEt, prefs.i("image_h", 768))));
+        if (imageEngineRg != null) {
+            View picked = imageEngineRg.findViewById(imageEngineRg.getCheckedRadioButtonId());
+            Object tag = picked == null ? null : picked.getTag();
+            prefs.setStr("image_engine", tag == null ? "auto" : String.valueOf(tag));
+        }
+        if (imageWEt != null) prefs.setI("image_w", Math.max(1, parseInt(imageWEt, prefs.i("image_w", 512))));
+        if (imageHEt != null) prefs.setI("image_h", Math.max(1, parseInt(imageHEt, prefs.i("image_h", 512))));
         if (imageApiEt != null) prefs.setStr("image_api_base", imageApiEt.getText().toString().trim());
         if (imageKeyEt != null) prefs.setStr("image_api_key", imageKeyEt.getText().toString().trim());
+        if (imageLocalModelEt != null) prefs.setStr("image_local_model", imageLocalModelEt.getText().toString().trim());
+        if (imageLocalVaeEt != null) prefs.setStr("image_local_vae", imageLocalVaeEt.getText().toString().trim());
+        if (imageLocalStepsEt != null) prefs.setI("image_local_steps", Math.max(1, parseInt(imageLocalStepsEt, 20)));
+        if (imageLocalThreadsEt != null) prefs.setI("image_local_threads", Math.max(0, parseInt(imageLocalThreadsEt, 0)));
+        if (imageLocalSamplerEt != null) prefs.setStr("image_local_sampler", imageLocalSamplerEt.getText().toString().trim());
+        if (imageLocalNegativeEt != null) prefs.setStr("image_local_negative", imageLocalNegativeEt.getText().toString());
+        if (imageLocalTimeoutEt != null) prefs.setI("image_local_timeout", Math.max(0, parseInt(imageLocalTimeoutEt, 0)));
         // 多媒体开关/投影器路径改了：立刻卸载模型，下一次提问会按新设置重新挂。
         boolean mediaChanged = origVision != prefs.visionOn()
                 || origAudioNative != prefs.audioNative()

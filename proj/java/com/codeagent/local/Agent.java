@@ -1864,7 +1864,8 @@ public class Agent {
         sb.append("  例：<<RESEARCH: 2026年12月12日中国黄金现货价格 元/克>>，不要写 <<RESEARCH: 金价>>。\n");
         sb.append("<<FETCH: https://example.com/page>>\n");
         sb.append("<<IMAGE: 画面描述>>   ← 真的生成一张图并保存到工作区；描述要具体（主体、风格、光线、构图）。"
-                + "用户要求画图/出图/配图时才用，不要用 SEARCH/RESEARCH 去找图。\n");
+                + "用户要求画图/出图/配图时才用，不要用 SEARCH/RESEARCH 去找图。"
+                + "默认先走手机本地扩散引擎，本地没模型才走在线通道，都会把文件名和实际走的路告诉你。\n");
         sb.append("<<KB_SEARCH: 本地文档里的问题>>   ← 只查用户自己的本地知识库，命中用 [K1] 编号\n");
         sb.append("<<LIST>>\n");
         sb.append("<<READ: 文件名>>\n");
@@ -2255,8 +2256,10 @@ public class Agent {
             } else {
                 ImageGen.Result ir = ImageGen.generate(ws, prefs, q);
                 if (ir.ok) {
+                    String via = "local".equals(ir.via) ? "手机本地扩散引擎" : "在线通道";
                     result = "[工具结果 · IMAGE " + ir.file + "]\n"
-                            + "已生成并保存到工作区：" + ir.file + "（" + Math.max(1, ir.bytes / 1024) + " KB）。\n"
+                            + "已生成并保存到工作区：" + ir.file + "（" + Math.max(1, ir.bytes / 1024) + " KB），走的是" + via + "。\n"
+                            + (ir.note != null && ir.note.length() > 0 ? ir.note + "\n" : "")
                             + "请把文件名告诉用户，让他到工作区里查看；不要凭空描述画面细节，也不要说「已为你画好」之外的话。";
                     if (l != null) l.onNote("🖼 已出图：" + ir.file);
                 } else {
