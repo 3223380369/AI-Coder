@@ -24,7 +24,7 @@ public class Sandbox {
 
     private final Context ctx;
     private final File base;
-    private final File root;
+    private volatile File root;
     private final File tmp;
     private volatile boolean ready = false;
     private volatile String state = "未初始化";
@@ -39,8 +39,46 @@ public class Sandbox {
     public Sandbox(Context c) {
         this.ctx = c.getApplicationContext();
         this.base = new File(ctx.getFilesDir(), ROOT_DIR);
-        this.root = new File(base, "rootfs");
+        this.root = pickRoot();
         this.tmp = new File(base, "tmp");
+    }
+
+    /**
+     * 当前该用哪套底座：默认精简版（安装包自带），用户装了完整发行底座并切换过去才用那套。
+     * 完整底座目录不完整时一律回落精简版，绝不让「切过去结果全废」发生。
+     */
+    private File pickRoot() {
+        File alpine = new File(base, "rootfs");
+        try {
+            Prefs p = new Prefs(ctx);
+            if ("ubuntu".equals(p.str("sb_root", "alpine"))) {
+                File u = new File(base, BaseRoot.DIR_NAME);
+                if (BaseRoot.looksUsable(u)) return u;
+            }
+        } catch (Throwable ignored) {
+        }
+        return alpine;
+    }
+
+    /** 设置改了底座（或在两套之间切换）时，实例状态要跟着刷新，不能拿着旧目录跑。 */
+    private void syncRoot() {
+        File want = pickRoot();
+        if (root == null || !want.getAbsolutePath().equals(root.getAbsolutePath())) {
+            root = want;
+            ready = false;
+            failed = false;
+        }
+    }
+
+    /** 当前实际生效的是哪套：alpine（精简）/ ubuntu（完整）。 */
+    public String activeBase() {
+        syncRoot();
+        return root != null && root.getName().equals(BaseRoot.DIR_NAME) ? "ubuntu" : "alpine";
+    }
+
+    /** 精简底座目录（删除完整底座、备份判断时用）。 */
+    public File alpineRoot() {
+        return new File(base, "rootfs");
     }
 
     public String state() {
@@ -52,7 +90,41 @@ public class Sandbox {
     }
 
     public File rootfs() {
+        syncRoot();
         return root;
+    }
+
+    /**
+     * 完整底座（Ubuntu）的启动前检查：目录结构补全、DNS 与软件源写对、/bin/sh 在位。
+     * 这里不做解压——解压在「下载并启用」那一步已经做过，并在完成时写了标记。
+     */
+    private boolean ensureBase() {
+        try {
+            state = "正在准备完整底座…";
+            if (!tmp.exists()) tmp.mkdirs();
+            new File(root, "dev").mkdirs();
+            new File(root, "proc").mkdirs();
+            new File(root, "sys").mkdirs();
+            new File(root, "tmp").mkdirs();
+            new File(root, "root").mkdirs();
+            new File(root, "workspace").mkdirs();
+            if (!BaseRoot.looksUsable(root)) {
+                failed = true;
+                state = "完整底座不完整（缺 /bin/sh 或 apt），建议到设置里删掉重装；这段时间会先用精简版";
+                return false;
+            }
+            File resolv = new File(root, "etc/resolv.conf");
+            if (!resolv.exists() || resolv.length() == 0) {
+                BaseRoot.writeResolv(root);
+            }
+            ready = true;
+            state = "完整底座就绪";
+            return true;
+        } catch (Throwable t) {
+            failed = true;
+            state = "完整底座初始化失败：" + (t.getMessage() == null ? t.toString() : t.getMessage());
+            return false;
+        }
     }
 
     public String prootPath() {
@@ -67,6 +139,8 @@ public class Sandbox {
     public synchronized boolean ensure() {
         if (ready) return true;
         if (failed) return false;
+        syncRoot();
+        if (!"alpine".equals(activeBase())) return ensureBase();
         try {
             state = "正在准备 Linux 环境…";
             loadInstalled();
@@ -140,6 +214,7 @@ public class Sandbox {
 
     /** 组装 proot 命令行。workdir 指向 App 工作区，模型写的文件直接挂到 /workspace。 */
     public List<String> prootArgs(String shellCmd) {
+        syncRoot();
         List<String> a = new ArrayList<String>();
         a.add(prootPath());
         a.add("-r");
@@ -411,6 +486,8 @@ public class Sandbox {
         sb.append(out.contains("python3=ok") ? "python3 ✓" : "python3 ✗");
         sb.append(out.contains("node=ok") ? " · node ✓" : " · node ✗（首次运行 .js 会自动装）");
         sb.append(out.contains("gcc=ok") ? " · gcc ✓" : " · gcc ✗（首次编译 .c 会自动装）");
+        sb.append("\n当前底座：");
+        sb.append("ubuntu".equals(activeBase()) ? "完整发行版（Ubuntu，apt 可用）" : "精简版（Alpine，随包自带）");
         sb.append("\n沙箱通道：");
         sb.append(seccompBroken ? "兼容模式（这台机子不支持快速通道，已自动降级）"
                 : "快速通道（系统调用直进内核，文件操作为常规速度）");
@@ -420,7 +497,7 @@ public class Sandbox {
     // ---------------------------------------------------------------- assets
 
     /** 兜底：把可执行目录里的文件都补上 +x，避免个别权限位没还原。 */
-    private static void chmodTree(File dir) {
+    public static void chmodTree(File dir) {
         File[] kids = dir.listFiles();
         if (kids == null) return;
         String p = dir.getAbsolutePath();

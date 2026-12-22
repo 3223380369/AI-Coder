@@ -1102,6 +1102,84 @@ public class SettingsView extends LinearLayout {
         }));
         body.addView(envRow);
 
+        // ---------------- 完整发行底座（可选加装） ----------------
+        body.addView(groupLabel("完整发行底座（可选）"));
+        final TextView baseView = hint(baseLine());
+        body.addView(baseView);
+        body.addView(hint("精简底座随安装包自带，一直在。这里是另一套完整发行版：apt 里软件全，"
+                + "很多按常规发行版编译的程序能直接跑。两套各占各的目录，装它、删它都不动精简底座。"
+                + "首次要联网下 30 兆左右，支持断点续传；装好后可以随时切回来。"));
+
+        LinearLayout baseRow1 = new LinearLayout(ctx);
+        baseRow1.setOrientation(HORIZONTAL);
+        baseRow1.addView(button("⬇ 下载并安装", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                installBase(baseView);
+            }
+        }));
+        baseRow1.addView(button("⚡ 切到完整底座", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!BaseRoot.installed(ctx)) {
+                    baseView.setText("还没装完整底座，先点「下载并安装」。");
+                    return;
+                }
+                prefs.setStr("sb_root", "ubuntu");
+                baseView.setText(baseLine() + "\n已切到完整底座。下一次执行代码、装包都走它。");
+            }
+        }));
+        body.addView(baseRow1);
+
+        LinearLayout baseRow2 = new LinearLayout(ctx);
+        baseRow2.setOrientation(HORIZONTAL);
+        baseRow2.addView(button("↩ 切回精简版", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.setStr("sb_root", "alpine");
+                baseView.setText(baseLine() + "\n已切回精简版。完整底座的文件还留着，随时可以再切回去。");
+            }
+        }));
+        baseRow2.addView(button("🗑 删除完整底座", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.setStr("sb_root", "alpine");
+                BaseRoot.remove(ctx);
+                baseView.setText(baseLine() + "\n已删除完整底座，并切回精简版。");
+            }
+        }));
+        body.addView(baseRow2);
+        body.addView(button("⚙ 换下载地址（可填镜像）", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final EditText et = new EditText(ctx);
+                et.setHint("https://…/ubuntu-base-…-arm64.tar.gz");
+                et.setTextColor(getResources().getColor(R.color.text));
+                et.setHintTextColor(getResources().getColor(R.color.sub));
+                et.setSingleLine(true);
+                et.setText(prefs.str("sb_base_url", BaseRoot.URL_DEFAULT));
+                new AlertDialog.Builder(ctx)
+                        .setTitle("完整底座下载地址")
+                        .setView(et)
+                        .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                String u = et.getText().toString().trim();
+                                prefs.setStr("sb_base_url", u.length() == 0 ? BaseRoot.URL_DEFAULT : u);
+                                baseView.setText(baseLine() + "\n地址已保存。");
+                            }
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            }
+        }));
+        body.addView(button("🔍 实测当前底座能不能装东西", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                probeBase(baseView);
+            }
+        }));
+
         body.addView(groupLabel("网络诊断"));
         LinearLayout netRow = new LinearLayout(ctx);
         netRow.setOrientation(HORIZONTAL);
@@ -1141,6 +1219,88 @@ public class SettingsView extends LinearLayout {
         body.addView(store);
         store.setText(storeLine());
         return body;
+    }
+
+    private String baseLine() {
+        String now = "ubuntu".equals(new Sandbox(ctx).activeBase())
+                ? "完整底座（Ubuntu）" : "精简版（Alpine）";
+        return "完整底座：" + BaseRoot.state(ctx) + "\n当前生效：" + now;
+    }
+
+    /** 下载并安装完整底座：后台跑，进度直接刷在这行字上。 */
+    private void installBase(final TextView out) {
+        out.setText("开始下载…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    BaseRoot.install(ctx, new BaseRoot.Progress() {
+                        public void on(final String stage, final long done, final long total) {
+                            post(new Runnable() {
+                                public void run() {
+                                    StringBuilder s = new StringBuilder(stage);
+                                    if (done >= 0) {
+                                        s.append(' ').append(BaseRoot.mb(done));
+                                        if (total > 0) {
+                                            s.append(" / ").append(BaseRoot.mb(total))
+                                                    .append("（").append(done * 100 / total).append("%）");
+                                        }
+                                    }
+                                    out.setText(s.toString());
+                                }
+                            });
+                        }
+                    }, prefs.str("sb_base_url", BaseRoot.URL_DEFAULT));
+                    post(new Runnable() {
+                        public void run() {
+                            out.setText(baseLine() + "\n装好了。要用它，点上面的「切到完整底座」。");
+                        }
+                    });
+                } catch (final Throwable t) {
+                    post(new Runnable() {
+                        public void run() {
+                            out.setText("安装失败：" + (t.getMessage() == null ? t.toString() : t.getMessage())
+                                    + "\n再点一次会从断点继续。");
+                        }
+                    });
+                }
+            }
+        }, "base-install").start();
+    }
+
+    /** 真跑一条命令验证当前底座：能不能装包、能不能联网。 */
+    private void probeBase(final TextView out) {
+        out.setText("正在实测当前底座…");
+        new Thread(new Runnable() {
+            public void run() {
+                final String r;
+                try {
+                    Sandbox sb = new Sandbox(ctx);
+                    if (!sb.ensure()) {
+                        r = "底座没起来：" + sb.state();
+                    } else {
+                        String[] x = sb.exec("cat /etc/os-release 2>/dev/null | head -3; echo '---'; "
+                                + "command -v apt-get >/dev/null && echo 'apt 可用' || echo '没有 apt'; "
+                                + "command -v apk >/dev/null && echo 'apk 可用' || echo '没有 apk'; "
+                                + "echo '---'; "
+                                + "if command -v curl >/dev/null; then curl -s -m 10 -o /dev/null -w '%{http_code}' http://ports.ubuntu.com/; "
+                                + "else echo '没装 curl'; fi", 60000);
+                        r = (x == null ? "无输出" : x[0]) + "\n退出码 " + (x == null ? "-" : x[1]);
+                    }
+                } catch (Throwable t) {
+                    post(new Runnable() {
+                        public void run() {
+                            out.setText("实测出错：" + t);
+                        }
+                    });
+                    return;
+                }
+                post(new Runnable() {
+                    public void run() {
+                        out.setText(Util.truncate(r, 900));
+                    }
+                });
+            }
+        }, "base-probe").start();
     }
 
     private String storeLine() {
