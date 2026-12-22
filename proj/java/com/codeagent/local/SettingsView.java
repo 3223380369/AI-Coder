@@ -212,11 +212,15 @@ public class SettingsView extends LinearLayout {
     /** 自检结果输出（日志页）。 */
     private TextView selfCheckOut;
 
+    /** 控件工厂：分组标题、说明、勾选框、输入框、按钮、保存条都在这里造，样式只有一份。 */
+    private final UiKit ui;
+
     public SettingsView(Context c, Prefs prefs, Host host) {
         super(c);
         this.ctx = c;
         this.prefs = prefs;
         this.host = host;
+        this.ui = new UiKit(c);
         this.origVision = prefs.visionOn();
         this.origAudioNative = prefs.audioNative();
         this.origProj = prefs.mmprojPath();
@@ -398,22 +402,9 @@ public class SettingsView extends LinearLayout {
         if (adRuleView != null) adRuleView.setText("当前规则：" + AdBlock.ruleStatus());
     }
 
-    private ScrollView wrapPage(LinearLayout body) {
-        ScrollView sv = new ScrollView(ctx);
-        sv.setFillViewport(true);
-        sv.setClipToPadding(false);
-        sv.addView(body, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        return sv;
-    }
+    private ScrollView wrapPage(LinearLayout body) { return ui.wrapPage(body); }
 
-    private LinearLayout newBody() {
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(VERTICAL);
-        int p = Util.dp(ctx, 14);
-        body.setPadding(p, Util.dp(ctx, 6), p, Util.dp(ctx, 28));
-        return body;
-    }
+    private LinearLayout newBody() { return ui.newBody(); }
 
     // ---------------------------------------------------------------- 一级：总览
 
@@ -489,21 +480,7 @@ public class SettingsView extends LinearLayout {
     }
 
     private TextView statCell(LinearLayout parent, String label, String value) {
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(VERTICAL);
-        parent.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView v = new TextView(ctx);
-        v.setText(value);
-        v.setTextSize(16f);
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setTextColor(getResources().getColor(R.color.text));
-        col.addView(v);
-        TextView l = new TextView(ctx);
-        l.setText(label);
-        l.setTextSize(10.5f);
-        l.setTextColor(getResources().getColor(R.color.sub));
-        col.addView(l);
-        return v;
+        return ui.statCell(parent, label, value);
     }
 
     /** 一张入口卡：左边图标块、中间标题+副标题、右边箭头；整块可点，按下有水波。 */
@@ -2691,10 +2668,7 @@ public class SettingsView extends LinearLayout {
         if (modeRemote != null) stylePill(modeRemote, !local);
     }
 
-    private void stylePill(TextView tv, boolean on) {
-        tv.setBackground(roundFill(getResources().getColor(on ? R.color.accent : R.color.card), 18, true));
-        tv.setTextColor(getResources().getColor(on ? R.color.bg : R.color.sub));
-    }
+    private void stylePill(TextView tv, boolean on) { ui.stylePill(tv, on); }
 
     /** KV 缓存占用（MB）：模型结构已知时按真实层数/头数算，未知才回退经验值。 */
     private int kvMb(int nCtx) {
@@ -2707,27 +2681,10 @@ public class SettingsView extends LinearLayout {
 
     /** 大圆角填充 + 可选水波纹（Material 的「按下有反应」就靠这一层）。 */
     private android.graphics.drawable.Drawable roundFill(int color, int radiusDp, boolean ripple) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(Util.dp(ctx, radiusDp));
-        if (!ripple) return g;
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), g, null);
+        return ui.roundFill(color, radiusDp, ripple);
     }
 
-    private TextView pill(String label, OnClickListener l) {
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTextSize(13f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setGravity(Gravity.CENTER);
-        tv.setPadding(Util.dp(ctx, 18), Util.dp(ctx, 10), Util.dp(ctx, 18), Util.dp(ctx, 10));
-        tv.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Util.dp(ctx, 8);
-        tv.setLayoutParams(lp);
-        return tv;
-    }
+    private TextView pill(String label, OnClickListener l) { return ui.pill(label, l); }
 
     /** 后台装包，装完顺手刷新能力行，避免界面卡在“安装中”没人管。 */
     private void installEnv(final TextView view, final String pkgs) {
@@ -2756,74 +2713,22 @@ public class SettingsView extends LinearLayout {
         }, "env-install").start();
     }
 
-    private TextView button(String label, OnClickListener l) {
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTextSize(12.5f);
-        tv.setTextColor(getResources().getColor(R.color.accent));
-        tv.setPadding(Util.dp(ctx, 12), Util.dp(ctx, 9), Util.dp(ctx, 12), Util.dp(ctx, 9));
-        tv.setBackground(roundFill(getResources().getColor(R.color.card), 14, true));
-        tv.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Util.dp(ctx, 6);
-        tv.setLayoutParams(lp);
-        return tv;
-    }
+    private TextView button(String label, OnClickListener l) { return ui.button(label, l); }
 
-    private CheckBox check(String label, boolean on) {
-        CheckBox cb = new CheckBox(ctx);
-        cb.setText(label);
-        cb.setTextColor(getResources().getColor(R.color.text));
-        cb.setTextSize(13.5f);
-        cb.setChecked(on);
-        cb.setPadding(0, Util.dp(ctx, 2), 0, Util.dp(ctx, 2));
-        return cb;
-    }
+    private CheckBox check(String label, boolean on) { return ui.check(label, on); }
 
     /** 分组小标题：小字号 + 加字距，Material 3 里靠这个拉开层级，不用大标题堆。 */
-    private TextView groupLabel(String s) {
-        TextView tv = new TextView(ctx);
-        tv.setText(s);
-        tv.setTextColor(getResources().getColor(R.color.sub));
-        tv.setTextSize(11.5f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setLetterSpacing(0.12f);
-        tv.setPadding(Util.dp(ctx, 4), Util.dp(ctx, 16), 0, Util.dp(ctx, 6));
-        return tv;
-    }
+    private TextView groupLabel(String s) { return ui.groupLabel(s); }
 
-    private TextView hint(String s) {
-        TextView tv = new TextView(ctx);
-        tv.setText(s);
-        tv.setTextColor(getResources().getColor(R.color.sub));
-        tv.setTextSize(11.5f);
-        tv.setLineSpacing(Util.dp(ctx, 2), 1f);
-        tv.setPadding(Util.dp(ctx, 4), Util.dp(ctx, 4), Util.dp(ctx, 4), Util.dp(ctx, 4));
-        return tv;
-    }
+    private TextView hint(String s) { return ui.hint(s); }
 
     private TextView saveButton() {
-        TextView save = new TextView(ctx);
-        save.setText("保存本页设置");
-        save.setGravity(Gravity.CENTER);
-        save.setTextColor(0xFFFFFFFF);
-        save.setTypeface(Typeface.DEFAULT_BOLD);
-        save.setTextSize(14f);
-        save.setPadding(0, Util.dp(ctx, 13), 0, Util.dp(ctx, 13));
-        save.setBackground(roundFill(getResources().getColor(R.color.accent), 20, true));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Util.dp(ctx, 20);
-        save.setLayoutParams(slp);
-        save.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
+        return ui.saveButton(new Runnable() {
+            public void run() {
                 saveAll();
                 open(0);
             }
         });
-        return save;
     }
 
     /** 破坏性操作一律二次确认，文案写明「删什么、留什么」。 */
@@ -2855,48 +2760,30 @@ public class SettingsView extends LinearLayout {
     }
 
     private EditText fieldGroup(LinearLayout parent, String label, String value, int inputType) {
-        LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(VERTICAL);
-        box.setPadding(Util.dp(ctx, 4), Util.dp(ctx, 6), Util.dp(ctx, 4), Util.dp(ctx, 2));
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTextColor(getResources().getColor(R.color.sub));
-        tv.setTextSize(11.5f);
-        box.addView(tv);
-        EditText et = new EditText(ctx);
-        et.setText(value);
-        et.setTextColor(getResources().getColor(R.color.text));
-        et.setTextSize(13f);
-        et.setInputType(inputType);
-        et.setSingleLine(inputType != (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE));
-        et.setBackground(roundFill(getResources().getColor(R.color.card), 14, false));
-        et.setPadding(Util.dp(ctx, 12), Util.dp(ctx, 8), Util.dp(ctx, 12), Util.dp(ctx, 8));
-        box.addView(et);
-        parent.addView(box);
-        return et;
+        return ui.fieldGroup(parent, label, value, inputType);
     }
 
     private void saveAll() {
         // 懒加载：没建过的页取不到输入框，此时必须沿用已存值，不能写死默认值把调好的参数冲掉
-        prefs.setI(Prefs.K_CTX, Math.max(512, parseInt(ctxEt, prefs.i(Prefs.K_CTX, 16384))));
-        prefs.setI(Prefs.K_THREADS, Math.max(1, parseInt(threadsEt, prefs.i(Prefs.K_THREADS, 4))));
+        prefs.setI(Prefs.K_CTX, SettingRule.in(raw(ctxEt), prefs.i(Prefs.K_CTX, 16384), 512, Integer.MAX_VALUE));
+        prefs.setI(Prefs.K_THREADS, SettingRule.in(raw(threadsEt), prefs.i(Prefs.K_THREADS, 4), 1, Integer.MAX_VALUE));
         prefs.setF(Prefs.K_TEMP, parseFloat(tempEt, prefs.f(Prefs.K_TEMP, 0.7f)));
         prefs.setF(Prefs.K_TOPP, parseFloat(topPEt, prefs.f(Prefs.K_TOPP, 0.9f)));
         prefs.setF(Prefs.K_REPEAT, parseFloat(repeatEt, prefs.f(Prefs.K_REPEAT, 1.1f)));
-        prefs.setI(Prefs.K_MAXTOK, Math.max(1, parseInt(maxTokEt, prefs.i(Prefs.K_MAXTOK, 768))));
+        prefs.setI(Prefs.K_MAXTOK, SettingRule.in(raw(maxTokEt), prefs.i(Prefs.K_MAXTOK, 768), 1, Integer.MAX_VALUE));
         // 生成超时只认用户填的值：0 = 不限制，不在保存时偷偷加回上限。
-        prefs.setI(Prefs.K_GEN_TIMEOUT, Math.max(0, parseInt(genTimeoutEt, prefs.i(Prefs.K_GEN_TIMEOUT, 0))));
+        prefs.setI(Prefs.K_GEN_TIMEOUT, SettingRule.in(raw(genTimeoutEt), prefs.i(Prefs.K_GEN_TIMEOUT, 0), 0, Integer.MAX_VALUE));
         prefs.setStr(Prefs.K_BASE, editStr(baseEt, prefs.str(Prefs.K_BASE, "")));
         prefs.setStr(Prefs.K_KEY, editStr(keyEt, prefs.str(Prefs.K_KEY, "")));
         prefs.setStr(Prefs.K_RMODEL, editStr(rmodelEt, prefs.str(Prefs.K_RMODEL, "")));
-        prefs.setI(Prefs.K_RESULTS, Math.max(1, parseInt(resultsEt, prefs.i(Prefs.K_RESULTS, 5))));
-        prefs.setI(Prefs.K_STEPS, Math.max(1, parseInt(stepsEt, prefs.i(Prefs.K_STEPS, 4))));
+        prefs.setI(Prefs.K_RESULTS, SettingRule.in(raw(resultsEt), prefs.i(Prefs.K_RESULTS, 5), 1, Integer.MAX_VALUE));
+        prefs.setI(Prefs.K_STEPS, SettingRule.in(raw(stepsEt), prefs.i(Prefs.K_STEPS, 4), 1, Integer.MAX_VALUE));
         // 这些是用户手填的性能参数：只保证为正，不再按机型加天花板。
-        prefs.setI(Prefs.K_RESEARCH_ROUNDS, Math.max(1, parseInt(roundsEt, prefs.i(Prefs.K_RESEARCH_ROUNDS, 3))));
-        prefs.setI(Prefs.K_EV_BUDGET, Math.max(500, parseInt(budgetEt, prefs.i(Prefs.K_EV_BUDGET, 4200))));
-        prefs.setI(Prefs.K_EV_SEGS, Math.max(1, parseInt(segsEt, prefs.i(Prefs.K_EV_SEGS, 6))));
-        prefs.setI(Prefs.K_DRILL, Math.max(0, parseInt(drillEt, prefs.i(Prefs.K_DRILL, 1))));
-        prefs.setI(Prefs.K_SEARCH_TIMEOUT, Math.max(1000, parseInt(timeoutEt, prefs.i(Prefs.K_SEARCH_TIMEOUT, 22000))));
+        prefs.setI(Prefs.K_RESEARCH_ROUNDS, SettingRule.in(raw(roundsEt), prefs.i(Prefs.K_RESEARCH_ROUNDS, 3), 1, Integer.MAX_VALUE));
+        prefs.setI(Prefs.K_EV_BUDGET, SettingRule.in(raw(budgetEt), prefs.i(Prefs.K_EV_BUDGET, 4200), 500, Integer.MAX_VALUE));
+        prefs.setI(Prefs.K_EV_SEGS, SettingRule.in(raw(segsEt), prefs.i(Prefs.K_EV_SEGS, 6), 1, Integer.MAX_VALUE));
+        prefs.setI(Prefs.K_DRILL, SettingRule.in(raw(drillEt), prefs.i(Prefs.K_DRILL, 1), 0, Integer.MAX_VALUE));
+        prefs.setI(Prefs.K_SEARCH_TIMEOUT, SettingRule.in(raw(timeoutEt), prefs.i(Prefs.K_SEARCH_TIMEOUT, 22000), 1000, Integer.MAX_VALUE));
         prefs.setStr(Prefs.K_PROXY, editStr(proxyEt, prefs.str(Prefs.K_PROXY, "")));
         Util.configureProxy(prefs.str(Prefs.K_PROXY, ""));
         if (visionCb != null) prefs.setB(Prefs.K_VISION, visionCb.isChecked());
@@ -2907,7 +2794,7 @@ public class SettingsView extends LinearLayout {
         }
         if (ttsCb != null) prefs.setB(Prefs.K_TTS_ON, ttsCb.isChecked());
         if (ttsRateEt != null) {
-            prefs.setF(Prefs.K_TTS_RATE, Math.max(0.5f, Math.min(2.0f, parseFloat(ttsRateEt, prefs.f(Prefs.K_TTS_RATE, 1.0f)))));
+            prefs.setF(Prefs.K_TTS_RATE, SettingRule.fl(raw(ttsRateEt), prefs.f(Prefs.K_TTS_RATE, 1.0f), 0.5f, 2.0f));
         }
         if (audioNativeCb != null) prefs.setB(Prefs.K_AUDIO_NATIVE, audioNativeCb.isChecked());
         if (attachCb != null) prefs.setB(Prefs.K_ALLOW_ATTACH, attachCb.isChecked());
@@ -2920,20 +2807,20 @@ public class SettingsView extends LinearLayout {
         if (extraEt != null) prefs.setStr(Prefs.K_EXTRA, extraEt.getText().toString());
         // 知识库 / 空闲卸载 / SearXNG
         if (kbCb != null) prefs.setB("kb_on", kbCb.isChecked());
-        if (kbTopEt != null) prefs.setI("kb_top", Math.max(1, Math.min(12, parseInt(kbTopEt, 4))));
+        if (kbTopEt != null) prefs.setI("kb_top", SettingRule.in(raw(kbTopEt), 4, 1, 12));
         if (idleCb != null) prefs.setB("idle_unload", idleCb.isChecked());
-        if (idleMinEt != null) prefs.setI("idle_min", Math.max(1, Math.min(120, parseInt(idleMinEt, 5))));
+        if (idleMinEt != null) prefs.setI("idle_min", SettingRule.in(raw(idleMinEt), 5, 1, 120));
         // 子智能体池 / 视频线
         if (subCb != null) prefs.setB("subagent_on", subCb.isChecked());
         if (subReaderEt != null) prefs.setStr("sub_reader_path", subReaderEt.getText().toString().trim());
         if (subCoderEt != null) prefs.setStr("sub_coder_path", subCoderEt.getText().toString().trim());
         if (subVisionEt != null) prefs.setStr("sub_vision_path", subVisionEt.getText().toString().trim());
         if (subPlannerEt != null) prefs.setStr("sub_planner_path", subPlannerEt.getText().toString().trim());
-        if (subCtxEt != null) prefs.setI("sub_ctx", Math.max(512, parseInt(subCtxEt, 2048)));
-        if (vidFramesEt != null) prefs.setI("vid_frames", Math.max(0, Math.min(24, parseInt(vidFramesEt, 0))));
+        if (subCtxEt != null) prefs.setI("sub_ctx", SettingRule.in(raw(subCtxEt), 2048, 512, Integer.MAX_VALUE));
+        if (vidFramesEt != null) prefs.setI("vid_frames", SettingRule.in(raw(vidFramesEt), 0, 0, 24));
         // 本地 API
         if (httpCb != null) prefs.setB("http_on", httpCb.isChecked());
-        if (httpPortEt != null) prefs.setI("http_port", Math.max(1024, Math.min(65535, parseInt(httpPortEt, 11434))));
+        if (httpPortEt != null) prefs.setI("http_port", SettingRule.in(raw(httpPortEt), 11434, 1024, 65535));
         if (httpLanCb != null) prefs.setB("http_lan", httpLanCb.isChecked());
         if (httpTokenEt != null) prefs.setStr("http_token", httpTokenEt.getText().toString().trim());
         if (searxEt != null) {
@@ -2950,17 +2837,17 @@ public class SettingsView extends LinearLayout {
             Object tag = picked == null ? null : picked.getTag();
             prefs.setStr("image_engine", tag == null ? "auto" : String.valueOf(tag));
         }
-        if (imageWEt != null) prefs.setI("image_w", Math.max(1, parseInt(imageWEt, prefs.i("image_w", 512))));
-        if (imageHEt != null) prefs.setI("image_h", Math.max(1, parseInt(imageHEt, prefs.i("image_h", 512))));
+        if (imageWEt != null) prefs.setI("image_w", SettingRule.in(raw(imageWEt), prefs.i("image_w", 512), 1, Integer.MAX_VALUE));
+        if (imageHEt != null) prefs.setI("image_h", SettingRule.in(raw(imageHEt), prefs.i("image_h", 512), 1, Integer.MAX_VALUE));
         if (imageApiEt != null) prefs.setStr("image_api_base", imageApiEt.getText().toString().trim());
         if (imageKeyEt != null) prefs.setStr("image_api_key", imageKeyEt.getText().toString().trim());
         if (imageLocalModelEt != null) prefs.setStr("image_local_model", imageLocalModelEt.getText().toString().trim());
         if (imageLocalVaeEt != null) prefs.setStr("image_local_vae", imageLocalVaeEt.getText().toString().trim());
-        if (imageLocalStepsEt != null) prefs.setI("image_local_steps", Math.max(1, parseInt(imageLocalStepsEt, 20)));
-        if (imageLocalThreadsEt != null) prefs.setI("image_local_threads", Math.max(0, parseInt(imageLocalThreadsEt, 0)));
+        if (imageLocalStepsEt != null) prefs.setI("image_local_steps", SettingRule.in(raw(imageLocalStepsEt), 20, 1, Integer.MAX_VALUE));
+        if (imageLocalThreadsEt != null) prefs.setI("image_local_threads", SettingRule.in(raw(imageLocalThreadsEt), 0, 0, Integer.MAX_VALUE));
         if (imageLocalSamplerEt != null) prefs.setStr("image_local_sampler", imageLocalSamplerEt.getText().toString().trim());
         if (imageLocalNegativeEt != null) prefs.setStr("image_local_negative", imageLocalNegativeEt.getText().toString());
-        if (imageLocalTimeoutEt != null) prefs.setI("image_local_timeout", Math.max(0, parseInt(imageLocalTimeoutEt, 0)));
+        if (imageLocalTimeoutEt != null) prefs.setI("image_local_timeout", SettingRule.in(raw(imageLocalTimeoutEt), 0, 0, Integer.MAX_VALUE));
         // 多媒体开关/投影器路径改了：立刻卸载模型，下一次提问会按新设置重新挂。
         boolean mediaChanged = origVision != prefs.visionOn()
                 || origAudioNative != prefs.audioNative()
@@ -2996,6 +2883,11 @@ public class SettingsView extends LinearLayout {
     private static String editStr(EditText et, String def) {
         if (et == null) return def;
         return et.getText().toString().trim();
+    }
+
+    /** 取输入框原文；控件还没建就返回 null，交给 SettingRule 回落已存值。 */
+    private static String raw(EditText et) {
+        return et == null ? null : et.getText().toString();
     }
 
     private static int parseInt(EditText et, int def) {
