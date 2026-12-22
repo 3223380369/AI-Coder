@@ -1384,7 +1384,7 @@ public class Agent {
             java.util.List<KnowledgeBase.Chunk> hits = KnowledgeBase.search(ctx, q, k, 0.36);
             // 向量分不是绝对门槛：0.39 的 demo.py 也会混进「金价」问题，必须再过一道字面相关。
             java.util.List<KnowledgeBase.Chunk> keep = new java.util.ArrayList<KnowledgeBase.Chunk>();
-            java.util.List<String> qts = Research.terms(q);
+            java.util.List<String> qts = TextKit.terms(q);
             for (KnowledgeBase.Chunk ch : hits) {
                 if (kbLexicalHit(qts, ch)) keep.add(ch);
             }

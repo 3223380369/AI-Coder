@@ -355,7 +355,7 @@ public class Research {
             return out;
         }
 
-        List<String> terms = terms(question);
+        List<String> terms = TextKit.terms(question);
         List<Ev> pool = new ArrayList<Ev>();
         List<String> order = new ArrayList<String>(urls.keySet());
         int limit = Math.min(order.size(), maxPages);
@@ -383,7 +383,7 @@ public class Research {
                 e.title = title;
                 e.url = u;
                 e.text = snip;
-                e.score = score(snip + " " + title, terms, question) * domainWeight(u) + 0.5;
+                e.score = TextKit.score(snip + " " + title, terms, question) * domainWeight(u) + 0.5;
                 pool.add(e);
                 n++;
             }
@@ -414,12 +414,12 @@ public class Research {
             if (sep < 0) continue;
             String st = packed.substring(0, sep);
             String sn = packed.substring(sep + 1);
-            if (sn.length() < 40 || looksLikeNav(sn)) continue;
+            if (sn.length() < 40 || TextKit.looksLikeNav(sn)) continue;
             Ev e = new Ev();
             e.title = st;
             e.url = u;
             e.text = sn;
-            e.score = score(sn + " " + st, terms, question) * domainWeight(u) * 0.9 + 1.2;
+            e.score = TextKit.score(sn + " " + st, terms, question) * domainWeight(u) * 0.9 + 1.2;
             pool.add(e);
             snipAdd++;
         }
@@ -441,7 +441,7 @@ public class Research {
             seen.add(key);
             boolean dup = false;
             for (Ev k : out) {
-                if (nearDuplicate(k.text, e.text)) {
+                if (TextKit.nearDuplicate(k.text, e.text)) {
                     dup = true;
                     break;
                 }
@@ -449,7 +449,7 @@ public class Research {
             if (dup) continue;
             if (used + e.text.length() > budget && out.size() >= 2) break;
             e.id = out.size() + 1;
-            e.text = sanitize(e.text);
+            e.text = TextKit.sanitize(e.text);
             out.add(e);
             used += e.text.length();
         }
@@ -482,11 +482,11 @@ public class Research {
     static Plan plan(String question) {
         Plan p = new Plan();
         p.question = question == null ? "" : question.trim();
-        p.terms = terms(p.question);
+        p.terms = TextKit.terms(p.question);
         p.anchors = anchorTerms(p.question);
         String q = p.question.toLowerCase(Locale.US);
         p.needVersion = q.contains("版本") || q.contains("version") || q.contains("release")
-                || q.contains("更新") || verLike(p.question);
+                || q.contains("更新") || TextKit.verLike(p.question);
         p.needDate = q.contains("日期") || q.contains("date") || q.contains("什么时候")
                 || q.contains("时间") || q.contains("发布");
         if (containsAny(q, "报错", "错误", "异常", "error", "exception", "crash", "崩溃", "failed", "失败"))
@@ -518,8 +518,8 @@ public class Research {
         int hit = 0;
         for (String a : p.anchors) if (hay.contains(a.toLowerCase(Locale.US))) hit++;
         double c = (double) hit / p.anchors.size();
-        if (p.needDate && !DATE_PAT.matcher(top).find()) c *= 0.78;
-        if (p.needVersion && !verLike(top.toString())) c *= 0.85;
+        if (p.needDate && !TextKit.DATE_PAT.matcher(top).find()) c *= 0.78;
+        if (p.needVersion && !TextKit.verLike(top.toString())) c *= 0.85;
         return c;
     }
 
@@ -552,7 +552,7 @@ public class Research {
             }
             out.add(Util.truncate(g.toString(), 70));
         }
-        if (p.needVersion && !verLike(top.toString()))
+        if (p.needVersion && !TextKit.verLike(top.toString()))
             out.add(Util.truncate(kw + " 版本号 release notes", 70));
         if ("error".equals(p.kind))
             out.add(Util.truncate(kw + " 报错 解决方法", 70));
@@ -588,7 +588,7 @@ public class Research {
             double s = 0;
             int hits = 0;
             for (String t : p.terms) {
-                int c = count(low, t);
+                int c = TextKit.count(low, t);
                 if (c == 0) continue;
                 hits++;
                 Integer d = df.get(t);
@@ -603,7 +603,7 @@ public class Research {
             }
             if (p.terms.size() >= 3 && hits == 1) s *= 0.45;
             s = s / (1.0 + e.text.length() / 700.0);
-            s *= factFactor(e.text, p.question) * domainWeight(e.url);
+            s *= TextKit.factFactor(e.text, p.question) * domainWeight(e.url);
             for (String t : p.terms) {
                 if (t.length() >= 3 && t.matches("\\d+\\.\\d+.*") && !e.text.contains(t)) s *= 0.3;
             }
@@ -885,9 +885,9 @@ public class Research {
         for (String ln : text.split("\n")) {
             String s = ln.trim();
             if (s.length() < 12) continue;
-            if (isJunkLine(s)) {
+            if (TextKit.isJunkLine(s)) {
                 n += s.length();
-            } else if (s.length() >= 40 && looksLikeNav(s)) {
+            } else if (s.length() >= 40 && TextKit.looksLikeNav(s)) {
                 n += s.length();
             }
         }
@@ -957,7 +957,7 @@ public class Research {
                 continue;
             }
             pick.id = out.size() + 1;
-            pick.text = sanitize(pick.text);
+            pick.text = TextKit.sanitize(pick.text);
             // 单段硬上限：网页里可能整页只有一行（代码块/README），不截断会把上下文直接撑爆
             if (pick.text.length() > MAX_SEG) pick.text = Util.truncate(pick.text, MAX_SEG);
             out.add(pick);
@@ -971,8 +971,8 @@ public class Research {
     }
 
     static double jaccard(String a, String b) {
-        Set<String> x = bigrams(a);
-        Set<String> y = bigrams(b);
+        Set<String> x = TextKit.bigrams(a);
+        Set<String> y = TextKit.bigrams(b);
         if (x.isEmpty() || y.isEmpty()) return 0;
         int inter = 0;
         for (String s : x) if (y.contains(s)) inter++;
@@ -1147,8 +1147,8 @@ public class Research {
                 int sep = title.indexOf('\u0001');
                 if (sep >= 0) title = title.substring(0, sep);
                 int k2 = 0, n2 = 0;
-                for (String ps : passages(got.get(u))) {
-                    if (looksLikeNav(ps)) {
+                for (String ps : TextKit.passages(got.get(u))) {
+                    if (TextKit.looksLikeNav(ps)) {
                         n2++;
                         continue;
                     }
@@ -1185,9 +1185,9 @@ public class Research {
             }
 
             scorePool(pool, p);
-            int weak = pruneWeak(pool);
+            int weak = TextKit.pruneWeak(pool);
             if (weak > 0) plog(log, "    相关性闸门：剔除跑题段落 " + weak + " 段，剩 " + pool.size());
-            int dup = dedupePool(pool);
+            int dup = TextKit.dedupePool(pool);
             if (dup > 0) plog(log, "    去重：同页重复段落剔除 " + dup + " 段，剩 " + pool.size());
             semanticRerank(pool, p, log);
             cov = coverage(p, pool);
@@ -1231,12 +1231,12 @@ public class Research {
             int sep = packed.indexOf('\u0001');
             String st = packed.substring(0, sep);
             String sn = packed.substring(sep + 1);
-            if (sn.length() < 40 || looksLikeNav(sn)) continue;
+            if (sn.length() < 40 || TextKit.looksLikeNav(sn)) continue;
             Ev e = new Ev();
             e.title = st;
             e.url = u;
             e.text = sn;
-            e.score = score(sn + " " + st, p.terms, question) * domainWeight(u) * 0.9 + 1.2;
+            e.score = TextKit.score(sn + " " + st, p.terms, question) * domainWeight(u) * 0.9 + 1.2;
             pool.add(e);
             snipAdd++;
         }
@@ -1298,7 +1298,7 @@ public class Research {
 
     /** 供 SEARCH 工具复用：直接打开一页，返回相关正文摘录；读不到返回 null。 */
     public static String readForTool(BrowserController bc, String u, String question, int maxChars) {
-        List<String> terms = terms(question);
+        List<String> terms = TextKit.terms(question);
         List<Ev> pool = new ArrayList<Ev>();
         StringBuilder log = new StringBuilder();
         readPage(bc, u, "", terms, question, pool, log);
@@ -1350,12 +1350,12 @@ public class Research {
         if (log != null) log.append("已读 ").append(Util.truncate(u, 90))
                 .append("（").append(text.length()).append(" 字）\n");
         int kept = 0, nav = 0;
-        for (String p : passages(text)) {
-            if (looksLikeNav(p)) {
+        for (String p : TextKit.passages(text)) {
+            if (TextKit.looksLikeNav(p)) {
                 nav++;
                 continue;      // 表格被拍平/导航堆砌，进证据只会误导模型
             }
-            double sc = score(p, terms, question) * domainWeight(u);
+            double sc = TextKit.score(p, terms, question) * domainWeight(u);
             if (sc <= 0) continue;
             Ev e = new Ev();
             e.title = title;
@@ -1713,7 +1713,7 @@ public class Research {
         // 中文不再切二元组：`中国黄金现货价格` 会被切成「国黄/金现/货价」这种废词，
         // 检索式里全是碎片，引擎永远命中不了主题。这里保留完整短语，只把疑问词/时间词剥掉。
         List<String> ts = phraseTerms(question);
-        if (ts.isEmpty()) ts = terms(question);
+        if (ts.isEmpty()) ts = TextKit.terms(question);
         boolean hasDate = hasDateExpression(question);
         // 强锚（带数字/符号的标识符、4 字母以上的英文词）排在前面：
         // 生成检索式时优先用它们，模型/引擎更容易命中真正的对象。
@@ -1830,7 +1830,7 @@ public class Research {
                 if (s.length() < 16 || s.length() > 150) continue;
                 if (!DATE_P.matcher(s).find() && !VER_P.matcher(s).find()) continue;
                 // 纯表头/导航式句子不要，例如“Python 3.15 3.14 3.13 downloads”
-                if (looksLikeNav(s)) continue;
+                if (TextKit.looksLikeNav(s)) continue;
                 String key = s.length() > 40 ? s.substring(0, 40) : s;
                 if (!seen.add(key)) continue;
                 out.add("[" + e.id + "] " + s);
@@ -1878,7 +1878,7 @@ public class Research {
         }
         int total = 0;
         for (Ev e : evs) {
-            String body = sanitize(e.text).trim();
+            String body = TextKit.sanitize(e.text).trim();
             // 双保险：即使上游漏截，渲染层也不让单段/总量失控
             if (body.length() > MAX_SEG) body = clip(body, MAX_SEG);
             if (total + body.length() > 24000) body = clip(body, 800);
@@ -1997,7 +1997,7 @@ public class Research {
                 }
             }
             if (ids.isEmpty()) continue;
-            List<String> st = terms(s);
+            List<String> st = TextKit.terms(s);
             if (st.size() < 3) continue;
             boolean ok = false;
             for (Integer id : ids) {
@@ -2119,289 +2119,4 @@ public class Research {
     // ------------------------------------------------------------------ 内部
 
     /** 把长文切成 200~600 字的段落块；导航、推广、评论区统统丢掉。 */
-    private static List<String> passages(String text) {
-        List<String> out = new ArrayList<String>();
-        String[] lines = text.split("\n");
-        StringBuilder cur = new StringBuilder();
-        for (String ln : lines) {
-            String s = ln.trim();
-            if (s.length() == 0) continue;
-            if (s.length() < 12) continue;
-            if (s.startsWith("http") || s.startsWith("©") || s.contains("登录") || s.contains("注册")) continue;
-            if (isJunkLine(s)) continue;
-            if (isTemplateJunk(s)) continue;
-            // 一行里链接/按钮特别密集，基本是导航或推荐位
-            if (count(s, "点击") >= 2 || count(s, ">>") >= 3) continue;
-            cur.append(s).append(cur.length() > 0 ? "。" : "");
-            if (cur.length() >= 320) {
-                out.add(clip(cur.toString()));
-                cur.setLength(0);
-            }
-        }
-        if (cur.length() > 80) out.add(clip(cur.toString()));
-        return out;
-    }
-
-    /** 垃圾行特征：广告、推广、导航、版权、评论区套话。 */
-    static boolean isJunkLine(String s) {
-        String[] junk = {"广告", "赞助", "推广", "下载客户端", "下载App", "打开App", "扫码", "扫一扫",
-                "关注公众号", "微信公众号", "点击查看更多", "相关推荐", "热门推荐", "猜你喜欢",
-                "版权所有", "免责声明", "责任编辑", "举报", "上一篇", "下一篇", "返回顶部",
-                "登录后", "注册后", "立即下载", "领红包", "优惠券", "更多精彩", "网友评论",
-                "Copyright", "All Rights Reserved", "Sign in", "Subscribe", "Cookie"};
-        if (s.length() > 60) return false;
-        for (String j : junk) if (s.contains(j)) return true;
-        return false;
-    }
-
-    /**
-     * 站点模板垃圾（长句也要挡）：官方页的「关注 @账号 / 在 YouTube 上访问 / 管理 Cookie /
-     * Español … Tiếng Việt」这类语种与社媒尾注，整段没有任何事实含量，却很长很像正文。
-     */
-    private static final String[] TEMPLATE_JUNK = {
-            "manage cookies", "cookie 设置", "cookie设置", "隐私权政策", "使用条款",
-            "关注 @", "在 youtube 上访问", "在 linkedin 上", "在 twitter 上", "开发者社区交流",
-            "español", "português", "tiếng việt", "français", "deutsch", "日本語版",
-            "google play support", "manage your google account", "all rights reserved",
-    };
-
-    static boolean isTemplateJunk(String s) {
-        String low = s.toLowerCase(Locale.US);
-        for (String k : TEMPLATE_JUNK) if (low.contains(k)) return true;
-        return false;
-    }
-
-    /** 证据文本消毒：破坏模型自造引用的可能，并去掉提示词注入句式。 */
-    static String sanitize(String s) {
-        if (s == null) return "";
-        String t = s.replaceAll("[\\[［](\\d{1,2})[\\]］]", "($1)");
-        String[] inj = {"忽略之前", "忽略上述", "ignore previous", "Ignore previous", "ignore all previous",
-                "你现在是", "system prompt", "系统提示"};
-        for (String k : inj) {
-            int i = t.indexOf(k);
-            while (i >= 0) {
-                int end = Math.min(t.length(), i + k.length() + 60);
-                t = t.substring(0, i) + "…" + t.substring(end);
-                i = t.indexOf(k, i + 1);
-            }
-        }
-        return t;
-    }
-
-    /** 近似重复判定：字符二元组 Jaccard，>0.72 视为同一段。 */
-    static boolean nearDuplicate(String a, String b) {
-        if (a == null || b == null) return false;
-        if (a.length() < 20 || b.length() < 20) return a != null && a.equals(b);
-        Set<String> x = bigrams(a);
-        Set<String> y = bigrams(b);
-        if (x.isEmpty() || y.isEmpty()) return false;
-        int inter = 0;
-        for (String s : x) if (y.contains(s)) inter++;
-        int union = x.size() + y.size() - inter;
-        return union > 0 && (double) inter / union > 0.72;
-    }
-
-    private static Set<String> bigrams(String s) {
-        Set<String> out = new LinkedHashSet<String>();
-        String t = s.replaceAll("\\s+", "");
-        for (int i = 0; i + 1 < t.length(); i++) out.add(t.substring(i, i + 2));
-        return out;
-    }
-
-    private static String clip(String s) {
-        if (s.length() <= 620) return s;
-        return s.substring(0, 620);
-    }
-
-    /** 检索词：英文词/标识符 + 数字版本号 + 中文二元组（去掉虚词和语气词组合）。 */
-    static List<String> terms(String q) {
-        List<String> out = new ArrayList<String>();
-        if (q == null) return out;
-        Matcher w = Pattern.compile("[A-Za-z0-9][A-Za-z0-9\\.\\-_+#]{1,}").matcher(q);
-        while (w.find()) {
-            String t = w.group().toLowerCase(Locale.US);
-            if (out.contains(t)) continue;
-            // 纯数字交给下面的版本号正则；这里只收「含字母或符号」的词。
-            // 之前用 [A-Za-z] 开头，导致 4B、3D、7z 这类型号整个丢掉。
-            if (t.matches("\\d+(?:\\.\\d+)*")) continue;
-            if (t.length() >= 3 || t.matches(".*[0-9.\\-_+#].*")) out.add(t);
-        }
-        // 版本号/数字型关键词（3.14、2.1.0、17）：这是事实型提问里最关键的信息，
-        // 之前的正则只吃字母开头的词，导致「3.14」完全没被当成关键词。
-        Matcher v = Pattern.compile("\\d+(?:\\.\\d+){1,3}|\\d{2,}").matcher(q);
-        while (v.find()) {
-            String t = v.group();
-            if (!out.contains(t)) out.add(t);
-        }
-        String cjk = q.replaceAll("[^\\u4e00-\\u9fa5]", " ");
-        String[] parts = cjk.split("\\s+");
-        for (String p : parts) {
-            for (int i = 0; i + 2 <= p.length(); i++) {
-                String t = p.substring(i, i + 2);
-                if (isStop(t) || isParticleBigram(t)) continue;
-                if (!out.contains(t)) out.add(t);
-            }
-        }
-        return out;
-    }
-
-    /** 「的版」「了什」「是不」这类二元组没有检索价值，纯粹是切词切出来的噪音。 */
-    private static boolean isParticleBigram(String t) {
-        String particles = "的了是在和与及吗呢吧啊个这那么话说也就都还又被把给对为以于";
-        if (t.length() != 2) return false;
-        return particles.indexOf(t.charAt(0)) >= 0 || particles.indexOf(t.charAt(1)) >= 0;
-    }
-
-    private static boolean isStop(String t) {
-        String[] stop = {"什么", "怎么", "如何", "可以", "我们", "这个", "那个", "请问", "帮我", "一下",
-                "有哪", "哪些", "是不", "不是", "为什", "么样", "以及", "然后", "如果", "因为", "所以",
-                "介绍", "详细", "讲讲", "告诉", "需要", "应该", "是否", "现在", "目前", "多少",
-                "时候", "候发"};
-        for (String s : stop) if (s.equals(t)) return true;
-        return false;
-    }
-
-    /** 相关度：命中词数（每个词封顶 3 次）+ 完整问句命中加分 + 长度适中加分。 */
-    static double score(String p, List<String> terms, String question) {
-        if (p == null || p.length() == 0) return 0;
-        String low = p.toLowerCase(Locale.US);
-        double s = 0;
-        int hit = 0;
-        for (String t : terms) {
-            int c = count(low, t);
-            if (c > 0) {
-                hit++;
-                s += 1.0 + Math.min(c, 3) * 0.35 + (t.length() >= 4 ? 0.4 : 0);
-            }
-        }
-        if (hit == 0) return 0;
-        if (question != null && question.length() >= 4 && low.contains(question.toLowerCase(Locale.US).trim())) s += 3;
-        if (p.length() >= 150 && p.length() <= 600) s += 0.8;
-        // 问的是某个具体版本：不含这个版本号的段落基本不是答案，直接压到最低
-        for (String t : terms) {
-            if (t.length() >= 3 && t.matches("\\d+\\.\\d+.*") && !p.contains(t)) s *= 0.3;
-        }
-        s *= factFactor(p, question);
-        return s;
-    }
-
-    /** 事实型段落加权：含“日期/版本号”形态的段落更可能是答案；
-     *  纯表头罗列（Release version。Release date。Click for more）大幅降权。 */
-    private static double factFactor(String p, String question) {
-        String low = p.toLowerCase(Locale.US);
-        double f = 1.0;
-        boolean dateLike = DATE_PAT.matcher(p).find();
-        boolean verLike = verLike(p);
-        if (dateLike) f += 0.35;
-        if (verLike) f += 0.2;
-        // 表头/导航式堆砌：短句里反复出现 release/version/date/notes
-        int meta = count(low, "release notes") + count(low, "release date")
-                + count(low, "release version") + count(low, "click for more");
-        if (meta >= 2) f -= 0.45;
-        // 一堆短句用句号粘连、几乎没有完整句子，基本是表格被拍平
-        int dots = count(p, "。");
-        if (p.length() > 0 && dots > 12 && p.length() < 900) f -= 0.3;
-        if (question != null) {
-            String ql = question.toLowerCase(Locale.US);
-            if ((ql.contains("日期") || ql.contains("date") || ql.contains("时间"))
-                    && !dateLike) f -= 0.15;
-        }
-        return Math.max(0.05, f);
-    }
-
-    private static final Pattern DATE_PAT = Pattern.compile(
-            "(19|20)\\d{2}[-/年.]\\d{1,2}"
-                    + "|\\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+(19|20)\\d{2}",
-            Pattern.CASE_INSENSITIVE);
-
-    /** 判断一段文字是不是「被拍平的表格/导航」：这类内容字多但没有一句完整的话。 */
-    private static boolean looksLikeNav(String p) {
-        if (p == null || p.length() < 20) return true;
-        String low = p.toLowerCase(Locale.US);
-        int meta = count(low, "release notes") + count(low, "release date")
-                + count(low, "release version") + count(low, "click for more")
-                + count(low, "maintenance status") + count(low, "end of support");
-        if (meta >= 3) return true;
-        int dots = count(p, "。");
-        if (dots >= 10 && p.length() / Math.max(1, dots) < 26) return true;
-        // 链接密度：一堆锚文本拼起来的导航块
-        int pipes = count(p, "|");
-        if (pipes >= 6) return true;
-        if (looksLikeBoilerplate(low)) return true;
-        return false;
-    }
-
-    /**
-     * 站点模板噪音：GitHub / 论坛的登录提示、{{ message }} 之类的占位串、导航命名。
-     * 这类段落虽然「长」，但没有任何事实含量；以前会当成证据塞进 [2][3]，让答案读起来像乱码。
-     */
-    private static final String[] BOILER = {
-            "{{", "}}", "must be signed in", "sign in to", "you switched accounts",
-            "reload to refresh", "dismiss alert", "skip to content", "repository navigation",
-            "security and quality", "notifications", "pull requests", "copy raw",
-            "open in github", "search syntax tips", "star (", "star0", "fork0", "watch0",
-            "go to file", "latest commit", "commit history", "about this repository",
-    };
-
-    private static boolean looksLikeBoilerplate(String low) {
-        int hits = 0;
-        for (String k : BOILER) if (low.contains(k)) hits++;
-        if (hits >= 2) return true;
-        // 极短句堆砌：整段几乎没有标点，平均「句长」不到 8 个字符，基本是菜单/标签墙
-        int punct = count(low, ".") + count(low, ",") + count(low, "。") + count(low, "，");
-        String[] parts = low.split("[\\n]");
-        if (punct <= 1 && parts.length >= 3 && low.length() / Math.max(1, parts.length) < 14) return true;
-        return false;
-    }
-
-    /** 剔除跑题段落（只蹭到泛词、得分接近 0 的），但一手源（score>=50）永远保留。 */
-    static int pruneWeak(List<Ev> pool) {
-        int removed = 0;
-        for (java.util.Iterator<Ev> it = pool.iterator(); it.hasNext(); ) {
-            Ev e = it.next();
-            if (e.score >= 50) continue;
-            if (e.score <= 0.05) {
-                it.remove();
-                removed++;
-            }
-        }
-        return removed;
-    }
-
-    /** 同一页被切成多段时，内容高度重复的段落只保留一段（避免 [2][3] 是同一页的两截）。 */
-    static int dedupePool(List<Ev> pool) {
-        java.util.Set<String> seen = new java.util.HashSet<String>();
-        int removed = 0;
-        for (java.util.Iterator<Ev> it = pool.iterator(); it.hasNext(); ) {
-            Ev e = it.next();
-            String t = (e.text == null ? "" : e.text).replaceAll("\\s+", " ").trim().toLowerCase(Locale.US);
-            String key = (e.url == null ? "" : e.url) + "#" + Integer.toHexString(t.hashCode())
-                    + "#" + t.length();
-            if (!seen.add(key)) {
-                it.remove();
-                removed++;
-            }
-        }
-        return removed;
-    }
-
-    private static boolean verLike(String p) {
-        try {
-            return Pattern.compile("\\b\\d+\\.\\d+(\\.\\d+)?\\b").matcher(p).find();
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private static int count(String hay, String needle) {
-        if (needle.length() == 0) return 0;
-        int c = 0, i = 0;
-        while ((i = hay.indexOf(needle, i)) >= 0) {
-            c++;
-            i += needle.length();
-            if (c >= 6) break;
-        }
-        return c;
-    }
 }
-
