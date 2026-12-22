@@ -1,5 +1,9 @@
 package com.codeagent.local;
 
+import com.codeagent.local.tool.Tool;
+import com.codeagent.local.tool.ToolCtx;
+import com.codeagent.local.tool.Tools;
+
 import android.content.Context;
 
 import org.json.JSONArray;
@@ -51,7 +55,7 @@ public class Agent {
         void onStatus(String status);
     }
 
-    private static final Pattern CMD = Pattern.compile("<<\\s*([A-Za-z_]+)\\s*(?::\\s*([^>\\n]*))?\\s*>>");
+    private static final Pattern CMD = Pattern.compile("<<\\s*([A-Za-z_]+)\\s*(?::\\s*([^\\n]*?))?\\s*>>");
     /** 残缺命令（缺收尾 >>）的兜底识别：<<RESEARCH: 一行查询 */
     private static final Pattern TRUNC_CMD =
             Pattern.compile("<<\\s*([A-Za-z_]+)\\s*:\\s*([^\\n]+)$");
@@ -1701,7 +1705,7 @@ public class Agent {
             // 流式阶段只认「写完的」命令（带 >>）。残缺命令的兜底识别必须留到生成结束之后，
             // 否则会把正写到一半的 <<RESEARCH: llama 当成命令，立刻 cancel，把命令截成半句。
             Cmd c = findCommandStrict(snap);
-            if (c != null && !"WRITE".equalsIgnoreCase(c.name)) {
+            if (c != null && !needsBody(c.name)) {
                 engine.cancel();
                 break;
             }
@@ -1871,6 +1875,9 @@ public class Agent {
         sb.append("<<READ: 文件名>>\n");
         sb.append("<<WRITE: 文件名>>\n");
         sb.append("<<RUN: 文件名或 js>>\n");
+        sb.append("新增的工作区工具（这些是真实操作文件，不是嘴上说）：\n");
+        sb.append(Tools.help());
+        sb.append("改已有文件只用一小段时，用 EDIT 或 EDITALL，别整文件重写（整文件重写会丢别人的改动）。\n");
         sb.append("写文件时，《WRITE》命令的下一行开始给一个 ``` 代码块，块内就是完整文件内容。可以一次给 WRITE 再跟 RUN，省一轮。\n");
         sb.append("《RUN》会真的执行代码：文件名是 .js 时用内置 JS 引擎跑，是 .sh 或语言名 sh 时交给系统 shell，是 .py 时调用 python3（若沙箱里装了 Python）。命令下面可以带一个代码块表示即时运行。\n\n");
         sb.append("行为规则：\n");
@@ -2040,8 +2047,32 @@ public class Agent {
         return out;
     }
 
+    /** 这些指令后面要跟正文（代码块或 json），流式阶段不能一发现就掐断生成。 */
+    private static boolean needsBody(String n) {
+        if (n == null) return false;
+        String u = n.toUpperCase();
+        return "WRITE".equals(u) || "EDIT".equals(u) || "EDITALL".equals(u)
+                || "IMGEDIT".equals(u) || "SAY".equals(u);
+    }
+
     private String execute(Cmd c, String fullAnswer) {
         Listener l = listener;
+        // 先查登记表：新能力都走这里，主循环不再为每条指令加一个分支。
+        Tool tool = Tools.get(c.name);
+        if (tool != null) {
+            try {
+                ToolCtx tc = new ToolCtx(ctx, ws, prefs, browser, runner, l);
+                String r = tool.run(tc, c.arg == null ? "" : c.arg.trim(),
+                        extractCodeAfter(fullAnswer, c.end));
+                setStatus("思考中…");
+                return r == null || r.length() == 0
+                        ? "[工具结果 · " + c.name + "]\n（工具没有返回内容）" : r;
+            } catch (Throwable t) {
+                setStatus("思考中…");
+                return "[工具结果 · " + c.name + " 出错]\n" + t
+                        + "\n（这是真实报错，不要假装成功；可以换个方式再试，或如实告诉用户哪里不行。）";
+            }
+        }
         String result;
         if ("SEARCH".equals(c.name)) {
             String q = c.arg.length() == 0 ? "最新的编程资料" : c.arg;

@@ -245,6 +245,9 @@ public class Prefs {
     public static final String K_TTS_ON = "tts_on";
     /** 朗读语速 0.5–2.0。 */
     public static final String K_TTS_RATE = "tts_rate";
+    /** 工具开关：网页渲染（RENDER）与语音合成成文件（SAY），默认开。 */
+    public static final String K_TOOL_RENDER = "tool_render_on";
+    public static final String K_TOOL_SAY = "tool_say_on";
     /** 音频直接喂给模型（需要带音频编码器的 mmproj，如 Qwen2.5-Omni）。 */
     public static final String K_AUDIO_NATIVE = "audio_native";
     /** 音频投影器路径（和 K_MMPROJ 分开，音频/视觉可以是同一个文件也可以是不同的）。 */
@@ -371,6 +374,16 @@ public class Prefs {
 
     public float ttsRate() {
         return Math.max(0.5f, Math.min(2.0f, f(K_TTS_RATE, 1.0f)));
+    }
+
+    /** 网页渲染工具（RENDER）是否可用，默认开。 */
+    public boolean toolRenderOn() {
+        return b(K_TOOL_RENDER, true);
+    }
+
+    /** 语音合成成文件（SAY）是否可用，默认开。 */
+    public boolean toolSayOn() {
+        return b(K_TOOL_SAY, true);
     }
 
     public boolean audioNative() {

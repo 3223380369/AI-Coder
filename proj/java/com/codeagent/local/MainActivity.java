@@ -32,6 +32,9 @@ import java.util.List;
 public class MainActivity extends Activity implements ChatView.Host, EditorView.Host,
         BrowserView.Host, SettingsView.Host {
 
+    /** 当前界面实例：网页渲染要挂在窗口上才能可靠出画面，工具通过它拿界面。 */
+    public static volatile MainActivity cur;
+
     private static final int REQ_GGUF = 2001;
     private static final int REQ_MMPROJ = 2002;
     private static final int REQ_ATTACH = 2003;
@@ -87,6 +90,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     protected void onCreate(Bundle savedInstanceState) {
         App.boot("MainActivity.onCreate enter");
         super.onCreate(savedInstanceState);
+        cur = this;
         App.boot("super done");
         installCrashLogger();
         setContentView(R.layout.activity_main);
@@ -2153,6 +2157,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
 
     @Override
     protected void onDestroy() {
+        if (cur == this) cur = null;
         super.onDestroy();
         try {
             if (httpApi != null) httpApi.stop();

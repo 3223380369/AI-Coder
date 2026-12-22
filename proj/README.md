@@ -5,11 +5,42 @@
 ## 结构
 
 - `java/com/codeagent/local/`：Android 端全部 Java 类。入口 `MainActivity`，智能体循环 `Agent`，检索 `Research`，工作区 `Workspace` / `EditorView`，设置 `SettingsView`，本地 API `HttpServer`，出图 `ImageGen`（在线通道）/ `ImageLocal`（本地扩散引擎）。
+- `java/com/codeagent/local/tool/`：工具层（独立子包，不依赖 Agent 内部状态）。`Tools` 是登记表，每个工具实现 `Tool` 接口，`ToolCtx` 给工具它真正需要的东西（工作区、设置、浏览器、跑代码）。`SafePath` 把所有文件路径钳在工作区内，`DocText` 负责 Office 取字。
 - `jni/`：`llama_jni.cpp` + `CMakeLists.txt`，链接 llama.cpp 与 `mtmd`。
 - `jni_audio/`：`whisper_jni.cpp` + `CMakeLists.txt`，链接 whisper.cpp。
 - `res/`：布局、颜色、图标、导航样式。
 - `assets/alpine.tar.gz`：沙箱 rootfs；`assets/easylistchina.txt`：广告规则。
-- `AndroidManifest.xml`：版本 `0.3.91` / versionCode `391`，`minSdk 24`、`targetSdk 35`，`extractNativeLibs="true"`（原生库要解压成实体文件才能执行）。
+- `AndroidManifest.xml`：版本 `0.3.92` / versionCode `392`，`minSdk 24`、`targetSdk 35`，`extractNativeLibs="true"`（原生库要解压成实体文件才能执行）。
+
+## AI 能做的事（指令）
+
+在对话里发这些指令，都是真操作，不是口头描述：
+
+| 指令 | 作用 |
+| --- | --- |
+| `<<SEARCH: 词>>` / `<<RESEARCH: 具体问题>>` / `<<FETCH: 网址>>` | 联网检索 / 打开网页读正文 |
+| `<<IMAGE: 描述>>` | 生成图片存进工作区（本地引擎优先） |
+| `<<KB_SEARCH: 问题>>` | 查本地文档索引 |
+| `<<LIST>>` / `<<READ: 文件>>` / `<<WRITE: 文件>>` / `<<RUN: 文件>>` | 列目录、读、整份写、执行 |
+| `<<EDIT: 文件>>` | 只改一小段（json `{"old","new"}`，old 必须唯一），不整文件重写 |
+| `<<EDITALL>>` | 多文件多处一起改，任一处不成立整批不写盘 |
+| `<<FIND: *.py>>` / `<<GREP: 关键词>>` | 按名找、按内容搜（带行号） |
+| `<<STAT: 文件>>` / `<<MOVE: 源 -> 目标>>` / `<<DEL: 文件>>` | 文件信息、移动改名、删除（进回收站 `.trash`，可找回） |
+| `<<DOC: 文件>>` | 抽 docx / xlsx / pptx 里的文字与表格（PDF 明确不支持） |
+| `<<IMGEDIT: 图>>` | 裁剪、缩放、旋转、转灰度、加水印、转格式 |
+| `<<SAY: 文字>>` | 合成语音文件存进工作区（系统语音引擎，离线） |
+| `<<RENDER: 网址>>` | 用内置浏览器真跑脚本再取正文，加 ` shot` 顺带截首屏 |
+
+`RENDER` 与 `SAY` 在设置页「生成与媒体」有独立开关，关掉后指令会被直接拒绝并说明原因。
+
+## 0.3.92 改了什么
+
+- 新增上表后半段 11 条工具指令，手机端从 9 条指令扩到 20 条，补上电脑端已有的工程域与媒体域能力。
+- 工具层独立成 `tool` 子包，新增工具只改登记表，不动主循环。
+- 文件路径统一走 `SafePath` 校验，越出工作区的一律拒绝（含 `..`、盘符、符号链接逃逸）。
+- 删除不再真删，统一进 `.trash` 回收站。
+- Office 取字抽成纯 Java 的 `DocText`，在电脑上就能跑解析测试，不必装机才发现错。
+- 修 `EDIT` 类指令的正文被流式截断的问题（提示词正文没生成完就执行）。
 
 ## 出图怎么跑
 

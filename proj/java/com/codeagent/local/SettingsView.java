@@ -130,6 +130,9 @@ public class SettingsView extends LinearLayout {
     private CheckBox audioNativeCb;
     // 生成与媒体（出图）
     private CheckBox imageCb;
+    // 工具开关：网页渲染与语音合成成文件
+    private CheckBox renderToolCb;
+    private CheckBox sayToolCb;
     private EditText imageWEt;
     private EditText imageHEt;
     private EditText imageApiEt;
@@ -2000,6 +2003,13 @@ public class SettingsView extends LinearLayout {
      */
     private LinearLayout buildImagePage() {
         LinearLayout body = newBody();
+        body.addView(groupLabel("工具开关"));
+        renderToolCb = check("允许 AI 用内置浏览器渲染网页并截图（RENDER）", prefs.toolRenderOn());
+        body.addView(renderToolCb);
+        sayToolCb = check("允许 AI 生成语音文件（SAY）", prefs.toolSayOn());
+        body.addView(sayToolCb);
+        body.addView(hint("关掉之后这两条指令会被直接拒绝并说明原因，不会背着你执行。"
+                + "改文件、搜索、移动、删除、文档取字、图片编辑这些文件类工具常开，不设开关。"));
         body.addView(groupLabel("出图"));
         imageCb = check("允许 AI 出图（对话里遇到「画一张…」会真的生成图片）",
                 prefs.b("image_gen_on", true));
@@ -2932,6 +2942,8 @@ public class SettingsView extends LinearLayout {
             prefs.setStr("searx_base", base);
         }
         // 生成与媒体（出图）：尺寸只保证为正，不按机型加天花板；在线通道自己会按 256–2048 处理。
+        if (renderToolCb != null) prefs.setB(Prefs.K_TOOL_RENDER, renderToolCb.isChecked());
+        if (sayToolCb != null) prefs.setB(Prefs.K_TOOL_SAY, sayToolCb.isChecked());
         if (imageCb != null) prefs.setB("image_gen_on", imageCb.isChecked());
         if (imageEngineRg != null) {
             View picked = imageEngineRg.findViewById(imageEngineRg.getCheckedRadioButtonId());
