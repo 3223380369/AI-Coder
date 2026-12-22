@@ -11,6 +11,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -28,6 +29,12 @@ public class Sandbox {
     private volatile boolean ready = false;
     private volatile String state = "未初始化";
     private volatile boolean failed = false;
+    /**
+     * 沙箱引擎自带的快速通道：开着 seccomp 时，绝大多数系统调用直接进内核，只拦需要翻译的
+     * （路径、网络地址）；关掉以后每个调用都要走一遍完整翻译，文件操作能慢到几十倍。
+     * 所以默认开着，只有在真机上撞到「Bad system call」这类硬崩时才自动降级并记住。
+     */
+    private static volatile boolean seccompBroken = false;
 
     public Sandbox(Context c) {
         this.ctx = c.getApplicationContext();
@@ -175,7 +182,9 @@ public class Sandbox {
         pb.environment().put("PROOT_LOADER", loaderPath());
         pb.environment().put("LD_LIBRARY_PATH", ctx.getApplicationInfo().nativeLibraryDir);
         pb.environment().put("PROOT_TMP_DIR", tmp.getAbsolutePath());
-        pb.environment().put("PROOT_NO_SECCOMP", "1");
+        if (seccompBroken) {
+            pb.environment().put("PROOT_NO_SECCOMP", "1");
+        }
         pb.environment().put("HOME", "/root");
         pb.environment().put("TERM", "xterm-256color");
         pb.environment().put("LANG", "C.UTF-8");
@@ -185,6 +194,31 @@ public class Sandbox {
 
     /** 在沙箱里跑一条命令，拿到真实输出与退出码（供环境探测与装包用）。 */
     public String[] exec(String cmd, int timeoutMs) {
+        String[] r = execOnce(cmd, timeoutMs);
+        if (!seccompBroken && looksLikeSeccompDeath(r)) {
+            // 真机上撞到「Bad system call」：说明这台机子的内核/seccomp 组合不认快速通道，
+            // 降级一次并记住，后续都走兼容模式，不反复试错。
+            seccompBroken = true;
+            r = execOnce(cmd, timeoutMs);
+            if (r != null && r.length > 1) {
+                r[0] = r[0] + "\n[沙箱已降级到兼容模式：这台机子不支持快速通道]";
+            }
+        }
+        return r;
+    }
+
+    private boolean looksLikeSeccompDeath(String[] r) {
+        if (r == null || r.length < 2) return false;
+        String out = r[0] == null ? "" : r[0].toLowerCase(Locale.US);
+        if (out.contains("bad system call") || out.contains("seccomp")) return true;
+        try {
+            return Integer.parseInt(r[1]) == 159;   // 128 + 31 = SIGSYS
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String[] execOnce(String cmd, int timeoutMs) {
         String out = "";
         int code = -1;
         Process p = null;
@@ -377,6 +411,9 @@ public class Sandbox {
         sb.append(out.contains("python3=ok") ? "python3 ✓" : "python3 ✗");
         sb.append(out.contains("node=ok") ? " · node ✓" : " · node ✗（首次运行 .js 会自动装）");
         sb.append(out.contains("gcc=ok") ? " · gcc ✓" : " · gcc ✗（首次编译 .c 会自动装）");
+        sb.append("\n沙箱通道：");
+        sb.append(seccompBroken ? "兼容模式（这台机子不支持快速通道，已自动降级）"
+                : "快速通道（系统调用直进内核，文件操作为常规速度）");
         return sb.toString();
     }
 
