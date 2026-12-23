@@ -7,7 +7,7 @@ function role(p, key) { return p.roles.find(r => r.key === key); }
 function check(machine, ram, vram, expect) {
   const p = plan.build({ hardware: { cpu: machine, memGB: ram }, gpu: vram ? { name: machine, vramGB: vram } : null, models: [] });
   assert.strictEqual(p.ok, true);
-  assert.strictEqual(p.roles.length, 11, machine + ' 应覆盖 11 个角色');
+  assert.strictEqual(p.roles.length, 12, machine + ' 应覆盖 12 个角色');
   for (const [key, part] of Object.entries(expect)) {
     const got = role(p, key);
     assert(got, machine + ' 缺角色 ' + key);
@@ -24,6 +24,7 @@ const cpu16 = check('16GB CPU', 16, 0, {
   rerank: 'Qwen3-Reranker-0.6B',
   asr: 'Qwen3-ASR-1.7B',
   tts: 'Qwen3-TTS',
+  translate: 'Hy-MT3-7B',
   music: 'Qwen2.5-Omni-3B',
   musicgen: 'ACE-Step 1.5 2B',
   image: 'Z-Image',
@@ -72,4 +73,4 @@ for (const p of [cpu16, gpu24, gpu80, big, cpuBig]) {
   }
 }
 
-console.log('model-plan: 11 角色 × 5 种机器动态搭配通过');
+console.log('model-plan: 12 角色 × 5 种机器动态搭配通过');

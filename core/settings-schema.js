@@ -331,6 +331,8 @@ const DEFAULTS = {
   backupWorkspace: false,
   backupWorkspaceCapMb: 0,
   codeMaxFiles: 500,
+  codeIndexTimeoutSec: 30,
+  chatIdleTimeoutSec: 360,
   repoMapBudget: 0,
   multiEditMaxOps: 400,
   deepResearchDepth: 0,
@@ -359,6 +361,8 @@ const DEFAULTS = {
   p0MaxMinutes: 0,
   // 知识库命中门槛：低于这个相关度就不往回答里塞引用，避免出现和问题无关的资料。
   kbMinScore: 0.3,
+  // 每轮对话往上下文里注入几条知识库片段：0 表示不限（命中的全给），默认 4。
+  kbTopN: 4,
 };
 
 module.exports = { DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST };

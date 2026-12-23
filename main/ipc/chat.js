@@ -28,6 +28,10 @@ function registerChatIpc({
     const turnStartedAt = Date.now();
     let toolLog = [];
     let base = chatBase();
+    // 空转收尾用的计时器与状态：声明在 try 之前，finally 里才收得到。
+    let idleTimer = null;
+    let idleAborted = false;
+    let idleSec = 360;
     try {
       if (s.provider === 'remote' && s.remoteBase) {
         base = s.remoteBase.replace(/\/+$/, '');
@@ -47,8 +51,16 @@ function registerChatIpc({
       let directLocalSources = [];
       let researchDone = false;
       let quickFact = false;
+      // 明确是“文本处理”任务（翻译/润色/改写）时，不能因为句子里捎带“天气/今天/时间”这类词，
+      // 就被当成事实查询走无工具直答：那样会直接绕过专用翻译模型，让主模型自己硬翻。
+      const textTask = /翻译|译成|译为|翻成|中译英|英译中|润色|改写|校对|translate|translation/i.test(payload.text);
       // 纯时间问题不需要联网：早上问“纽约现在几点”时不能拿北京时间硬答。
-      const timeOnly = /现在几点|几点|现在时间|当前时间|今天几号|今天星期几|今天日期|日期是|星期几/i.test(payload.text);
+      // 但句子里捎带一个“今天”，不等于在问日期：问天气、问新闻、要清单都会被这一条误伤。
+      // 所以：句子是“要东西”的任务式表达时，一律不走事实直答。
+      // “要东西/要产出”的任务式表达不走无工具直答。
+      // 长度只做兜底：以前超过 60 字就一律算任务式，正常的综合提问全被踢走，现在放宽到 200。
+      const taskStyle = /给我|列出|整理|总结|分析|做成|写成|保存|发给我|标注|格式|表格|报告|三条|五条|条并|清单|对比/i.test(payload.text) || payload.text.length > 200;
+      const timeOnly = !textTask && !taskStyle && /几点|现在时间|当前时间|今天几号|今天(?:是)?(?:星期|周)几|今天(?:的)?日期|日期是|星期几|今天几月几/i.test(payload.text);
       if (timeOnly) quickFact = true;
       // 本地代码/项目任务不应该因为“联网”开关被提前抓网页：会污染上下文，还会让模型误以为这是公网检索。
       // 但用户在同一轮明确要求查最新资料/官方文档/开源实现时，仍允许联网预取。
@@ -58,7 +70,13 @@ function registerChatIpc({
       // 明确点名“深度研究”时必须直接走多子问题研究链；不能让普通网页预取先跑，
       // 否则会先花几分钟抓一堆泛化网页，再把 researchDone 置真，导致真正的 deep_research 被跳过。
       const explicitDeepInput = /\bdeep_research\b|深度研究|多源研究/i.test(payload.text);
-      const wantResearch = !explicitDeepInput && (scenario.web || (!localOnly && !localMedia && (payload.useResearch || /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text))));
+      // “写一段下雨文案”“写篇新闻稿”是写作任务，句子里捎带的“下雨/新闻”不能当成要查资料，
+      // 否则会白抓几分钟网页，还会把无关页面塞进上下文。明确要最新素材的句子不受这条影响。
+      const writing = intent.isWritingTask(payload.text);
+      // 用户自己点了联网按钮就照办；写作排除只挡住“靠关键词自动触发”的那条路。
+      const wantResearch = !textTask && !explicitDeepInput && (payload.useResearch
+        || (!writing && (scenario.web || (!localOnly && !localMedia
+          && /联网搜索|联网查|网上搜|网络搜|在线搜|上网搜|新闻|热搜|头条|快讯|资讯|时事|天气|气温|下雨|降雨|金价|黄金|银价|白银|美元兑人民币|美元.*人民币|汇率/i.test(payload.text)))));
       // 本地重排只在真正需要检索时启动，避免每次“你好”都加载 0.6B 重排模型。
       if (wantResearch && !s.rerankUrl && s.rerankModel && s.rerankAutoStart !== false) {
         try {
@@ -74,10 +92,16 @@ function registerChatIpc({
         const researchText = scenario.web ? intent.extractWebQuery(payload.text) : payload.text;
         // 日期/金价这类简单事实不跑多源网页搜索：日期用本机系统时间，金价直接走实时接口。
         // 这样既不会把无关网页塞进上下文，也不会让用户等几分钟才看到第一句回答。
-        const quickFinance = /金价|黄金|银价|白银|xau|xag/i.test(payload.text);
-        const quickExchange = !quickFinance && /美元兑人民币|美元.*人民币|usd.*cny|人民币兑美元/i.test(payload.text);
-        const quickWeather = !quickFinance && !quickExchange && /天气|气温|下雨|降雨|温度|晴天|阴天/i.test(payload.text);
-        const quickDate = !quickFinance && !quickExchange && !quickWeather && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
+        const quickFinance = !textTask && !taskStyle && /金价|黄金|银价|白银|xau|xag/i.test(payload.text);
+        const quickExchange = !textTask && !taskStyle && !quickFinance && /美元兑人民币|美元.*人民币|usd.*cny|人民币兑美元/i.test(payload.text);
+        const quickWeather = !textTask && !taskStyle && !quickFinance && !quickExchange && /天气|气温|下雨|降雨|温度|晴天|阴天/i.test(payload.text);
+        // 日期通道只认“句子主题就是时间”。只有这一小组词会把时间问句变成别的问题，
+        // 所以只保留它们；“政策/公告/电影/比赛/论文/文档/更新/版本”本来就不会出现在纯日期问句里，
+        // 挂在排除表上只会让判定越来越难维护。
+        const TIME_CONFUSERS = /新闻|热搜|行情|股票|股价|价格|汇率|金价|天气|气温/;
+        const quickDate = !textTask && !taskStyle && !quickFinance && !quickExchange && !quickWeather
+          && !TIME_CONFUSERS.test(payload.text)
+          && /日期|今天|几号|星期|时间|几点/i.test(payload.text);
         quickFact = quickFinance || quickExchange || quickWeather || quickDate;
         const r = quickFact
           ? await research.collect(researchText, {
@@ -95,32 +119,35 @@ function registerChatIpc({
         researchResult = r;
         if (quickExchange) extra += '\n\n[汇率来源规则] 本轮汇率资料来自 Frankfurter（欧洲央行参考汇率），不是中国人民银行中间价或外汇交易中心报价；回答里不要写错机构名。';
         if (quickWeather) extra += '\n\n[天气来源规则] 本轮天气资料来自 Open-Meteo 实时接口；回答里不要写成中国气象局官方预报。';
-        if (quickFact) researchDone = true;
+        // 判定成简单事实后，就必须把这一轮钉死：要么拿资料说话，要么明说没查到。
+        // 不能放开让智能体自由发挥——它手上没有实时资料时，只会凭记忆编。
+        if (quickFact && !r.items.length) researchDone = true;
         if (r.items.length) {
           researchDone = true;
           const sourceText = research.sourceBlock(r.items, {
             maxCharsPerItem: Number(s.researchSnippetChars) || 1200,
             maxBytes: Math.max(5000, Math.round(models.effectiveCtx(s, 16384) * 0.85)),
           });
-          extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n这些资料已经由系统检索完成，直接基于上面的资料作答，不要再调用 search_web 或 deep_research；回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。';
+          extra += '\n\n[联网检索资料]\n' + sourceText + '\n\n这些资料已经由系统检索完成，直接基于上面的资料作答，不要再调用 search_web 或 deep_research；回答时用 [1] [2] 标注对应的资料编号；资料没写的内容不要编造。\n[时效铁律] 资料里写的是哪一年就按哪一年说，禁止把往年的事改写成“今年/今天/刚刚”。用户问“今天/最新”的内容而资料里没有今天的，必须先直说“没有查到今天的”，再说明手里资料是哪一年的，不许把旧闻包装成当天新闻。';
           researchContext = sourceText;
         } else if (quickDate) {
           researchDone = true;
           extra += '\n\n[日期规则]\n日期问题直接使用上面的[系统时间]，不要再去搜索网页，也不要编制农历/节日信息（除非资料里明确写了）。';
         } else if (quickWeather) {
           researchDone = true;
-          extra += '\n\n[天气规则]\n本轮天气接口没有返回可用城市数据。请直接说明“没有解析到具体城市或天气接口暂时不可用”，不要编造气温和降水。';
+          extra += '\n\n[天气规则]\n本轮天气接口没有返回可用城市数据。必须直接说明“没有解析到具体城市或天气接口暂时不可用”，禁止编造气温、降水和天气现象。';
         } else if (quickFinance || quickExchange) {
           researchDone = true;
-          extra += '\n\n[行情规则]\n实时行情接口本轮没有返回可用数据。请直接说明“实时行情接口暂时没有返回数据”，日期仍以[系统时间]为准；不要用旧网页价格充数，也不要编造价格。';
+          extra += '\n\n[行情规则]\n实时行情接口本轮没有返回可用数据。必须直接说明“实时行情接口暂时没有返回数据”，禁止用旧价格充数、禁止编造价格。';
         } else {
-          extra += '\n\n[联网检索]\n本轮没有抓到可用资料。请直接说明“没有检索到可用结果”，不要编造来源。';
+          extra += '\n\n[联网检索]\n本轮没有抓到可用资料。必须直接说明“没有检索到可用结果”，禁止编造来源、标题和链接。';
         }
         if (win) win.webContents.send('chat:event', { id, type: 'research', items: r.items, health: r.ledger.sources, issues: r.issues });
       }
       let kbHits = [];
       if (payload.useKb && s.useKb) {
-        const hits = await kb.search(payload.text, embedBase(), 4, Number(s.kbMinScore));
+        const kbN = Number(s.kbTopN);
+    const hits = await kb.search(payload.text, embedBase(), Number.isFinite(kbN) ? kbN : 4, Number(s.kbMinScore));
         kbHits = hits;
         if (hits.length) {
           extra += '\n\n[本地知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}${h.doc.source ? '（' + h.doc.source + '）' : ''}\n${h.text}`).join('\n\n')
@@ -129,6 +156,17 @@ function registerChatIpc({
       }
       const ctrl = new AbortController();
       aborts.set(id, ctrl);
+      // 空转兜底：本地小模型偶尔会在重试里打转，界面上几分钟没有任何新内容，用户只能干等。
+      // 这里只在“长时间完全没有新进展”时收尾，不限制总时长，也不限制正常慢速生成。
+      let lastProgress = Date.now();
+      const touch = () => { lastProgress = Date.now(); };
+      idleSec = Number(s.chatIdleTimeoutSec) > 0 ? Number(s.chatIdleTimeoutSec) : 360;
+      idleTimer = idleSec > 0 ? setInterval(() => {
+        if (Date.now() - lastProgress > idleSec * 1000) {
+          idleAborted = true;
+          try { ctrl.abort(); } catch (_) {}
+        }
+      }, 15000) : null;
       // 用户明确点名 deep_research/深度研究时，直接走研究子智能体链，不再让主模型自行选工具：
       // 小模型在“研究”这种长任务上容易误选 run_command/read_file，反复失败后正文为空。
       const explicitDeep = !researchDone && explicitDeepInput;
@@ -258,6 +296,7 @@ function registerChatIpc({
       });
       let heavyUnloaded = false;
       const pushTool = (t) => {
+        touch();
         const i = t && t.id ? toolLog.findIndex(x => x && x.id === t.id) : -1;
         if (i >= 0) toolLog[i] = t; else toolLog.push(t);
         if (win) win.webContents.send('chat:event', { id, type: 'tool', tool: t });
@@ -266,7 +305,9 @@ function registerChatIpc({
         base,
         settings: s,
         runId,
-        history: researchDone ? [] : (payload.history || []),
+        // 以前只要本轮做了检索就把历史整体清空，多轮追问（“那第二条详细说说”）直接看不懂前文。
+        // 本轮检索到的资料已经写进本轮的用户内容里，历史不需要为它让位。
+        history: payload.history || [],
         userText: payload.text,
         userContent,
         workspace: store.workspace(),
@@ -404,32 +445,38 @@ function registerChatIpc({
             fill: Number(s.contextFill) || 0.9,
           }).needed;
         },
-        onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
-        onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+        onDelta: (full, delta) => { touch(); if (win) win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }); },
+        onThinking: (t) => { touch(); if (win) win.webContents.send('chat:event', { id, type: 'thinking', text: t }); },
         onTool: pushTool,
         complete: agent.complete,
       };
       // 简单事实查询已经由主流程拿到资料，直接做一次无工具回答，避免模型在工具/长历史里绕圈。
       // 复杂任务（写文件、跨文件改代码、图片/视频、明确联网研究等）仍交给完整智能体。
       const localTaskNow = scenario.localCode || scenario.visual || scenario.video || scenario.audio;
-      const simpleResearch = !orchestrator.shouldBridge({ text: payload.text, researchDone, sources })
-        && (quickFact || (!localTaskNow && researchDone && (payload.text.length < 40 || /日期|时间|几点|金价|黄金|银价|价格|天气|汇率|股价|新闻|热搜|行情/i.test(payload.text))));
+      // 只有真拿到资料、或者本来就是纯日期问题，才允许走“无工具直答”。
+      // 接口空手而归时必须放回智能体，让它还能用联网工具补搜。
+      const factDirect = quickFact && (researchDone || timeOnly);
+      const simpleResearch = !textTask && !orchestrator.shouldBridge({ text: payload.text, researchDone, sources })
+        && (factDirect || (!localTaskNow && researchDone && (payload.text.length < 40 || /日期|时间|几点|金价|黄金|银价|价格|天气|汇率|股价|新闻|热搜|行情/i.test(payload.text))));
       let r;
       if (directResearch && !orchestrator.shouldBridge({ text: payload.text, researchDone: true, sources })) {
         r = { answer: directResearch.output || '', tools: [] };
       } else if (simpleResearch) {
         const directSystem = (s.systemPrompt || '')
           + '\n\n' + extra
-          + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号；来源机构名必须与资料标题/正文一致，不能把 Frankfurter 写成中国人民银行，也不能编造机构。';
+          + '\n\n【回答要求】只回答用户这次的问题，先给结论；日期以[系统时间]为准，价格/资料以[联网检索资料]为准；不要自我介绍，不要调用工具，不要复述资料全文。每个事实后面用 [1] [2] 标注来源编号；来源机构名必须与资料标题/正文一致，不能把 Frankfurter 写成中国人民银行，也不能编造机构。'
+          + '\n\n【时效铁律】资料里写的是哪一年，就按哪一年说。绝对禁止把往年发生的事改写成“今年”“今天”“刚刚”。用户问的是“今天/最新”的内容时：如果资料里没有今天的，第一句必须直说“没有查到今天的<主题>”，然后明确写出手里资料是哪一年、哪一天的，再说那些旧闻；不许把旧闻包装成当天新闻，也不许自己补上资料里没有的日期。';
         const directSettings = Object.assign({}, s, {
-          temperature: 0.2, topP: 0.9, thinkingMode: 'off', thinkingBudgetPreset: 'off',
-          maxTokens: Math.max(1024, Number(s.minAnswerTokens) || 768),
+          temperature: 0.2, topP: 0.9,
+          // 以前这里强制关思考、把字数上限压到七八百，结果“抓了资料反而答得更省”，
+          // 年份和来源都没复核。现在思考开关与字数上限都跟随用户设置，直答只约束“不调工具、必须带编号”。
+          maxTokens: Math.max(Number(s.minAnswerTokens) || 1024, Number(s.maxTokens) || 4096),
         });
         const rr = await agent.streamChat({
           base, messages: [{ role: 'system', content: directSystem }, { role: 'user', content: payload.text }],
           settings: directSettings, signal: ctrl.signal, tools: null,
-          onDelta: (full, delta) => win && win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }),
-          onThinking: (t) => win && win.webContents.send('chat:event', { id, type: 'thinking', text: t }),
+          onDelta: (full, delta) => { touch(); if (win) win.webContents.send('chat:event', { id, type: 'delta', text: full, delta }); },
+          onThinking: (t) => { touch(); if (win) win.webContents.send('chat:event', { id, type: 'thinking', text: t }); },
         });
         r = { answer: rr.text || '', tools: [], usage: rr.usage };
       } else if (orchestrator.shouldBridge({ text: payload.text, researchDone, sources })) {
@@ -492,6 +539,19 @@ function registerChatIpc({
         validation.fabricated = (validation.fabricated || []).concat(removedLinks);
         validation.issues = (validation.issues || []).concat(['已移除 ' + removedLinks.length + ' 条本轮没抓到的链接：' + removedLinks.slice(0, 5).join('、')]);
       }
+      // 校验发现问题不能只落在底部一行小字。本轮确实有检索证据、而正文里的日期或版本在证据里找不到时，
+      // 把警示顶到回答最前面。今天这个日期是系统时间给的，不算编造，排除掉避免误报。
+      const evidenceCount = sources.length + localSources.length;
+      if (evidenceCount > 0) {
+        const conflicts = typeof research.blockingConflicts === 'function'
+          ? research.blockingConflicts(validation.unsupported)
+          : (validation.unsupported || []);
+        validation.blocking = conflicts;
+        if (conflicts.length) {
+          r.answer = '⚠ 这条回答里有 ' + conflicts.length + ' 处内容在检索到的资料里找不到依据：' + conflicts.slice(0, 5).join('、')
+            + '。正文照原样保留，但当作结论引用之前请自己再核一遍。\n\n' + String(r.answer || '');
+        }
+      }
       if (researchResult) {
         // 同一条提示会因为重试重复出现，合并计数后再落盘，台账才读得下去。
         const quality = [];
@@ -507,8 +567,26 @@ function registerChatIpc({
           cited: validation.cited, validation, answer: String(r.answer || '').slice(0, 2000),
         });
       }
+      // 本轮真实拿到的数据汇总成一份“证据池”：预取结果 + 工具输出 + 检索资料 + 知识库命中 + 用户原话。
+      // 后面用它核对正文里提到的文件名是否真的存在，没查到的会被点名，不给编造留空子。
+      let evidenceText = '';
+      try {
+        const parts = [];
+        if (r.prefetchEvidence) parts.push(String(r.prefetchEvidence));
+        for (const t of toolLog) {
+          try { parts.push(JSON.stringify(t && t.result ? t.result : t)); } catch (_) {}
+        }
+        if (researchContext) parts.push(String(researchContext));
+        if (kbHits && kbHits.length) parts.push(kbHits.map(h => h.text).join('\n'));
+        parts.push(String(payload.text || ''));
+        evidenceText = parts.join('\n').slice(0, 60000);
+      } catch (_) {}
       let assertInfo = null;
-      try { assertInfo = toolAssert.analyze({ text: r.answer, tools: toolLog }); } catch (_) { assertInfo = null; }
+      try { assertInfo = toolAssert.analyze({ text: r.answer, tools: toolLog, evidence: evidenceText }); } catch (_) { assertInfo = null; }
+      // 正文提到本轮没查到的文件时，先把警示顶到回答最前面：编造不能藏在流畅的答复里。
+      if (assertInfo && assertInfo.level === 'warn' && Array.isArray(assertInfo.missing) && assertInfo.missing.length) {
+        r.answer = assertInfo.note + '\n\n' + String(r.answer || '');
+      }
       // 上下文占用：优先用推理服务的真实 prompt_tokens，拿不到再按历史消息估算。
       let ctxInfo = null;
       try {
@@ -545,10 +623,14 @@ function registerChatIpc({
       } catch (_) {}
       return { id, text: r.answer, sources, validation, kb: kbRefs(kbHits), tools: r.toolList, memory: r.memory || null };
     } catch (err) {
-      const msg = err.name === 'AbortError' ? '已停止生成' : err.message;
+      const msg = idleAborted
+        ? ('这一轮停了 ' + Math.round(idleSec / 60) + ' 分钟没有任何新进展，程序自己收尾了。'
+          + '可以换个说法再问一次，或在设置里把「空转收尾时间」调大（设置里的 chatIdleTimeoutSec）。')
+        : (err.name === 'AbortError' ? '已停止生成' : err.message);
       if (win) win.webContents.send('chat:event', { id, type: 'error', error: msg });
       return { id, error: msg };
     } finally {
+      if (idleTimer) clearInterval(idleTimer);
       try {
         const fails = toolLog.filter(x => x && x.result && x.result.ok === false).length;
         receipts.end(runId, { tools: toolLog.length, fails, ms: Date.now() - turnStartedAt });

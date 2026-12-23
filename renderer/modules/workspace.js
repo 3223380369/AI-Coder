@@ -85,10 +85,16 @@
 
     async function runJs() {
       const code = getEditorText();
-      if (!code.trim()) { toast('编辑器是空的'); return; }
-      $('#console').textContent = '运行中…';
+      // 空跑要说清原因：是没打开文件，还是文件里没内容。原来两种都只说“编辑器是空的”，
+      // 用户分不清该去哪一步，且提示是普通样式，很容易被忽略。
+      if (!state.editorFile) { toast('还没打开文件：先在左侧文件树里点一个文件，再点运行', true); return; }
+      if (!String(code || '').trim()) { toast('文件「' + state.editorFile + '」是空的，先写点内容再运行', true); return; }
+      $('#console').textContent = '运行中…（' + state.editorFile + '）';
       const r = await api.invoke('run:js', { code, cwd: state.treeRoot || getSettings().workspace });
-      $('#console').textContent = '退出码 ' + r.code + '\n' + (r.output || '(没有输出)');
+      const out = String((r && r.output) || '').trim();
+      const code0 = r && r.code !== undefined ? r.code : -1;
+      $('#console').textContent = (Number(code0) === 0 ? '退出码 0（成功）' : '退出码 ' + code0 + '（失败）')
+        + '\n' + (out || '（这次运行没有任何输出）');
     }
 
     async function runCommand() {
@@ -96,7 +102,11 @@
       if (!cmd) return;
       $('#console').textContent = '运行中…\n> ' + cmd;
       const r = await api.invoke('run:command', { cmd, cwd: state.treeRoot || getSettings().workspace });
-      $('#console').textContent += '\n\n退出码 ' + r.code + '\n' + (r.output || '(没有输出)');
+      const out = String((r && r.output) || '').trim();
+      const code0 = r && r.code !== undefined ? r.code : -1;
+      // 正常结束时不再留任何空的“错误”段落，避免让人以为出错了。
+      $('#console').textContent += '\n\n' + (Number(code0) === 0 ? '退出码 0（成功）' : '退出码 ' + code0 + '（失败）')
+        + '\n' + (out || '（这条命令没有任何输出）');
     }
 
     async function askAiAboutFile(kind) {

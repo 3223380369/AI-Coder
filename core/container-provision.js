@@ -93,7 +93,7 @@ function run(file, args, timeoutMs, opts) {
       if (done) return;
       done = true;
       try { child.kill('SIGKILL'); } catch (_) {}
-      resolve({ ok: false, code: -1, stdout: out, stderr: err + '\n超时' });
+      resolve({ ok: false, code: -1, stdout: out, stderr: err + '\n超时', timedOut: true });
     }, timeoutMs || 120000);
     child.stdout.on('data', d => { out += text.decodeChunk(d); });
     child.stderr.on('data', d => { err += text.decodeChunk(d); });
@@ -111,7 +111,7 @@ const wsl = (args, timeoutMs) => run(WSL, args, timeoutMs || 120000);
 
 async function listDistros() {
   const r = await wsl(['-l', '-q'], 20000);
-  if (!r.ok) return { ok: false, list: [], error: (r.stderr || r.stdout || '').trim() };
+  if (!r.ok) return { ok: false, list: [], timedOut: !!r.timedOut, error: (r.stderr || r.stdout || '').trim() };
   const list = String(r.stdout || '').split(/\r?\n/).map(s => s.replace(/\0/g, '').trim()).filter(Boolean);
   return { ok: true, list, error: '' };
 }
@@ -120,7 +120,8 @@ async function featureReady() {
   if (process.platform !== 'win32') return { ok: false, reason: '只有 Windows 需要准备容器环境' };
   if (!fs.existsSync(WSL)) return { ok: false, reason: '本机没有子系统入口，需要先打开 Windows 的「适用于 Linux 的 Windows 子系统」' };
   const d = await listDistros();
-  if (d.ok) return { ok: true, error: '' };
+  if (d.ok) return { ok: true, error: '', distros: d.list || [] };
+  if (d.timedOut) return { ok: false, timeout: true, reason: '子系统服务没响应（命令二十秒没回），多半是子系统服务卡住了，重启电脑后再试' };
   return { ok: false, reason: '子系统功能还没生效：' + (d.error || '未知原因') };
 }
 
@@ -333,6 +334,8 @@ async function provision(opts) {
 
   const feat = await featureReady();
   if (!feat.ok) {
+    // 命令二十秒没回，说明子系统服务自己卡住了，这时候去开系统功能是白弹窗，先让人重启。
+    if (feat.timeout) return { ok: false, needReboot: true, error: feat.reason };
     say('系统功能还没开，申请管理员权限去开（会弹一次授权框）');
     const en = await enableFeatures();
     if (!en.ok) return { ok: false, needAdmin: true, needReboot: false, error: en.error };

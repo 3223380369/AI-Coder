@@ -248,6 +248,7 @@ public class SettingsView extends LinearLayout {
         pages[10] = holder(10);
         pages[11] = holder(11);
         pages[12] = holder(12);
+        pages[13] = holder(13);
         for (View v : pages) {
             pageHost.addView(v, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));

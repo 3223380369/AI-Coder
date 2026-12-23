@@ -34,12 +34,112 @@ function claimsFileChange(text) {
   return FILE_HINT.test(s) || /文件/.test(s);
 }
 
+// 第三种自述：直接断言本机有什么文件，但本轮既没查目录也没读文件。
+// 这是最容易骗过人的一类——话写得很自然，没有"工具结果"的样子。
+// 只在能拿到真实数据时核对：把正文里提到的文件名逐个去真实结果里找，找不到就算无来源。
+const NAME_TOKEN = /[\w\u4e00-\u9fa5][\w\-.\u4e00-\u9fa5]*\.(?:properties|gradle|yaml|json|html|mjs|cjs|tsx|jsx|java|conf|toml|cpp|hpp|yml|css|csv|ini|log|ps1|bat|xml|md|js|ts|py|kt|cc|h|sh|c)(?![A-Za-z0-9])/gi;
+const PLACEHOLDER = /^(?:x+|example|sample|test|demo|\*|\.\.\.)/i;
+const fs = require('fs');
+
+function stripLinks(s) {
+  return String(s || '').replace(/https?:\/\/[^\s）)】\]]+/g, ' ');
+}
+
+// “如果有 build.gradle 就……”这类句子是在讲通用做法，不是在说本机真有这个文件。
+// 只看名字不看语境，会把假设、举例、建议全当成编造，反过来变成假警报。
+const HEDGE = /(?:例如|比如|譬如|假如|如果|若是|倘若|类似于|这类|这类文件|通常|一般情况|一般来说|常见|可能|也许|大概|大致|建议|应当|应该|可以考虑|需要检查|检查是否|确认是否|是否(?:有|存在)|有没有|或|以及)/;
+
+function sentenceOf(text, name) {
+  const s = String(text || '');
+  const idx = s.indexOf(name);
+  if (idx < 0) return '';
+  const seps = ['。', '！', '？', '\n', '；', ';'];
+  let start = -1;
+  for (const ch of seps) start = Math.max(start, s.lastIndexOf(ch, idx));
+  let end = s.length;
+  for (const ch of seps) {
+    const i = s.indexOf(ch, idx);
+    if (i >= 0 && i < end) end = i;
+  }
+  return s.slice(start + 1, end);
+}
+
+// 返回正文里"查不到来源"的文件名；evidence 为空表示本轮没有可对照的真实数据，直接跳过。
+function checkFileClaims(text, evidence) {
+  const ev = String(evidence || '').toLowerCase();
+  if (!ev) return { checked: 0, missing: [] };
+  const plain = stripLinks(text);
+  const names = Array.from(new Set((plain.match(NAME_TOKEN) || []).map(s => s.trim())))
+    .filter(n => n && n.length <= 80 && !PLACEHOLDER.test(n));
+  const missing = names.filter(n => {
+    if (ev.includes(n.toLowerCase())) return false;
+    return !HEDGE.test(sentenceOf(plain, n));
+  });
+  return { checked: names.length, missing };
+}
+
+// 数量核对：预取拿到的是"文件（4 个）、子目录（18 个）"，正文却写成别数字，就是对不上。
+function checkCounts(text, evidence) {
+  const ev = String(evidence || '');
+  if (!ev) return [];
+  const s = String(text || '');
+  const bad = [];
+  const pick = (re) => Array.from(s.matchAll(re)).map(m => Number(m[1])).filter(n => n >= 0 && n < 100000);
+  const fileReal = ev.match(/文件（(\d+)\s*个）/);
+  const dirReal = ev.match(/子目录（(\d+)\s*个）/);
+  if (fileReal) {
+    const real = Number(fileReal[1]);
+    for (const n of pick(/共?\s*(\d+)\s*个文件/g)) {
+      if (n !== real) bad.push('文件数写成 ' + n + ' 个，实际 ' + real + ' 个');
+    }
+  }
+  if (dirReal) {
+    const real = Number(dirReal[1]);
+    for (const n of pick(/共?\s*(\d+)\s*个(?:子目录|文件夹|目录)/g)) {
+      if (n !== real) bad.push('目录数写成 ' + n + ' 个，实际 ' + real + ' 个');
+    }
+  }
+  return Array.from(new Set(bad)).slice(0, 4);
+}
+
+// 路径核对：正文里写出的绝对路径，磁盘上真的存在吗。
+function checkPaths(text) {
+  const s = stripLinks(text);
+  const found = Array.from(new Set((s.match(/[A-Za-z]:\\[^\s，。；、）)】\]"'`]+/g) || [])))
+    .map(p => p.replace(/[.。,，;；:：)）】\]]+$/, ''))
+    .filter(p => p.length >= 5);
+  const bad = [];
+  for (const p of found) {
+    try { if (!fs.existsSync(p)) bad.push(p); } catch (_) { bad.push(p); }
+    if (bad.length >= 5) break;
+  }
+  return bad;
+}
+
 function analyze(opts) {
   const o = opts || {};
   const tools = Array.isArray(o.tools) ? o.tools : [];
   const text = String(o.text || '');
   const executed = tools.length;
   const failed = tools.filter(t => t && t.result && t.result.ok === false).length;
+  // 真实性核对先做：即使本轮跑过工具，正文里也可能写出没查过的文件、路径、数量。
+  let claim = { checked: 0, missing: [] };
+  try { claim = checkFileClaims(text, o.evidence); } catch (_) { claim = { checked: 0, missing: [] }; }
+  let badPaths = [];
+  try { badPaths = checkPaths(text); } catch (_) { badPaths = []; }
+  let badCounts = [];
+  try { badCounts = checkCounts(text, o.evidence); } catch (_) { badCounts = []; }
+  const problems = [];
+  if (claim.missing.length) problems.push('正文提到 ' + claim.missing.length + ' 个本轮没查到的文件：' + claim.missing.slice(0, 5).join('、'));
+  if (badPaths.length) problems.push('正文写了本机不存在的路径：' + badPaths.slice(0, 3).join('、'));
+  if (badCounts.length) problems.push(badCounts.join('、'));
+  if (problems.length) {
+    return {
+      level: 'warn', executed, failed, claimed: true,
+      missing: claim.missing.slice(0, 5), badPaths, badCounts,
+      note: '⚠ ' + problems.join('；') + '。以磁盘上的真实内容为准。',
+    };
+  }
   if (executed > 0) {
     return { level: 'ok', executed, failed, claimed: false, note: '本轮真实执行 ' + executed + ' 次工具' + (failed ? '，失败 ' + failed + ' 次' : '') };
   }
@@ -58,4 +158,4 @@ function analyze(opts) {
   return { level: 'none', executed: 0, failed: 0, claimed: false, note: '' };
 }
 
-module.exports = { analyze, looksLikeToolOutput, claimsFileChange };
+module.exports = { analyze, looksLikeToolOutput, claimsFileChange, checkFileClaims, checkCounts, checkPaths };

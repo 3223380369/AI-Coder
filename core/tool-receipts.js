@@ -10,6 +10,11 @@ const crypto = require('crypto');
 
 let root = '';
 
+// 本次运行里还没收尾的请求：请求开始登记，收尾注销。
+// 用它判断「还在跑」比用时间阈值可靠——长任务中途长时间不调工具不会被冤枉，
+// 程序重启后这张表自然清空，上次遗留的请求立刻归位为「未收尾」，不用再等任何时限。
+const live = new Set();
+
 function configure(dir) {
   root = String(dir || '');
 }
@@ -54,6 +59,7 @@ function append(line) {
 // 请求开始：记一条 head，方便按 run 过滤和统计
 function begin(runId, meta) {
   if (!runId) return;
+  live.add(String(runId));
   const m = meta || {};
   append({
     runId: String(runId || ''),
@@ -91,6 +97,7 @@ function record(runId, entry) {
 // 请求收尾：记一条 end，带总数、失败数、总耗时
 function end(runId, extra) {
   if (!runId) return;
+  live.delete(String(runId));
   const e = extra || {};
   append({
     runId: String(runId || ''),
@@ -122,11 +129,31 @@ function read(runId) {
   const toolsMs = tools.reduce((a, b) => a + (Number(b.ms) || 0), 0);
   const fails = tools.filter(x => x.ok === false).length;
   const slowest = tools.slice().sort((a, b) => (b.ms || 0) - (a.ms || 0))[0] || null;
-  // 整体耗时以收尾记录为准；还没收尾（生成中）就按到现在为止算
+  // 整体耗时以收尾记录为准。
+  // 没有收尾记录时，看这次请求还登不登记在本次运行的活跃表里：
+  //   在表里＝真在跑，按现在算，实时增长；
+  //   不在表里＝这次运行已经收不了尾（上次遗留、进程被强杀），按最后一次活动时间定死。
+  // 不用时间阈值：长任务多久不调工具都不会被冤枉，重启后遗留的也不用等时限。
   let wallMs = 0;
-  if (tail) wallMs = Number(tail.ms) || 0;
-  else if (head && head.at) wallMs = Math.max(0, Date.now() - Date.parse(head.at));
-  return { runId: String(runId), head, tail, tools, toolsMs, totalMs: toolsMs, wallMs, fails, slowest };
+  let pending = false;
+  let interrupted = false;
+  if (tail) {
+    wallMs = Number(tail.ms) || 0;
+  } else if (head && head.at) {
+    const startMs = Date.parse(head.at);
+    const lastActive = items.reduce((acc, x) => {
+      const t = Date.parse(x.at);
+      return Number.isFinite(t) && t > acc ? t : acc;
+    }, Number.isFinite(startMs) ? startMs : 0);
+    if (live.has(String(runId))) {
+      pending = true;
+      wallMs = Math.max(0, Date.now() - startMs);
+    } else {
+      interrupted = true;
+      wallMs = Math.max(0, lastActive - startMs);
+    }
+  }
+  return { runId: String(runId), head, tail, tools, toolsMs, totalMs: toolsMs, wallMs, pending, interrupted, fails, slowest };
 }
 
 // 最近 N 个请求的摘要（按 runId 去重，最新在前）
@@ -155,6 +182,8 @@ function recent(limit) {
         tools: r.tools.length,
         fails: r.fails,
         wallMs: r.wallMs,
+        pending: !!r.pending,
+        interrupted: !!r.interrupted,
         toolsMs: r.toolsMs,
         totalMs: r.toolsMs,
         slowest: r.slowest ? { tool: r.slowest.tool, ms: r.slowest.ms } : null,

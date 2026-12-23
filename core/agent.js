@@ -4,14 +4,17 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const https = require('https');
+const { Readable } = require('stream');
 const store = require('./store');
 const research = require('./research');
+const pageDate = require('./page-date');
 const media = require('./media');
 const toolbox = require('./toolbox');
 const toolAssert = require('./tool-assert');
 const stageGate = require('./stage-gate');
 const projectMemory = require('./project-memory');
 const designGuide = require('./design-guide');
+const translateTool = require('../tools/translate_text.js');
 
 // 记录“同一次任务里同一个文件同一段被读了几次”，用来打断反复读同一个文件。
 const recentReads = new Map();
@@ -29,481 +32,21 @@ const engineRegistry = require('./engine-registry');
 const catalog = require('./tool-catalog');
 const toolLabels = require('./tool-labels');
 const contextPlan = require('./context-plan');
+const factPrefetch = require('./fact-prefetch');
 const { createMediaFlow } = require('./agent-media');
 
 // 媒体意图、旁白、时长与确定性补全独立成模块；这里保留同名绑定，
 // 外部调用方仍从 core/agent 取同样的函数。
 const mediaFlow = createMediaFlow({ execTool, media, intent, fs, path });
 const { mediaFiles, hasMediaIntent, mediaCount, mediaNarration, autoCompleteMedia, isMediaOnlyPrompt } = mediaFlow;
-const { TOOL_SCHEMAS, TOOL_ALIAS, TOOL_PROMPT, toolKey, selectToolSchemas } = catalog;
+const { TOOL_SCHEMAS, TOOL_ALIAS, TOOL_PROMPT, buildToolPrompt, toolKey, selectToolSchemas } = catalog;
 
-function normMessages(list) {
-  return (list || []).map(m => {
-    const role = m.role === 'assistant' ? 'assistant' : m.role === 'system' ? 'system' : (m.role === 'tool' ? 'tool' : 'user');
-    if (Array.isArray(m.content)) return { role, content: m.content };
-    return { role, content: String(m.text != null ? m.text : (m.content || '')) };
-  });
-}
 
-function msgCost(m) {
-  const c = Array.isArray(m.content) ? JSON.stringify(m.content) : String(m.content || '');
-  return contextPlan.estimateTokens(c) + 8;
-}
+// 工具调用解析与消息裁剪独立成模块，这里只保留名字绑定，调用处不需要改名。
+const {
+  normMessages, msgCost, fitMessages, cleanPlaceholder, isProcessPlaceholder, xmlDecode, parseArgValue, splitTopLevel, parseCallArgs, parsePythonicCalls, knownToolName, findBarePythonicCall, findTool, PSEUDO_TAG_ANY, PSEUDO_TAG, TAG_HINTS, isToolJsonLine, rmToolBlock, REPEATABLE_TOOLS, PREFETCH_TOOLS, POINTED_RULES, pickPointedTool, POINTED_AUTO, pointedHeadline, pickPointedArgs, LOOP_SENSITIVE, paginateText, insideWorkspace,
+} = require('./agent-parse');
 
-// 上下文装不下时从最早的历史开始压缩：不静默丢掉任务目标，而是把早期消息
-// 压成 system 里的长期摘要，保留目标、决定、涉及文件和未解决项。
-function fitMessages(messages, settings, ctxOverride) {
-  const ctx = Number(ctxOverride) > 0 ? Number(ctxOverride) : models.effectiveCtx(settings, 16384);
-  const reserve = Math.max(0, Number(settings && settings.promptReserve) || 0);
-  const fill = Math.min(1, Math.max(0.05, Number(settings && settings.contextFill) || 0.9));
-  const ratio = Math.min(1, Math.max(0.05, Number(settings && settings.singleMessageRatio) || 0.45));
-  const budget = Math.max(512, Math.floor((ctx - reserve) * fill));
-  if (!Array.isArray(messages.__rollup)) messages.__rollup = [];
-  const cost = () => messages.reduce((n, m) => n + msgCost(m), 0);
-  const dropped = [];
-  while (messages.length > 2 && cost() > budget) {
-    // system 始终保留；从最早的 user/assistant 开始压缩，最新用户消息留在末尾
-    let i = 1;
-    if (messages[i] && messages[i].role === 'system') i = 2;
-    dropped.push(messages.splice(i, 1)[0]);
-  }
-  // 长对话即使还没撑满上下文，也按设置条数提前压缩，避免模型处理上百条短消息拖慢首字和工具轮。
-  const compactAfter = Number(settings && settings.memoryCompactAfter);
-  if (settings && settings.memorySummaryEnabled !== false && compactAfter > 0) {
-    while (messages.length > compactAfter && messages.length > 2) {
-      let i = 1;
-      if (messages[i] && messages[i].role === 'system') i = 2;
-      dropped.push(messages.splice(i, 1)[0]);
-    }
-  }
-  if (dropped.length) {
-    messages.__rollup.push(...dropped);
-    const summary = memory.summarize(messages.__rollup, settings, budget);
-    const block = memory.block(summary, messages.__rollup.length);
-    if (messages[0] && messages[0].role === 'system') {
-      const base = String(messages[0].content || '').replace(/\n\n\[长期对话摘要\][\s\S]*$/, '');
-      messages[0].content = base + block;
-    } else if (block) {
-      messages.unshift({ role: 'system', content: block.trim() });
-    }
-    messages.__compacted = messages.__rollup.length;
-  }
-  // 单条超长时截断，避免最后一条把请求打爆；system 已由摘要控制，不再二次截断。
-  // 只有总成本仍超出预算时才截断；已经装得下就保持原文，不能无脑按字符数砍。
-  // 最后一条是本轮用户输入，按完整预算保留（预算已扣掉 promptReserve），
-  // 不能再套 45% 的单条比例，否则再大的窗口也装不下一条长材料。
-  if (cost() > budget) {
-    for (let i = 1; i < messages.length; i++) {
-      const m = messages[i];
-      if (typeof m.content !== 'string') continue;
-      const isLast = i === messages.length - 1;
-      const max = isLast ? budget : Math.max(256, Math.floor(budget * ratio));
-      if (m.content.length > max) m.content = m.content.slice(0, max) + '\n…（已按上下文预算截断）';
-    }
-  }
-  return { compacted: Number(messages.__compacted) || 0 };
-}
-
-// APK 0.1.2 的修复：只清理代码块外的「编号 / [编号] / 来源：编号」占位符
-function cleanPlaceholder(s) {
-  const blocks = [];
-  let src = String(s || '').replace(/```[\s\S]*?```/g, (block) => {
-    blocks.push(block);
-    return '\u0000CODE' + (blocks.length - 1) + '\u0000';
-  });
-  src = src
-    .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
-    .replace(/<\|tool_call_start\|>[\s\S]*?<\|tool_call_end\|>/gi, '')
-    .replace(/<tool_code>[\s\S]*?<\/tool_code>/gi, '')
-    .replace(/\[(?:K)?编号\]/g, '')
-    .replace(/【(?:来源[:：]?\s*)?编号】/g, '')
-    .replace(/（(?:来源[:：]?\s*)?编号）/g, '')
-    .replace(/，?\s*来源[:：]?\s*编号(?=[。！？\n]|$)/g, '')
-    .replace(/(?<=[。！？；])\s*编号(?=[。！？\n]|$)/g, '')
-    .replace(/\n\s*编号\s*(?=\n|$)/g, '\n')
-    .replace(/[ \t]+$/gm, '');
-  src = src.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
-  return src;
-}
-
-function isProcessPlaceholder(text) {
-  const s = String(text || '').trim();
-  return /(已读取|已抓取|已搜索|命中页正文|命中页面|正在读取|正在抓取)/.test(s) && s.length <= 120;
-}
-
-function xmlDecode(value) {
-  return String(value == null ? '' : value)
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
-}
-
-function parseArgValue(raw) {
-  const s = String(raw == null ? '' : raw).trim();
-  if (!s) return '';
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    if (s.startsWith('"')) {
-      try { return JSON.parse(s); } catch (_) {}
-    }
-    return s.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\'/g, "'");
-  }
-  if (/^(true|false)$/i.test(s)) return s.toLowerCase() === 'true';
-  if (/^(null|none)$/i.test(s)) return null;
-  if (/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
-  return s;
-}
-
-function splitTopLevel(text, sep) {
-  const out = [];
-  let depth = 0;
-  let quote = '';
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === '\\') { i++; continue; }
-      if (ch === quote) quote = '';
-      continue;
-    }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === '(' || ch === '[' || ch === '{') { depth++; continue; }
-    if (ch === ')' || ch === ']' || ch === '}') { depth = Math.max(0, depth - 1); continue; }
-    if (ch === sep && depth === 0) {
-      out.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  out.push(text.slice(start));
-  return out;
-}
-
-function parseCallArgs(body) {
-  const args = {};
-  for (const part of splitTopLevel(body, ',')) {
-    const item = part.trim();
-    if (!item) continue;
-    const eq = item.indexOf('=');
-    if (eq <= 0) continue;
-    const key = item.slice(0, eq).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    args[key] = parseArgValue(item.slice(eq + 1));
-  }
-  return args;
-}
-
-function parsePythonicCalls(text) {
-  const calls = [];
-  const s = String(text || '');
-  const re = /([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
-  let m;
-  while ((m = re.exec(s))) {
-    const name = m[1];
-    let depth = 1;
-    let quote = '';
-    let i = re.lastIndex;
-    for (; i < s.length; i++) {
-      const ch = s[i];
-      if (quote) {
-        if (ch === '\\') { i++; continue; }
-        if (ch === quote) quote = '';
-        continue;
-      }
-      if (ch === '"' || ch === "'") { quote = ch; continue; }
-      if (ch === '(') depth++;
-      else if (ch === ')') {
-        depth--;
-        if (depth === 0) break;
-      }
-    }
-    if (depth !== 0) continue;
-    const body = s.slice(re.lastIndex, i);
-    calls.push({ name, args: parseCallArgs(body), raw: s.slice(m.index, i + 1) });
-    re.lastIndex = i + 1;
-  }
-  return calls;
-}
-
-function knownToolName(name) {
-  if (TOOL_SCHEMAS.some(s => s.function.name === name)) return true;
-  if (Object.prototype.hasOwnProperty.call(TOOL_ALIAS, name)) return true;
-  try {
-    return toolbox.all().some(t => t.name === name);
-  } catch (_) {
-    return false;
-  }
-}
-
-function findBarePythonicCall(text) {
-  const s = String(text || '');
-  for (let start = s.indexOf('['); start !== -1; start = s.indexOf('[', start + 1)) {
-    let depth = 0;
-    let quote = '';
-    let end = -1;
-    for (let i = start; i < s.length; i++) {
-      const ch = s[i];
-      if (quote) {
-        if (ch === '\\') { i++; continue; }
-        if (ch === quote) quote = '';
-        continue;
-      }
-      if (ch === '"' || ch === "'") { quote = ch; continue; }
-      if (ch === '[') depth++;
-      else if (ch === ']') {
-        depth--;
-        if (depth === 0) { end = i; break; }
-      }
-    }
-    if (end === -1) continue;
-    const calls = parsePythonicCalls(s.slice(start + 1, end));
-    if (calls.length && knownToolName(calls[0].name)) {
-      return { call: calls[0], raw: s.slice(start, end + 1) };
-    }
-  }
-  return null;
-}
-
-function findTool(text) {
-  const s = String(text || '');
-  // Qwen3 / Qwen3.5 原生 Jinja 模板的函数调用
-  const qwenFn = s.match(/<tool_call>\s*<function=([^>]+)>([\s\S]*?)<\/function>\s*<\/tool_call>/i);
-  if (qwenFn) {
-    const name = xmlDecode(qwenFn[1]).trim();
-    const args = {};
-    const pre = /<parameter=([^>]+)>([\s\S]*?)<\/parameter>/gi;
-    let pm;
-    while ((pm = pre.exec(qwenFn[2]))) args[xmlDecode(pm[1]).trim()] = parseArgValue(xmlDecode(pm[2]));
-    if (name) return { tool: Object.assign({ tool: name }, args), raw: qwenFn[0] };
-  }
-  // LFM2 标签式工具调用
-  const lfm = s.match(/<\|tool_call_start\|>([\s\S]*?)<\|tool_call_end\|>/i);
-  if (lfm) {
-    const calls = parsePythonicCalls(lfm[1]);
-    if (calls.length) {
-      const c = calls[0];
-      return { tool: Object.assign({ tool: c.name }, c.args), raw: lfm[0] };
-    }
-  }
-  // LFM2 漏掉特殊 token 时裸出的 [tool(...)]；只接受已知工具名，避免误吞正文。
-  const bare = findBarePythonicCall(s);
-  if (bare) {
-    return { tool: Object.assign({ tool: bare.call.name }, bare.call.args), raw: bare.raw };
-  }
-  // Spark/Qwen 等模型的 Jinja 模板会输出原生 <tool_call>name<arg_key>..</arg_key><arg_value>..</arg_value></tool_call>
-  const xml = s.match(/<tool_call>([\s\S]*?)<\/tool_call>/i);
-  if (xml) {
-    const body = xml[1].trim();
-    const nm = body.match(/^([A-Za-z0-9_]+)/);
-    if (nm) {
-      const args = { tool: nm[1] };
-      const re = /<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/gi;
-      let m;
-      while ((m = re.exec(body))) args[m[1].trim()] = m[2].trim().replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-      if (args.tool) return { tool: args, raw: xml[0] };
-    }
-    try {
-      const o = JSON.parse(body);
-      const name = o.name || o.tool;
-      if (typeof name === 'string') return { tool: Object.assign({ tool: name }, o.arguments || o.args || {}), raw: xml[0] };
-    } catch (_) {}
-  }
-  // 1) 代码块里的 JSON（模型经常把 JSON 包进 ```json）
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) {
-    try {
-      const o = JSON.parse(fence[1].trim());
-      if (o && typeof o.tool === 'string') return { tool: o, raw: fence[0] };
-    } catch (_) {}
-  }
-  // 2) 单行 JSON：逐行解析，避免 write_file 内容里的花括号截断
-  for (const line of s.split(/\r?\n/)) {
-    const t = line.trim();
-    if (!t.startsWith('{') || !/"tool"\s*:\s*"/.test(t)) continue;
-    try {
-      const o = JSON.parse(t);
-      if (o && typeof o.tool === 'string') return { tool: o, raw: line };
-    } catch (_) {}
-  }
-  // 3) 块格式
-  const read = s.match(/<<READ:([^>]+)>>?/);
-  if (read) return { tool: { tool: 'read_file', path: read[1].trim() }, raw: read[0] };
-  const list = s.match(/<<LIST:([^>]+)>>?/);
-  if (list) return { tool: { tool: 'list_dir', path: list[1].trim() }, raw: list[0] };
-  const write = s.match(/<<WRITE:([^>]+)>>?([\s\S]*?)<<END>>/);
-  if (write) return { tool: { tool: 'write_file', path: write[1].trim(), content: write[2].replace(/^\n/, '') }, raw: write[0] };
-  // 只写了开头、忘了 <<END>> 收尾：只要后面紧跟代码块，就按代码块内容落盘。
-  // 总比整轮白跑强，同时不会把解释性正文误写进文件。
-  const writeNoEnd = s.match(/<<WRITE:([^>]+)>>?([\s\S]*)$/);
-  if (writeNoEnd) {
-    const fence = writeNoEnd[2].match(/```[a-zA-Z0-9_+-]*\r?\n([\s\S]*?)```/);
-    if (fence) {
-      const tagM = s.match(/<<WRITE:[^>]+>>?/);
-      const start = tagM ? s.indexOf(tagM[0]) : 0;
-      const fenceStart = s.indexOf(fence[0], start);
-      return {
-        tool: { tool: 'write_file', path: writeNoEnd[1].trim(), content: fence[1] },
-        raw: s.slice(start, fenceStart + fence[0].length),
-      };
-    }
-  }
-  const cmd = s.match(/<<RUN_CMD>>?([\s\S]*?)<<END>>/);
-  if (cmd) return { tool: { tool: 'run_command', command: cmd[1].replace(/^\n/, '') }, raw: cmd[0] };
-  const srch = s.match(/<<SEARCH:([^>]+)>>?/);
-  if (srch) return { tool: { tool: 'search_web', query: srch[1].trim() }, raw: srch[0] };
-  const fetchM = s.match(/<<FETCH:(https?:\/\/[^>]+)>>?/);
-  if (fetchM) return { tool: { tool: 'fetch_url', url: fetchM[1].trim() }, raw: fetchM[0] };
-  // 兜底：模型会自创标签（<<RUN:查运行环境>>、<<TOOL:sandbox_doctor>>、<<SANDBOX:doctor>>）。
-  // 名字能还原成真实工具就当调用执行，还原不了就不当调用，绝不吞正文。
-  const odd = s.match(/<<\s*([A-Za-z_\u4e00-\u9fa5]{1,12})\s*[:：]\s*([^<>]{1,40})>>?/);
-  if (odd) {
-    let name = toolLabels.resolveToolName(odd[2], catalog.TOOL_ALIAS);
-    if (!name) {
-      const seed = odd[1] + ':' + odd[2];
-      for (const [re, target] of TAG_HINTS) {
-        if (re.test(seed)) { name = target; break; }
-      }
-    }
-    if (name) return { tool: { tool: name }, raw: odd[0] };
-  }
-  return null;
-}
-
-// 正文里残留的伪工具标签（模型写了但没被执行）：展示前剔掉，别让用户看到无效标记。
-const PSEUDO_TAG_ANY = /<<\s*[A-Za-z_\u4e00-\u9fa5]{1,12}\s*[:：]\s*[^<>]{0,40}>?/;
-const PSEUDO_TAG = new RegExp(PSEUDO_TAG_ANY.source, 'g');
-
-// 模型常把“工具类别”写进标签名（<<SANDBOX:doctor>>、<<RUNTIME:bootstrap>>），
-// 只凭后面的 yyy 认不出工具，这里按类别兜一层。
-const TAG_HINTS = [
-  [/SANDBOX|DOCTOR|ENV/i, 'sandbox_doctor'],
-  [/RUNTIME|BOOTSTRAP|INSTALL/i, 'runtime_bootstrap'],
-  [/SEARCH|WEB|BROWSE/i, 'search_web'],
-  [/FETCH|URL|CRAWL/i, 'fetch_url'],
-  [/READ|CAT/i, 'read_file'],
-  [/WRITE|SAVE/i, 'write_file'],
-  [/LIST|DIR|LS/i, 'list_dir'],
-  [/CMD|SHELL|EXEC|COMMAND/i, 'run_command'],
-  [/TEST/i, 'run_tests'],
-  [/CODE/i, 'run_code'],
-  [/VERIFY|APPVERIFY/i, 'app_verify'],
-];
-
-// 单行 JSON 工具调用不该出现在正文里：模型常带缩进，按原样匹配会漏。
-function isToolJsonLine(line) {
-  const t = String(line || '').trim();
-  if (!/^\{[\s\S]*"tool"\s*:/.test(t)) return false;
-  try {
-    const o = JSON.parse(t);
-    const name = toolLabels.resolveToolName(o && o.tool, catalog.TOOL_ALIAS);
-    return !!name;
-  } catch (_) { return false; }
-}
-
-function rmToolBlock(text, raw) {
-  let s = String(text == null ? '' : text);
-  if (raw) s = s.replace(raw, '');
-  s = s.split(/\r?\n/).filter(l => !isToolJsonLine(l)).join('\n');
-  s = s.replace(PSEUDO_TAG, '');
-  return s.replace(/\n{3,}/g, '\n\n').trim();
-}
-
-const REPEATABLE_TOOLS = new Set([
-  'read_file', 'list_dir', 'file_info', 'glob_files', 'grep_files', 'search_web',
-  'fetch_url', 'kb_search', 'media_probe', 'document_extract', 'code_outline',
-  'binary_inspect', 'http_audit', 'security_audit', 'dependency_audit', 'project_index', 'run_tests', 'run_project', 'sandbox_doctor', 'task_ledger',
-]);
-const PREFETCH_TOOLS = new Set(['search_web', 'deep_research', 'fetch_url']);
-
-// 用户怎么“点名”要某个能力 → 对应工具。命中就让这件工具成为本轮第一个动作。
-const POINTED_RULES = [
-  [/电脑程序验收|验收电脑|电脑版验收|桌面程序验收|电脑版.*验收|验收.*电脑版/, 'app_verify'],
-  [/安装包核验|安装包验收|核验安装包|验一下安装包|安装包.*核验/, 'apk_verify'],
-  [/网页截图|页面截图|渲染截图|截个图|截图.*页面/, 'web_render'],
-  [/网页交互|交互自测|自测页面|自动测试页面/, 'web_autotest'],
-];
-
-function pickPointedTool(text) {
-  const s = String(text || '');
-  for (const [re, name] of POINTED_RULES) {
-    if (re.test(s)) return name;
-  }
-  return '';
-}
-
-// 只有这四类验收工具允许“点名即直调”：参数能从句子里稳定抽出来，跑的都是只读核验，不会误改项目。
-const POINTED_AUTO = new Set(['app_verify', 'apk_verify', 'web_render', 'web_autotest']);
-
-function pointedHeadline(name) {
-  if (name === 'app_verify') return '电脑程序验收结果';
-  if (name === 'apk_verify') return '安卓安装包核验结果';
-  if (name === 'web_render') return '网页渲染截图结果';
-  if (name === 'web_autotest') return '网页交互自测结果';
-  return '验收结果';
-}
-
-function pickPointedArgs(name, text) {  const t = String(text || '');
-  const out = {};
-  const exe = t.match(/([^\s，。、"'（）()]+\.exe)/i);
-  const apk = t.match(/([^\s，。、"'（）()]+\.apk)/i);
-  const url = t.match(/https?:\/\/[^\s，。、"'）)]+/i);
-  const html = t.match(/([^\s，。、"'（）()]+\.(?:html?|htm))/i);
-  if (name === 'app_verify') {
-    if (exe) out.exe = exe[1];
-    const keys = [];
-    const re = /(^|[^A-Z])(SPACE|ENTER|ESC|TAB|UP|DOWN|LEFT|RIGHT|F[1-6])(?![A-Z])/gi;
-    let m;
-    while ((m = re.exec(t))) keys.push(m[2].toUpperCase());
-    if (!keys.length) {
-      const cn = { 空格: 'SPACE', 回车: 'ENTER', 上: 'UP', 下: 'DOWN', 左: 'LEFT', 右: 'RIGHT' };
-      for (const k of Object.keys(cn)) if (t.includes(k + '键')) keys.push(cn[k]);
-    }
-    if (keys.length) out.keys = Array.from(new Set(keys)).join(',');
-    // 用户只说“按一下键看看动不动”但没点名按键时，给一组通用按键，否则只会出一张启动图。
-    else out.keys = 'SPACE,ENTER';
-  } else if (name === 'apk_verify') {
-    if (apk) out.apk = apk[1];
-  } else if (name === 'web_render' || name === 'web_autotest') {
-    if (url) out.target = url[0];
-    else if (html) out.target = html[1];
-  }
-  return out;
-}
-const LOOP_SENSITIVE = new Set(['search_web', 'fetch_url', 'deep_research', 'http_request']);
-
-function paginateText(text, offset, cap) {
-  const lines = String(text == null ? '' : text).split(/\r?\n/);
-  const total = lines.length;
-  const start = Math.max(1, Math.floor(Number(offset) || 1));
-  if (start > total) {
-    return { output: '', start, end: start - 1, total, next: 0, truncated: false };
-  }
-  const limit = Number(cap) > 0 ? Number(cap) : Number.MAX_SAFE_INTEGER;
-  const out = [];
-  let used = 0;
-  for (let i = start - 1; i < total; i++) {
-    const line = lines[i];
-    const cost = line.length + (out.length ? 1 : 0);
-    if (out.length && used + cost > limit) break;
-    out.push(line);
-    used += cost;
-  }
-  const end = start + out.length - 1;
-  const next = end < total ? end + 1 : 0;
-  let output = out.join('\n');
-  if (!output) output = '（第 ' + start + ' 行为空行；文件共 ' + total + ' 行）';
-  if (next) {
-    output += '\n\n[已显示第 ' + start + '-' + end + ' 行，共 ' + total + ' 行；继续读请传 offset=' + next + ']';
-  }
-  return { output, start, end, total, next, truncated: !!next };
-}
-
-function insideWorkspace(ws, target) {
-  const root = path.resolve(ws || '.');
-  const p = path.resolve(root, target || '.');
-  const norm = (x) => process.platform === 'win32' ? x.toLowerCase() : x;
-  return norm(p) === norm(root) || norm(p).startsWith(norm(root) + path.sep);
-}
 
 // 内置写文件工具也要进检查点：原来只有 toolbox 里的外部工具会拍快照，
 // write_file 直接走 store.writeFile，导致“让 AI 改过一次文件”后检查点面板还是空的。
@@ -662,8 +205,22 @@ async function execToolInner(tool, ctx) {
       }
       const maxPages = Math.max(1, Number(tool.max_results) || 4);
       const pages = Math.max(1, Number(settings.searchPages) || 1);
-      const r = await research.collect(q, { fetchText: ctx.fetchText, settings, maxPages, pages, budget: Math.max(12000, Number(settings.toolOutputCap) || 24000) });
-      return { ok: r.items.length > 0, output: research.sourceBlock(r.items, { maxCharsPerItem: Number(settings.researchSnippetChars) || 1200 }) || '没有检索到结果' };
+      // 检索预算跟“工具输出上限”走：0 = 不限制，正数按用户设置，没设才用默认。
+      const capRaw = Number(settings.toolOutputCap);
+      const searchBudget = Number.isFinite(capRaw) ? (capRaw > 0 ? capRaw : 0) : 24000;
+      const r = await research.collect(q, { fetchText: ctx.fetchText, settings, maxPages, pages, budget: searchBudget });
+      if (!r.items.length) return { ok: false, output: '没有检索到结果' };
+      const block = research.sourceBlock(r.items, { maxCharsPerItem: Number(settings.researchSnippetChars) || 1200 });
+      // 资料本身已经带发布时间，但模型拿到一堆编号后仍会忽略时间，
+      // 所以在这里再压一句规矩：引用必须写明年份，未知的不能当最新。
+      const d0 = new Date();
+      const pp = v => (v < 10 ? '0' + v : String(v));
+      const today = d0.getFullYear() + '-' + pp(d0.getMonth() + 1) + '-' + pp(d0.getDate());
+      const dated = r.items.filter(x => String(x.createdAt || '').trim()).length;
+      const head = '当前日期：' + today + '。下面每条资料都标了发布时间，引用时必须写明它的年份或日期，'
+        + '禁止用“今年”“近日”“最近”去指代往年资料；标为“未知”的不能当成最新进展。'
+        + '本轮 ' + r.items.length + ' 条里 ' + dated + ' 条有明确日期。\n\n';
+      return { ok: true, output: head + block };
     }
     if (tool.tool === 'fetch_url') {
       const url = String(tool.url || '');
@@ -673,7 +230,12 @@ async function execToolInner(tool, ctx) {
       const fetchLimit = cap < 1e9 ? cap + 4000 : 2 * 1024 * 1024;
       const html = await ctx.fetchText(url, fetchLimit);
       const x = research.extractText(html, url);
-      return { ok: true, output: (x.title ? x.title + '\n' : '') + (x.text || '').slice(0, cap) };
+      // 单个页面也要带时间：否则模型会把一篇三年前的旧文当成最新资料用。
+      const pd = pageDate.extract(html, url);
+      const dateLine = pd && pd.date
+        ? '页面' + (pd.kind === 'modified' ? '最后修改' : '发布时间') + '：' + pd.date + '（' + pageDate.humanAge(pd.date) + '，来源：' + pd.source + '）\n'
+        : '页面发布时间：未知（页面没有标注，不得当作最新资料）\n';
+      return { ok: true, output: (x.title ? x.title + '\n' : '') + dateLine + (x.text || '').slice(0, cap) };
     }
     // 这些工具会在本机同时加载第二套大权重。16GB 机器上主模型常驻时容易把扩散/音乐引擎挤到 OOM，
     // 所以统一走内存调度：先按真实文件体积估算，必要时临时卸载主模型，工具结束后再重载。
@@ -759,6 +321,71 @@ function visibleThinking(text) {
   return t.replace(/预算已用完[^\n]*/g, '').trim();
 }
 
+// 纯 CPU 机器上，长上下文的首字节可能要等六七分钟（预处理约 22 字每秒）。
+// Node 自带的 fetch 只要 300 秒没收到响应头就直接判失败，界面上表现为“回答空白、只报连接失败”。
+// 这里改用原生 http 请求：不设空闲超时，只在用户主动停止、连接真断、或超过上限时才结束。
+const FIRST_BYTE_LIMIT_MS = 30 * 60 * 1000;
+
+function postStream(url, headers, payload, signal) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(url); } catch (_) { reject(new Error('推理地址无效：' + url)); return; }
+    const mod = u.protocol === 'https:' ? https : http;
+    const data = Buffer.from(payload, 'utf8');
+    const req = mod.request({
+      protocol: u.protocol,
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: (u.pathname || '/') + (u.search || ''),
+      method: 'POST',
+      headers: Object.assign({ 'Content-Length': data.length }, headers),
+    });
+    let settled = false;
+    const timer = setTimeout(() => {
+      req.destroy();
+      fail(new Error('推理服务长时间没有返回首个字节，已中止（上下文过长时请减小历史或换更小的模型）'));
+    }, FIRST_BYTE_LIMIT_MS);
+    function fail(err) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    }
+    function stopNow() {
+      req.destroy();
+      const e = new Error('已停止生成');
+      e.name = 'AbortError';
+      fail(e);
+    }
+    if (signal) {
+      if (signal.aborted) { stopNow(); return; }
+      signal.addEventListener('abort', stopNow, { once: true });
+    }
+    req.on('response', (res) => {
+      settled = true;
+      clearTimeout(timer);
+      const ok = res.statusCode >= 200 && res.statusCode < 300;
+      resolve({
+        ok,
+        status: res.statusCode,
+        body: ok ? Readable.toWeb(res) : null,
+        text: () => new Promise((done) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
+          res.on('error', () => done(''));
+        }),
+      });
+    });
+    req.on('error', (err) => {
+      if (err && err.name === 'AbortError') { fail(err); return; }
+      const e = new Error('连不上本地推理服务：' + ((err && err.message) || err));
+      fail(e);
+    });
+    req.end(data);
+  });
+}
+
 async function streamChat(opts) {
   const { base, messages, settings, onDelta, onThinking, signal } = opts;
   const target = engineRegistry.requestTarget(settings, { localBase: base });
@@ -785,23 +412,13 @@ async function streamChat(opts) {
   applyThinkingBody(body, settings, { simple: !!opts.simple });
   const headers = target.headers;
   const chatUrl = target.url;
-  let res = await fetch(chatUrl, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal,
-  });
+  let res = await postStream(chatUrl, headers, JSON.stringify(body), signal);
   // 老一些的推理服务不认 stream_options，去掉再试一次，不能因为要个用量就把对话打断。
   if (!res.ok && res.status === 400) {
     const t0 = await res.text().catch(() => '');
     if (/stream_options|unrecognized|unknown field|invalid/i.test(t0)) {
       delete body.stream_options;
-      res = await fetch(chatUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal,
-      });
+      res = await postStream(chatUrl, headers, JSON.stringify(body), signal);
     }
   }
   if (process.env.AICODER_DEBUG === '1') {
@@ -951,6 +568,16 @@ async function runTurn(opts) {
     ? '\n\n本轮用户点名要用工具 ' + pointed + '。第一个动作必须是直接调用它，禁止先 list_dir、read_file、file_info、run_command 或 code_task。'
     : '';
   const ledgerBlock = agentMode ? ledger.promptBlock(settings, ws) : '';
+  // 翻译任务不走“模型自己翻”：设置里可能已经配了专用翻译模型，自己翻等于把专用链路绕过去。
+  // 这里做成确定性约束，逼它第一个动作就调翻译工具。
+  const translateAsk = agentMode
+    && /翻译|译成|译为|翻成|中译英|英译中|translate/i.test(String(userText || ''))
+    && extraNames.has('translate_text');
+  const translateBlock = translateAsk
+    ? '\n\n本轮是翻译任务：第一个动作必须是调用翻译工具，原文放 text 参数、目标语言放 target 参数。禁止自己直接翻译、禁止用语言能力硬答、禁止说“无需调用工具”。工具会告诉你这次走的是专用翻译模型还是主模型。'
+    : '';
+  // 翻译是确定性任务，思考过程没有价值：CPU 上光想就能耗掉几分钟。这里关掉思考预算。
+  const runSettings = translateAsk ? Object.assign({}, settings, { thinkingMode: 'off', thinkingBudgetPreset: 'off' }) : settings;
   // 项目记忆：以前对话里定下来的约定、常用文件与命令，直接带上，不用再问一遍。
   const memoryBlock = agentMode ? projectMemory.block(ws, settings) : '';
   // 做界面类任务时，把统一的设计规范带上，避免配色、字号、间距每次都不一样。
@@ -959,9 +586,16 @@ async function runTurn(opts) {
   const hasVisionText = Array.isArray(userContent) && userContent.some(p => String((p && p.text) || '').startsWith('[图片内容'));
   // 流程闸门：探索 → 改动 → 验收 → 交付，每一步都要有真实证据才允许往下走。
   const gate = agentMode ? stageGate.create({ userText }) : null;
+  // 工具细则按本轮任务只带相关段落：常驻部分只留铁律与调用格式，细则命中才拼上去。
+  const toolPrompt = agentMode ? buildToolPrompt(settings, userText, null, userContent) : '';
+  // 涉及“本机有什么”的问题，先把真实目录、真实文件、真实配置读出来塞进上下文。
+  // 不指望模型自觉去查：它一偷懒就会凭“项目通常有这几个文件”编一份清单。
+  const prefetch = agentMode ? factPrefetch.build(userText, ws) : { block: '', evidence: '', kinds: [] };
   const baseSystem = (settings.systemPrompt || '')
-    + (agentMode ? '\n\n' + TOOL_PROMPT + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
+    + (agentMode ? '\n\n' + toolPrompt + (extraPrompt ? '\n\n当前已加载的扩展工具（可直接调用）：\n' + extraPrompt : '') : '')
+    + (prefetch.block || '')
     + pointedBlock
+    + translateBlock
     + (ledgerBlock ? '\n\n' + ledgerBlock : '')
     + (memoryBlock ? '\n\n' + memoryBlock : '')
     + (designBlock ? '\n\n' + designBlock : '')
@@ -974,7 +608,44 @@ async function runTurn(opts) {
   if (hasVisionText) {
     system += '\n\n本轮图片附件已经由本地视觉模型完成识别，结果就在用户消息的「[图片内容]」段落里。直接依据这段文字回答；禁止调用 audio_transcribe、vision 或任何工具重复识别同一张图，禁止编造图片中不存在的文字。';
   }
-  const messages = [{ role: 'system', content: system }];
+  // 小模型不肯调翻译工具时会自己硬翻（还常常编出“用 DeepL 翻译了”）。
+  // 这里做确定性前置：能从话里抽出原文和目标语言，就先让专用翻译模型真跑一遍，主模型只负责组织回答。
+  let translatePrep = '';
+  if (translateAsk && String(settings.translateModel || '').trim()) {
+    const quoted = /[「“"'’']([\s\S]{2,3000}?)[」”"'‘’]/.exec(String(userText || ''));
+    if (quoted) {
+      const goal = /(?:翻译|译|翻)\s*(?:成|为|到)\s*([A-Za-z\u4e00-\u9fa5]{1,10})/.exec(String(userText || ''));
+      try {
+        const r = await translateTool.run(
+          { text: quoted[1], target: (goal && goal[1]) || '简体中文' },
+          { settings, workspace: ws }
+        );
+        if (r && r.ok) {
+          translatePrep = '\n\n【本轮翻译已由系统调用翻译工具完成，以下是工具的原始结果】\n' + String(r.output || '')
+            + '\n\n直接把上面的译文交给用户：可以顺手说明这次走的是专用翻译模型。不要自己再翻一遍，不要提 DeepL、Google、百度等外部服务，也不要说“未调用工具”。';
+        }
+      } catch (e) {
+        translatePrep = '';
+      }
+    }
+  }
+  if (translatePrep && translateBlock) {
+    // 译文已经由系统调好，别再让主模型重复调一次工具（每次都是一次完整推理，白等几十秒）。
+    system = system.replace(translateBlock, '\n\n本轮是翻译任务，译文已由系统调用翻译工具取得，见下一条系统消息。不要再调用任何工具，不要说自己翻译的，直接把译文交给用户。');
+  }
+  // 纯翻译请求到这里已经有确定答案，不必再走一遍主模型：CPU 上这一轮要多等一两分钟，
+  // 而且模型很容易无视约束再调一次工具。带附加要求的（解释、润色、写文件等）仍交给主模型。
+  if (translatePrep && !/解释|说明|分析|语法|润色|改写|格式|写进|写入|保存|文件|然后|并且|再帮我|标注|对比|评价/i.test(String(userText || ''))) {
+    const raw = translatePrep.replace(/^[\s\S]*?原始结果】\s*/, '').replace(/\n\n直接把上面的译文[\s\S]*$/, '').trim();
+    const engineLine = /引擎：([^\n]+)/.exec(raw);
+    const body = raw.replace(/^引擎：[^\n]*\n*/, '').trim();
+    const quick = body + (engineLine ? '\n\n（引擎：' + engineLine[1].trim() + '）' : '');
+    if (quick) {
+      if (onDelta) onDelta(quick, quick);
+      return { answer: quick, tools: 0, usage: null, sources: [], localSources: [], memory: { compacted: 0 } };
+    }
+  }
+  const messages = [{ role: 'system', content: system + translatePrep }];
   // 前端历史里已经包含刚发出的这条用户消息，避免重复投喂
   if (hist.length && hist[hist.length - 1].role === 'user') {
     const last = String(hist[hist.length - 1].content || '').trim();
@@ -1155,7 +826,10 @@ async function runTurn(opts) {
       fitMessages(messages, settings, contextWindow());
       const toolChoice = agentMode ? ((step >= maxSteps - 1 || toolFails >= failLimit || (pointedDone && step === 0)) ? 'none' : 'auto') : 'none';
       const schemas = selectToolSchemas(settings, userText, messages.slice(-4), userContent)
-        .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name));
+        .filter(s => !researchDone || !PREFETCH_TOOLS.has(s.function.name))
+        // 已经把工作区根目录的真实清单交给它了，就别再让列目录工具出现：
+        // 否则它会再查一遍，多一轮十几万字的重复预处理，白白多等几分钟。
+        .filter(s => !(prefetch.kinds.includes('listRoot') && s.function.name === 'list_dir'));
       // 媒体转写是单一路径：只允许本轮 schema 里的工具，防止模型绕到 video_edit/read_file/run_command。
       const names = schemas.map(s => s.function.name);
       // 本地项目/媒体任务只允许本轮 schema 里的工具，防止模型绕到未暴露的联网、图片或视频工具。
@@ -1171,7 +845,7 @@ async function runTurn(opts) {
       if (agentMode && ((names.includes('audio_transcribe') && !names.includes('read_file') && !names.includes('run_command')) || localRestricted)) {
         allowedTools = new Set(names);
       }
-      r = await streamChat({ base, messages, settings, signal, tools: agentMode ? schemas : null, toolChoice, simple: !agentMode, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
+      r = await streamChat({ base, messages, settings: runSettings, signal, tools: agentMode ? schemas : null, toolChoice, simple: !agentMode, onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking });
       if (process.env.AICODER_DEBUG === '1') {
         try {
           const dbg = require('os').tmpdir() + '/aicoder-agent-debug.log';
@@ -1276,7 +950,7 @@ async function runTurn(opts) {
     }
     // 正文里编出了"工具返回"，但本轮一次工具都没真正执行：这是自述，不能当答案交付。
     // 给它一次纠正机会：要么真调工具，要么老实说做不了。只纠正一次，避免死循环。
-    if (!t && agentMode && toolCount === 0 && !selfHealTried && (toolAssert.looksLikeToolOutput(answer) || toolAssert.claimsFileChange(answer))) {
+    if (!t && agentMode && toolCount === 0 && !selfHealTried && stageGate.looksLikeWorkTask(userText) && (toolAssert.looksLikeToolOutput(answer) || toolAssert.claimsFileChange(answer))) {
       selfHealTried = true;
       // 伪造的正文不能留在候选答案里，否则模型第二轮失败时会把它当最终答案交出去
       if (bestAnswer === answer) bestAnswer = '';
@@ -1371,7 +1045,7 @@ async function runTurn(opts) {
     try {
       const r = await streamChat({
         base, messages: messages.concat([{ role: 'user', content: '请根据以上工具结果，直接给出最终答案，不要再调用工具。' }]),
-        settings, signal, tools: null, toolChoice: 'none', onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking,
+        settings: runSettings, signal, tools: null, toolChoice: 'none', onDelta: (full, delta) => onDelta && onDelta(full, delta), onThinking,
       });
       answer = r.text || '';
       if (answer && !isProcessPlaceholder(answer) && answer.length > bestAnswer.length) bestAnswer = answer;
@@ -1445,7 +1119,7 @@ async function runTurn(opts) {
       ? '模型只输出了思考过程，没有给出正文；已按「空回答重试预算」重试仍为空，请把「最大生成」调大，或关闭深度思考后重试。'
       : '任务没有产生最终回答。';
   }
-  return { answer, tools: toolCount, usage: lastUsage, sources: collectedSources, localSources: collectedLocalSources, memory: { compacted: Number(messages.__compacted) || 0 } };
+  return { answer, tools: toolCount, usage: lastUsage, sources: collectedSources, localSources: collectedLocalSources, memory: { compacted: Number(messages.__compacted) || 0 }, prefetchEvidence: prefetch.evidence || '' };
 }
 
 // 空回答重试预算不能超过用户设定的最大生成；否则 64 的预算会被重试成 768，反而更慢。

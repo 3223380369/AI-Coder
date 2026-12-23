@@ -112,6 +112,7 @@ async function send() {
   const id = 'r' + Date.now();
   state.streamId = id;
   state.streaming = true;
+  state.stopped = false;
   $('#btnSend').classList.add('hidden');
   $('#btnStop').classList.remove('hidden');
   $('#input').disabled = false;
@@ -151,7 +152,9 @@ async function send() {
     state.streaming = false;
     $('#btnSend').classList.remove('hidden');
     $('#btnStop').classList.add('hidden');
-    runState(state.lastRunError ? '失败' : '完成', state.lastRunError ? '' : 'ok');
+    // 用户主动停的，不能再显示“完成”：那会把“我中断了”说成“任务做完了”。
+    if (state.stopped) { runState('已停止', ''); state.stopped = false; }
+    else runState(state.lastRunError ? '失败' : '完成', state.lastRunError ? '' : 'ok');
     state.lastRunError = false;
     if (state.followStream || nearBottom()) scrollBottom();
     if (state.sessionId) {
@@ -390,7 +393,33 @@ function handleEvent(ev) {
   }
 }
 
-  return { send, newChat, clearChat, renderWelcome, retryMessage, handleEvent };
+  // 点停止时立刻把界面收干净，不等后端把审批框或工具走完。
+  // 原来只发中止信号：后端卡在工具审批上时，气泡会一直挂着生成中的光标，
+  // 看上去像没停住，用户只能等审批框自己消失。
+  function stopStreaming() {
+    const id = state.streamId;
+    if (!id) return;
+    state.stopped = true;
+    state.streamId = '';
+    state.streaming = false;
+    $$('.cursor').forEach(c => c.remove());
+    for (const a of state.assistants.values()) {
+      if (a.renderRaf) { cancelAnimationFrame(a.renderRaf); a.renderRaf = 0; }
+      const txt = String(a.content || '').trim();
+      if (!txt) a.el.body.innerHTML = '<p style="color:#9aa4b2">已停止生成</p>';
+      a.el.bub.querySelectorAll('.tool-chip.pending').forEach(x => {
+        x.classList.remove('pending');
+        x.textContent = x.textContent.replace(' · 执行中', ' · 已停止');
+      });
+      if (a.msg && !a.msg.text) a.msg.text = txt || '已停止生成';
+    }
+    state.assistants.clear();
+    $('#btnSend').classList.remove('hidden');
+    $('#btnStop').classList.add('hidden');
+    runState('已停止', '');
+  }
+
+  return { send, newChat, clearChat, renderWelcome, retryMessage, handleEvent, stopStreaming };
 }
 
 if (typeof window !== 'undefined') window.createChatFlow = createChatFlow;

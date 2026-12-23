@@ -6,6 +6,7 @@
   const ROLE_NAMES = {
     main: '主模型', embed: '嵌入', rerank: '重排', asr: '语音转写', tts: '语音合成',
     musicgen: '音乐生成', vision: '视觉', code: '代码', image: '图片', video: '视频',
+    translate: '翻译', music: '音乐理解',
   };
 
   function createModelLibraryPanel({ api, $, esc, toast, sizeText, onUsePack, onUseNearby, onDownloaded }) {

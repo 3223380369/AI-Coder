@@ -192,7 +192,10 @@ async function search(query, base, topN, minScore) {
     }
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, topN || 5);
+  // topN 传 0 表示不限（命中的全部返回）；没传按 5 条。
+  const n = Number(topN);
+  if (Number.isFinite(n)) return n > 0 ? scored.slice(0, n) : scored;
+  return scored.slice(0, 5);
 }
 
 function readDocText(doc) {

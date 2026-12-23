@@ -31,7 +31,13 @@ function mapLimit(items, limit, fn) {
 }
 
 function cleanAnswer(s) {
-  return String(s || '').replace(/^\s*(最终答案|结论|答案)\s*[:：]\s*/i, '').trim();
+  return String(s || '')
+    .replace(/^\s*(最终答案|结论|答案)\s*[:：]\s*/i, '')
+    // 模型有时把提示词里的“示例格式”当正文照抄，写出 [Ln]、[n] 这种空占位符。
+    // 那不是真引用，留在正文里既难看，又会让引用校验判成“编号不存在”而整轮标失败。
+    .replace(/[\[【]\s*(?:L\s*n|n|N)\s*[\]】]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 
 function pickJson(text) {
@@ -173,13 +179,15 @@ function isLocalBase(base) {
   return /^(http:\/\/)?(127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(s);
 }
 
-function collectKbEvidence(question, subs, limit) {
+async function collectKbEvidence(question, subs, limit) {
   const hits = [];
   const seen = new Set();
   const queries = [question].concat((subs || []).map(s => s.question));
   for (const q of queries) {
     let list = [];
-    try { list = kb.search(q, null, limit) || []; } catch (_) { list = []; }
+    // kb.search 是异步的：必须等结果，否则拿到的是 Promise，遍历时直接抛“list is not iterable”，整条研究链起不来。
+    try { list = (await kb.search(q, null, limit)) || []; } catch (_) { list = []; }
+    if (!Array.isArray(list)) list = [];
     for (const h of list) {
       const key = String(h.doc && h.doc.id) + '#' + String(h.idx);
       if (seen.has(key)) continue;
@@ -373,7 +381,7 @@ module.exports = {
     const kbAllowed = isLocalBase(ctx.base) || settings.researchKbToRemote === true;
     const kbLimitRaw = args.kb_results != null ? Number(args.kb_results) : Number(settings.researchKbResults);
     const kbLimit = Number.isFinite(kbLimitRaw) && kbLimitRaw > 0 ? kbLimitRaw : Math.max(3, plan.subquestions.length * 3);
-    const kbItems = kbAllowed ? collectKbEvidence(question, plan.subquestions, kbLimit) : [];
+    const kbItems = kbAllowed ? await collectKbEvidence(question, plan.subquestions, kbLimit) : [];
     if (kbAllowed) trace.push('本地知识库：' + (kbItems.length ? kbItems.length + ' 条命中（[L1]..）' : '无命中'));
     else trace.push('本地知识库：当前为远程模型，默认不发送本地资料，已跳过');
 
@@ -495,13 +503,21 @@ module.exports = {
     trace.push('证据汇总：' + allItems.length + ' 条去重网页来源' + (kbItems.length ? ' + ' + kbItems.length + ' 条本地证据' : ''));
 
     // 3) 汇总：只允许基于编号证据回答，并把研究目的写进任务约束
+    // 当天日期必须显式写进提示词：模型没有可靠的时间感，不告诉它今天几号，
+    // 它会把证据里的旧事按“当前”来叙述。
+    const todayStr = (() => {
+      const d = new Date();
+      const p = v => (v < 10 ? '0' + v : String(v));
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    })();
     let answer = '';
     try {
       answer = await ctx.complete(ctx.base, [
-        { role: 'system', content: '你是主研究智能体。只能依据给出的编号证据回答；网页证据用 [n] 标注，本地知识库证据用 [Ln] 标注（如 [L1]）；证据不足就明确说不足，不要编造；证据冲突要说明分歧。按研究目标组织答案，不展开明确不做的范围。用简体中文，先结论后要点。' },
+        { role: 'system', content: '你是主研究智能体。只能依据给出的编号证据回答；网页证据用半角方括号包数字标注，本地知识库证据用字母L加数字标注（例如本地第一条就是方括号L1）。证据不足就明确说不足，不要编造；证据冲突要说明分歧。按研究目标组织答案，不展开明确不做的范围。用简体中文，先结论后要点。\n写作要求：\n1. 先给一句话结论，再分点展开，每条要点句尾必须带编号引用。\n2. 证据弱但方向明确的，写“现有证据显示……（证据强度有限，见对应编号）”，不要整篇只写“无法确定”。\n3. 确实没有证据覆盖的子问题，单独列一行“缺口：<子问题>（缺 <还需要什么证据>）”，让用户知道下一步补什么。\n4. 不要复述证据原文，要按目标做归纳和取舍。\n5. 不要输出英文占位符（例如把“编号”写成 n 或 Ln），每个编号都必须换成真实数字。\n6. 时效铁律：编号证据里每条都标了发布时间，也可能标“未知”。凡是引用带日期的证据，必须在句子里写明它的年份或日期（例如“2023 年 3 月的报道”），绝对不许用“今年”“近日”“最近”去指代往年资料。\n7. 如果证据整体偏旧、而研究目标要的是最新情况，必须在开头说明“能查到的最新资料截至某年某月某日，之后的情况没有证据”，不许拿旧资料冒充现状。\n8. 标注“发布时间未知”的证据只能当背景，不能当最新进展引用。' },
         {
           role: 'user',
-          content: '研究目标：' + plan.goal +
+          content: '当前日期：' + todayStr +
+            '\n研究目标：' + plan.goal +
             '\n研究范围：' + (plan.scope || '按总问题') +
             '\n明确不做：' + (plan.non_goals.length ? plan.non_goals.join('；') : '无') +
             '\n\n子问题与提炼目的：\n' + plan.subquestions.map((s, i) => (i + 1) + '. ' + s.question + '（目的：' + s.purpose + '；需要：' + s.expected_evidence + '）').join('\n') +
@@ -528,7 +544,7 @@ module.exports = {
         fixed = await ctx.complete(ctx.base, [
           {
             role: 'system',
-            content: '你是引用修复子智能体。唯一任务是修正引用标注，不改变事实：为每个有证据支持的事实句尾加 [n]（本地证据用 [Ln]），没有证据支持的句子必须删除或改写为“证据不足”；不要新增证据里没有的结论，不要解释，只输出修复后的完整答案。',
+            content: '你是引用修复子智能体。唯一任务是修正引用标注，不改变事实：为每个有证据支持的事实句尾加网页编号（方括号包真实数字，本地证据用字母L加真实数字，例如方括号L1），没有证据支持的句子必须删除或改写为“证据不足”；不要新增证据里没有的结论，不要解释，只输出修复后的完整答案。不要保留字母 n 或 Ln 这类占位符。',
           },
           {
             role: 'user',

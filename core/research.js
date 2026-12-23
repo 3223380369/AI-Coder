@@ -8,6 +8,7 @@ const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivat
 const { searchSource } = require('./research-engines');
 const { financeItems, weatherItems } = require('./research-realtime');
 const renderFetch = require('./render-fetch');
+const pageDate = require('./page-date');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const SOURCE_NAMES = {
@@ -64,10 +65,10 @@ function blacklisted(url, list) {
   });
 }
 
-const JUNK_TITLE = /短视频|视频大全|在线观看|高清观看|免费观看|电影|电视剧|小说|漫画|资源下载|网盘|种子|磁力|成人|福利|彩票|棋牌|今日热榜|热榜|排行榜|历史上的今天|每日历史事件|名人诞辰|历史事件查询/i;
+const JUNK_TITLE = /短视频|视频大全|在线观看|高清观看|免费观看|电影|电视剧|小说|漫画|资源下载|网盘|种子|磁力|成人|福利|彩票|棋牌|今日热榜|热榜|排行榜|历史上的今天|每日历史事件|名人诞辰|历史事件查询|app\s*下载|绿色版|破解版|博彩|娱乐城|真人视讯|开奖结果|投注|外围|担保|加微信|扫码咨询|注册送|首充|澳门|赌场/i;
 function junkTitle(title, q) {
   // 用户明确要找影视/小说/历史时不过滤；查新闻、资料时把搜索站的泛娱乐/历史聚合页丢掉。
-  if (/视频|电影|电视剧|小说|漫画|影视|历史|古代|朝代|诞辰|忌日|大事记/.test(String(q || ''))) return false;
+  if (/视频|电影|电视剧|小说|漫画|影视|历史|古代|朝代|诞辰|忌日|大事记|博彩|赌场|彩票|app下载|软件下载/.test(String(q || ''))) return false;
   // 问开源项目/仓库时，GitHub 入门文档、中文社区不是项目本身，让位给真实仓库。
   if (/项目|仓库|开源|repo|代码库|llama|gguf/i.test(String(q || '')) && (/GitHub(中文社区|入门|文档|教程)|GitHub 文档/i.test(String(title || '')) || /^GitHub\s*·|^Sign in to GitHub|^GitHub$/i.test(String(title || '')))) return true;
   return JUNK_TITLE.test(String(title || ''));
@@ -86,9 +87,12 @@ function placeholderPage(title, url) {
 
 
 function cleanItem(it) {
+  // 搜索通道给的发布时间字段名不统一（有的叫 publishedAt，有的直接叫 createdAt），这里归一。
+  const created = it.createdAt || it.publishedAt || '';
   return Object.assign({}, it, {
     title: clipText(it.title, 180),
     snippet: clipText(it.snippet, 600),
+    createdAt: created,
   });
 }
 
@@ -104,13 +108,38 @@ function relevanceOf(it, q) {
   return total ? hits / total : 0;
 }
 
-function scoreItem(it, rank, settings, q) {
+// 查询本身有多需要“新”：问新闻/行情/价格/天气时必须新，问原理/定义/历史时可以旧，
+// 问版本/发布/更新居中。时间处罚按这个分档，而不是所有问题一刀切。
+function recencyProfile(q) {
+  const s = String(q || '');
+  if (/(今天|今日|现在|目前|实时|当前|此刻|刚刚|本周|这周|新闻|热搜|头条|行情|报价|价格|股价|汇率|金价|油价|房价|天气|比分|today|now|current|breaking|news|price|trend)/i.test(s)) return 'strong';
+  if (/(最新|近期|最近|今年|本月|上月|上周|发布|版本|更新|升级|latest|recent|release|version|update)/i.test(s)) return 'medium';
+  return 'weak';
+}
+
+// 时间处罚：旧资料扣分，问时效时扣得重；问时效却查不到任何时间的资料同样扣，
+// 不能让它凭“没有日期”冒充新资料。
+function recencyPenalty(it, profile) {
+  const age = pageDate.ageDays(it.createdAt);
+  if (age == null) {
+    if (profile === 'strong') return 12;
+    if (profile === 'medium') return 5;
+    return 0;
+  }
+  if (profile === 'strong') return Math.min(80, Math.max(0, age - 1) * 2.2);
+  if (profile === 'medium') return Math.min(40, Math.max(0, age - 90) * 0.12);
+  return Math.min(10, Math.max(0, age - 730) * 0.01);
+}
+
+function scoreItem(it, rank, settings, q, rawQ) {
   const base = authority(it.url, it.source || '');
   const points = Number(it.points) || 0;
   const pointsBonus = it.source === 'hn' ? Math.min(8, points / 200)
     : it.source === 'stackoverflow' ? Math.min(8, points / 100)
     : 0;
-  const recency = it.createdAt ? Math.min(6, Math.max(0, (Date.now() - new Date(it.createdAt).getTime()) / (1000 * 60 * 60 * 24 * 30))) : 0;
+  // 原来的时间项最多扣 6 分，而权威分能到 140，等于时间形同不存在，
+  // 三年前的旧闻照样排在今天的新闻前面。现在按问题对时效的需求分档处罚。
+  const agePenalty = recencyPenalty(it, recencyProfile(rawQ || q));
   const rel = relevanceOf(it, q);
   // 权威域名不能压过问题本身：查金价时 GitHub 上的书籍仓库即使“官方”，也不该排在黄金报价前面。
   const relevanceBonus = rel * 55;
@@ -121,7 +150,7 @@ function scoreItem(it, rank, settings, q) {
   const officialBoost = docsIntent && (it.source === 'official-docs' || (it.official && /^docs\./i.test(hostOf(it.url)))) ? 42 : 0;
   const farmPenalty = docsIntent && isContentFarm(it.url) ? 55 : 0;
   const entityPenalty = hasPrimaryEntity(it, q) ? 0 : 45;
-  return base + pointsBonus + projectBoost + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - recency + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty;
+  return base + pointsBonus + projectBoost + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - agePenalty + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty;
 }
 
 
@@ -348,7 +377,14 @@ async function officialDocsItems(q, gathered, fetchText, blacklist, settings) {
 
 
 async function rerankItems(items, q, settings) {
-  const url = String((settings && settings.rerankUrl) || '').trim();
+  let url = String((settings && settings.rerankUrl) || '').trim();
+  // 设置页对“外部地址”写的是“留空用本地模型”，但原来留空就整段跳过重排，
+  // 等于“用本地模型”这件事根本没发生，检索结果只能靠规则打分排序。
+  // 这里补上本地兜底：留空但配了本地重排模型时，直接打本地重排服务的标准接口。
+  if (!url && settings && settings.rerankModel) {
+    const port = Number(settings.rerankPort) > 0 ? Number(settings.rerankPort) : 18090;
+    url = 'http://127.0.0.1:' + port + '/v1/rerank';
+  }
   if (!url || items.length < 2) return items;
   try {
     const docs = items.slice(0, 60).map(it => (String(it.title || '') + '\n' + String(it.snippet || '')).slice(0, 700));
@@ -396,7 +432,9 @@ async function collect(question, opts) {
   if (searxngReady) sources = sources.filter(s => !['bing', 'so', 'ddg'].includes(s));
   const pages = Math.max(1, Number(opts.pages || settings.searchPages) || 2);
   const maxPages = Math.max(1, Number(opts.maxPages) || 6);
-  const budget = Number(opts.budget) || 180000;
+  // 预算 0 表示不限制（用户明确选“不截断”时不再兜底成固定值）；没传或负数才用默认。
+  const budgetRaw = Number(opts.budget);
+  const budget = Number.isFinite(budgetRaw) ? (budgetRaw > 0 ? budgetRaw : 0) : 180000;
   const blacklist = opts.siteBlacklist || settings.siteBlacklist || [];
   const ledger = { query: q, startedAt: new Date().toISOString(), sources: {}, items: [], issues: [] };
   if (!q) return { engine: settings.searchEngine || 'bing', query: '', sources: [], items: [], ledger, issues: [] };
@@ -450,8 +488,10 @@ async function collect(question, opts) {
     for (const k of Object.keys(bySource)) {
       const list = bySource[k];
       if (list.length < 5) continue;
-      const off = list.filter(it => offTopic(it, q, 2)).length;
-      if (off / list.length > 0.8) sick.push(k);
+      // 只有整批都不沾边才弃用。以前是 80% 就算“污染”，可中文短查询（“科技新闻”这类）
+      // 返回的门户首页标题本来就不含这两个字，会被误判成整批无关，把整轮结果清空。
+      const off = list.filter(it => offTopic(it, q)).length;
+      if (off >= list.length) sick.push(k);
     }
     if (sick.length) {
       ledger.issues.push('通道返回内容与问题无关，已整批弃用：' + sick.join('、'));
@@ -466,7 +506,7 @@ async function collect(question, opts) {
   let pool = gathered.concat(officialDocs);
   try {
     if (pool.length >= 2) {
-      const strict = pool.filter(it => (it && it.official) || !offTopic(it, q, 2));
+      const strict = pool.filter(it => (it && it.official) || !offTopic(it, q));
       const loose = pool.filter(it => (it && it.official) || !offTopic(it, q, 1));
       const picked = strict.length >= 2 ? strict : (loose.length ? loose : pool);
       if (picked.length && picked.length < pool.length) {
@@ -475,7 +515,7 @@ async function collect(question, opts) {
       }
     }
   } catch (_) {}
-  const scoredAll = dedupe(pool).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q) }))
+  const scoredAll = dedupe(pool).map(it => Object.assign(it, { score: scoreItem(it, it.rank || 0, settings, q, rawQuestion) }))
     .sort((a, b) => b.score - a.score);
   // 候选条数由设置决定：0 表示不截断，把过滤后的全部候选交给重排与截取环节。
   const candCap = Number(settings.researchCandidates);
@@ -536,6 +576,11 @@ async function collect(question, opts) {
       const html = await opts.fetchText(it.url, fetchChars);
       const x = extractText(html, it.url);
       text = x.text; pageTitle = x.title;
+      // 搜索页大多不给发布时间，正文页通常带。抓到就补上，资料块才能标明“这条是多久以前的”。
+      if (!String(it.createdAt || '').trim()) {
+        const pd = pageDate.extract(html, it.url);
+        if (pd && pd.date) { it.createdAt = pd.date; it.dateKind = pd.kind; it.dateFrom = pd.source; }
+      }
       // 靠脚本渲染的页面，静态取回来只有半空壳子。开关打开时再走一遍无头浏览器。
       if (String(text || '').replace(/\s+/g, '').length < renderFetch.minChars(settings)) {
         const rr = await renderFetch.rescue(it.url, text, { settings });
@@ -601,11 +646,16 @@ function sourceBlock(items, opts) {
   let bytes = 0;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    const snippet = clipText(it.snippet || '', Math.min(400, maxChars));
+    const snippet = clipText(it.snippet || '', maxChars);
     const body = String(it.text || '').slice(0, maxChars);
     const title = clipText(it.title, 180);
     const srcTag = isContentFarm(it.url) ? '（转述站，不是官网）' : (isThirdParty(it.url) ? '（第三方转述，不是官方）' : '');
-    let part = `[${i + 1}] ${title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source}${srcTag}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
+    // 日期必须进资料块。以前资料块只有标题、网址、来源，模型看不到任何时间线索，
+    // 于是把三年前的旧闻写成“今年三月”。没有日期就明写未知，禁止默认为新。
+    const dateInfo = it.createdAt
+      ? `${it.dateKind === 'modified' ? '最后修改' : '发布'}：${it.createdAt}（${pageDate.humanAge(it.createdAt)}）`
+      : '发布时间：未知（页面没有标注，不得当作今天的资料）';
+    let part = `[${i + 1}] ${title}\n${it.url}\n来源：${SOURCE_NAMES[it.source] || it.source}${srcTag}\n${dateInfo}\n${snippet}${body && body !== snippet ? '\n' + body : ''}`.trim();
     let n = Buffer.byteLength(part, 'utf8');
     if (!parts.length && n > maxBytes) { part = part.slice(0, maxBytes); n = Buffer.byteLength(part, 'utf8'); }
     if (!parts.length || bytes + n <= maxBytes) { parts.push(part); bytes += n; }
@@ -672,6 +722,18 @@ function sanitizeLinks(answer, items, localItems) {
     }
   }
   return { text, removed };
+}
+
+// 校验里哪些冲突必须让用户看见：只留“证据里查不到的日期和版本”，并且排除今天这个日期
+// ——今天的时间是系统给的，正文写它不是编造。
+function blockingConflicts(unsupported, now) {
+  const d = now instanceof Date ? now : new Date();
+  const isToday = (item) => {
+    const m = /日期\s*(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/.exec(String(item || ''));
+    if (!m) return false;
+    return Number(m[1]) === d.getFullYear() && Number(m[2]) === d.getMonth() + 1 && Number(m[3]) === d.getDate();
+  };
+  return (Array.isArray(unsupported) ? unsupported : []).filter(x => !isToday(x));
 }
 
 function validateAnswer(answer, items, ledger, localItems) {
@@ -757,7 +819,7 @@ module.exports = {
   search, searchUrl, collect, searchHealth, searchSource, sourceBlock, sourceAllowedForQuery,
   queryEntities, hasPrimaryEntity, isContentFarm, scoreItem,
   stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
-  validateAnswer, appendLedger,
+  validateAnswer, appendLedger, blockingConflicts,
   registrable, sameSite, unverifiedLinks, sanitizeLinks, extractUrls,
   capOf, capText,
 };

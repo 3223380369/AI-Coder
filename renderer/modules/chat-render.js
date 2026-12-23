@@ -1,6 +1,12 @@
 // 消息渲染：Markdown、工具轨迹、工具产物与消息 DOM 都在这里。
 // 这是唯一把模型输出拼成 HTML 的地方，转义边界集中在这一层，便于审计。
 function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBottom }) {
+  // 工具名中文化由 tool-labels.js 提供，页面里先于本模块加载。
+  // 单独加载本模块时退化成本身，避免整段渲染抛异常。
+  const localize = (typeof window !== 'undefined' && typeof window.localizeToolText === 'function')
+    ? window.localizeToolText
+    : function (s) { return String(s == null ? '' : s); };
+
   function cleanForDisplay(s) {
     const blocks = [];
     let src = String(s || '').replace(/```[\s\S]*?```/g, block => { blocks.push(block); return '\u0000CB' + (blocks.length - 1) + '\u0000'; });
@@ -69,7 +75,7 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
 
   function md(text) {
     // 正文里出现的英文工具名一律先换成中文（代码块内原样保留）。
-    let src = localizeToolText(String(text || ''));
+    let src = localize(String(text || ''));
     const blocks = [];
     src = src.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
       blocks.push('<pre><code>' + esc(code.replace(/\n$/, '')) + '</code></pre>');

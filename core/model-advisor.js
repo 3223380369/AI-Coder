@@ -439,6 +439,8 @@ function advise(opts) {
   // 辅助多模态单独一档：不抢主模型上下文，只在图片没有主 mmproj 或音频输入时启动。
   // 2B Omni 同时吃图片/视频帧/音频，CPU 约 2.2GB 权重；它不是主工具模型，不参与工具调用。
   const auxFound = hasModel(models, ['lfm3-omni-2b'], 'LFM3-Omni-2B Q5_K_M');
+  // 专用翻译模型：装了就用专用，没装才由主模型兼职。不能无条件写死成主模型。
+  const mtFound = hasModel(models, ['hy-mt3'], 'Hy-MT3-1.8B Q4_K_M');
   const auxMm = (models || []).find(m => m.mmproj && /lfm3-omni-2b/i.test(norm(m.name)));
   roles.push({
     key: 'aux',
@@ -491,9 +493,13 @@ function advise(opts) {
       downloadUrl: 'https://hf-mirror.com/Qwen/Qwen3-ASR-1.7B',
     },
     {
-      key: 'translate', title: '翻译', engine: 'main', model: mainFound ? (mainFound.name || '') : '主模型',
-      status: 'reuse', reason: '翻译不需要单独常驻大模型；auto 复用主模型。要求术语稳定时可在专用模型里指定独立翻译模型。',
-      downloadUrl: 'https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF',
+      key: 'translate', title: '翻译', engine: 'auto',
+      model: mtFound ? (mtFound.name || 'Hy-MT3') : (mainFound ? (mainFound.name || '') : '主模型'),
+      status: mtFound ? 'installed' : 'reuse',
+      reason: mtFound
+        ? '已装专用翻译模型，独立端口按需启动：102 语种，术语、格式和指令遵循比主模型兼职稳；GGUF 上下文 8K，长文按段切。'
+        : '没装专用翻译模型，暂由主模型兼职；装一份 Hy-MT3-1.8B（1.26GB，102 语种）即可独立翻译，精度更高且不占主模型上下文。',
+      downloadUrl: 'https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF',
     },
     {
       key: 'rerank', title: '检索重排', engine: rerankFound ? 'rerank' : 'rules', model: rerankFound ? rerankFound.name : '规则打分',
@@ -524,7 +530,7 @@ function advise(opts) {
   ];
   patch.visionEngine = mainVision ? 'main' : (omni ? 'aux' : 'auto');
   patch.asrEngine = 'auto';
-  patch.translateEngine = 'main';
+  patch.translateEngine = 'auto';
   patch.musicEngine = omni ? 'aux' : 'auto';
   patch.ttsEngine = 'auto';
   patch.imageEngine = 'auto';

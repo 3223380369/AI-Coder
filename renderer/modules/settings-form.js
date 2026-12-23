@@ -343,6 +343,8 @@ function fillSettings() {
   $('#setProxy').value = s.proxy || '';
   $('#setSearchPages').value = s.searchPages || 2;
   $('#setSearchMaxPages').value = s.searchMaxPages || 5;
+  $('#setKbTopN').value = s.kbTopN == null ? 4 : s.kbTopN;
+  $('#setKbMinScore').value = s.kbMinScore == null ? 0.3 : s.kbMinScore;
   $('#setGithubToken').value = s.githubToken || '';
   $('#setSemanticKey').value = s.semanticScholarApiKey || '';
   $('#setSearchRss').checked = s.searchRss !== false;
@@ -385,6 +387,24 @@ function fillSettings() {
     $('#aboutHw').textContent = state.info.hardware.cores + ' 核 · ' + state.info.hardware.memGB + 'G 内存 · ' + state.info.hardware.arch;
   }
   onAfterFill();
+  markBuiltinRuntimeHints();
+}
+
+// 图片、音乐、语音识别里这几个“运行时目录 / 模型”留空是正常的：程序自带运行环境会接管。
+// 原来虽然也有占位文字，但写的是“留空用 runtime/sd”这种内部叫法，看着还是像没配。
+// 统一改成“留空即可用”，把话说白。
+function markBuiltinRuntimeHints() {
+  const hints = {
+    setImageLocalRuntime: '留空即可用：程序自带图片运行环境（runtime/sd），不用手填',
+    setMusicLocalRuntime: '留空即可用：程序自带音乐运行环境（runtime/audio），不用手填',
+    setMusicPython: '留空即可用：程序自带 Python；也可填自己的 python.exe',
+    setAsrAlignModel: '留空即可用：程序自带逐词对齐器；也可填自己的 .gguf',
+    setAsrVadModel: '留空即可用：程序自带静音检测；也可填目录或模型文件',
+  };
+  for (const id of Object.keys(hints)) {
+    const el = document.getElementById(id);
+    if (el) el.placeholder = hints[id];
+  }
 }
 
 
@@ -690,6 +710,8 @@ function collectSettings() {
     searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'semantic', 'openalex', 'pubmed', 'searxng'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github', arxiv: 'Arxiv', semantic: 'Semantic', openalex: 'Openalex', pubmed: 'Pubmed', searxng: 'Searxng' })[k]).checked),
     searchPages: Number($('#setSearchPages').value) || 2,
     searchMaxPages: Number($('#setSearchMaxPages').value) || 5,
+    kbTopN: Math.max(0, Math.floor(Number($('#setKbTopN').value) || 0)),
+    kbMinScore: (Number($('#setKbMinScore').value) >= 0 && $('#setKbMinScore').value !== '') ? Math.min(1, Number($('#setKbMinScore').value)) : 0.3,
     searchRss: $('#setSearchRss').checked,
     siteBlacklist: $('#setBlacklist').value.split(/[\n,，]+/).map(x => x.trim()).filter(Boolean),
     githubToken: $('#setGithubToken').value.trim(),

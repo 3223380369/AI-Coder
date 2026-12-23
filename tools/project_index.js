@@ -41,27 +41,39 @@ module.exports = {
     required: [],
   },
   async run(args, ctx) {
+    const t0 = Date.now();
     const ws = ctx.workspace || store.workspace();
     const root = inside(ws, String(args.path || '.'));
     if (!fs.existsSync(root)) return { ok: false, output: '目录不存在：' + String(args.path || '.') };
     const settings = ctx.settings || store.getSettings();
     const limit = args.max_files != null ? Number(args.max_files)
       : (Number(settings.codeMaxFiles) > 0 ? Number(settings.codeMaxFiles) : 0);
+    // 工作区里常有第三方大源码树，全量扫会十几分钟没有任何回应。
+    // 给一个时间上限：到点就把已经扫到的部分交出去，并明说没扫完、建议指定子目录。上限可由设置调整。
+    const timeoutSec = Number(settings.codeIndexTimeoutSec) > 0 ? Number(settings.codeIndexTimeoutSec) : 30;
+    const budgetMs = timeoutSec * 1000;
     const files = walk(root, { limit, depth: 20 }).filter(f => TEXT_EXT.has(path.extname(f).toLowerCase()));
+    // 时间预算只约束“逐个读文件”这段，遍历目录本身花的几秒不该把预算吃光，
+    // 否则大目录下会出现“一个文件都没读到就超时”的怪结果。
+    const scanStart = Date.now();
     const pkg = packageInfo(root);
     const codeFiles = [];
     const otherRows = [];
     let totalLines = 0;
+    let scanned = 0;
+    let cutByTime = false;
     const langs = {};
     const tests = [];
     const entries = [];
     for (const abs of files) {
+      if (Date.now() - scanStart > budgetMs) { cutByTime = true; break; }
       let st;
       try { st = fs.statSync(abs); } catch (_) { continue; }
       const capMb = Number(settings.readCapMb);
       if (capMb > 0 && st.size > capMb * 1024 * 1024) continue;
       let text = '';
       try { text = fs.readFileSync(abs, 'utf8'); } catch (_) { continue; }
+      scanned++;
       const rel = path.relative(root, abs).replace(/\\/g, '/');
       const ext = path.extname(abs).toLowerCase();
       const lines = text.split(/\r?\n/).length;
@@ -101,6 +113,10 @@ module.exports = {
     if (entries.length) head.push('入口/清单：' + entries.join('、'));
     if (tests.length) head.push('测试线索：' + tests.join('、'));
     else head.push('测试线索：未发现 test/spec 文件，可用 run_tests 自动识别 package 脚本');
+    if (cutByTime) {
+      head.push('注意：这次只扫到 ' + scanned + ' 个文件就碰到时间上限（' + Math.round((Date.now() - t0) / 1000) + ' 秒 / 上限 ' + timeoutSec
+        + ' 秒），剩下的没扫。要看别处请把 path 指到具体子目录，或在设置里调大“代码索引时间上限”。');
+    }
     head.push('');
     let output = head.join('\n') + '\n' + repomap.render(built, { budget: Math.max(1, budget - head.join('\n').length), totalBudget: budget });
     if (otherRows.length) {
@@ -112,6 +128,6 @@ module.exports = {
       }
     }
     if (cap !== Number.MAX_SAFE_INTEGER && output.length > cap) output = output.slice(0, cap - 260) + '\n…（项目地图已按工具输出上限截断，可指定子目录或调大 toolOutputCap）';
-    return { ok: true, output, files: files.length, codeFiles: codeFiles.length, symbols: built.symbols, edges: built.edges, lines: totalLines, tests: tests.length, budget };
+    return { ok: true, output, files: files.length, scanned, cutByTime, codeFiles: codeFiles.length, symbols: built.symbols, edges: built.edges, lines: totalLines, tests: tests.length, budget };
   },
 };

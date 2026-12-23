@@ -403,6 +403,10 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
         w.setStatusBarColor(Color.TRANSPARENT);
         w.setNavigationBarColor(getResources().getColor(R.color.bgTop));
+        // 老系统拿不到键盘内边距（Type.ime 要 API 30），退回让系统自己缩放窗口，免得键盘压住输入框。
+        if (Build.VERSION.SDK_INT < 30) {
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
         if (Build.VERSION.SDK_INT >= 23) {
             w.getDecorView().setSystemUiVisibility(
                     w.getDecorView().getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
@@ -413,29 +417,32 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                int top = 0, bottom = 0, left = 0, right = 0;
+                int top = 0, barsBottom = 0, left = 0, right = 0, imeH = 0;
                 if (Build.VERSION.SDK_INT >= 30) {
                     android.graphics.Insets b = insets.getInsets(
                             WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                     top = b.top;
                     left = b.left;
                     right = b.right;
-                    bottom = b.bottom;
-                    int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                    if (ime > bottom) bottom = ime;
+                    barsBottom = b.bottom;
+                    imeH = insets.getInsets(WindowInsets.Type.ime()).bottom;
                 } else {
                     top = insets.getSystemWindowInsetTop();
-                    bottom = insets.getSystemWindowInsetBottom();
+                    barsBottom = insets.getSystemWindowInsetBottom();
                     left = insets.getSystemWindowInsetLeft();
                     right = insets.getSystemWindowInsetRight();
                 }
                 // 顶部再上提 7.5dp：让「AI 码匠」这一行顶部落在 y=120 附近，第二行（首条消息）也随之上移。
                 int lift = Util.dp(MainActivity.this, 7.5f);
                 if (top > lift) top -= lift;
-                v.setPadding(left, top, right, 0);
+                // 左右让开刘海/挖孔，但不留背景空档（留白处仍是本页底色，视觉上是铺满的）。
+                // 底部只让开键盘：没键盘时内容一直铺到屏幕最下沿，导航条的安全距离交给下面的 tab 栏自己留。
+                v.setPadding(left, top, right, imeH);
                 if (navBar != null) {
+                    // 键盘弹起时 tab 栏已经被整体抬到键盘上方，不再额外叠系统导航条的高度，免得中间空一条。
+                    int padBottom = imeH > 0 ? navBase : barsBottom + navBase;
                     navBar.setPadding(navBar.getPaddingLeft(), navBar.getPaddingTop(),
-                            navBar.getPaddingRight(), bottom + navBase);
+                            navBar.getPaddingRight(), padBottom);
                 }
                 return insets;
             }

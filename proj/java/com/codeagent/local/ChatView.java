@@ -69,6 +69,24 @@ public class ChatView extends LinearLayout implements Agent.Listener {
     private TextView micBtn;
     private boolean recording = false;
 
+    /** 聊天区一侧的基础留白（dp 转 px 后的值），宽屏时在这个基础上把内容居中。 */
+    private int padSide = 12;
+
+    /**
+     * 屏幕尺寸一变就重算：横屏 / 折叠屏展开 / 平板 / 分屏时，内容不跟着无限拉宽，
+     * 否则一行字横跨两千多像素，眼睛要来回甩。窄屏上这段等于没做事。
+     */
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w <= 0) return;
+        int maxContent = Util.dp(ctx, 900);
+        int side = Math.max(padSide, (w - maxContent) / 2);
+        list.setPadding(side, padSide, side, padSide);
+        // 高度比宽度还小的窗口（横屏）里，输入框最多占 3 行，把空间留给正文
+        input.setMaxLines(h < w ? 3 : 6);
+    }
+
     public ChatView(Context c, Agent agent, Host host) {
         super(c);
         this.ctx = c;
@@ -91,6 +109,7 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         list = new LinearLayout(ctx);
         list.setOrientation(VERTICAL);
         int p = Util.dp(ctx, 12);
+        padSide = p;
         list.setPadding(p, p, p, p);
         scroll.addView(list, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));

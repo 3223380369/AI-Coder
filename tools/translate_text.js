@@ -41,7 +41,16 @@ module.exports = {
         translated = await ctx.complete(ctx.base, [
           { role: 'system', content: '你是专业翻译。只输出译文，不要解释、不要加引号；保留代码、URL、数字、专有名词和 Markdown 结构。' },
           { role: 'user', content: '把下面的内容翻译成' + target + '：\n\n' + text },
-        ], Object.assign({}, settings, { maxTokens: Math.max(256, Math.min(4096, text.length * 2)), deepThinking: false }), ctx.signal);
+        ], Object.assign({}, settings, {
+          // 用户设了翻译输出上限就按设置走（-1 = 不限）；没设（0）时按文本长度推算且不封顶。
+          maxTokens: (() => {
+            const raw = Number(settings.translateMaxTokens);
+            if (Number.isFinite(raw) && raw < 0) return -1;
+            if (Number.isFinite(raw) && raw > 0) return raw;
+            return Math.max(256, text.length * 2);
+          })(),
+          deepThinking: false,
+        }), ctx.signal);
       }
     } catch (e) {
       return { ok: false, output: '翻译失败：' + e.message };

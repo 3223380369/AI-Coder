@@ -9,7 +9,25 @@ const RE_LOCAL_CODE = /项目地图|项目结构|项目扫描|当前工作区|�
 const RE_VISUAL = /(?:生成|制作|设计|绘制|画|改|编辑|处理|压缩|裁剪|换背景|修复|放大|抠图|去背景|来|搞|弄|出).{0,16}(?:图片|照片|封面|海报|插图|插画|信息图|配图|图像|图标|logo|头像|banner)|(?:图片|照片|封面|海报|插图|插画|信息图|配图|图像|图标|logo|头像|banner).{0,16}(?:生成|制作|设计|绘制|改|编辑|处理|压缩|裁剪|换背景|修复|放大|抠图|去背景)|(?<![动漫画版壁])画(?![布面质笔板廊像框])|绘制|作画|手绘|绘图|(?:生成|出|做|来|给)(?:一张|一幅|一个)?(?:图|图片|图像)(?!表|纸)/i;
 const RE_VIDEO = /(?:生成|制作|做|剪辑|合成|编辑|渲染|处理|分析|转码).{0,16}(?:视频|短片|分镜|镜头|video|clip)|(?:视频|短片|分镜|镜头|video|clip).{0,16}(?:生成|制作|剪辑|合成|编辑|渲染|处理|分析|转码|旁白)/i;
 const RE_AUDIO = /(?:生成|制作|合成|编辑|处理|转码|分析).{0,16}(?:音频|语音|配音|旁白|音乐|tts|audio|voice)|(?:音频|语音|配音|旁白|音乐|tts|audio|voice).{0,16}(?:生成|制作|合成|编辑|处理|转码|分析|朗读)|转写|字幕|听写|语音识别|transcrib|asr/i;
-const RE_WEB = /联网|上网|网页搜索|在线搜索|网上搜索|查资料|查询最新|最新版本|官方文档|官方资料|开源项目|开源实现|公开项目|论文|文献|API\s*文档|依赖漏洞公告|安全公告|社区讨论|搜索公开|搜索资料/i;
+const RE_WEB = /联网|上网|网页搜索|在线搜索|网上搜索|查资料|查询最新|最新版本|官方文档|官方资料|开源项目|开源实现|公开项目|论文|文献|API\s*文档|依赖漏洞公告|安全公告|社区讨论|搜索公开|搜索资料|新闻|热搜|头条|快讯|资讯|时事|今日要闻/i;
+
+// 判断“这是让我写东西，而不是让我去查资料”。
+// 光看“新闻/天气/价格”这些字眼会把“写一段下雨文案”“写篇新闻稿”也判成联网，
+// 白抓几分钟网页还污染上下文。这里要求：既有写作动作、又有文本产物，才算写作任务；
+// 但如果句子里明确要最新资料（例如“写篇稿子，素材用今天的科技新闻”），仍按联网处理。
+const WRITING_VERB = /(?:写|撰写|拟|起草|编|改|润色|扩写|缩写|生成|起|做|来)(?:一?[篇段份个则条])?/;
+const WRITING_PRODUCT = /文案|稿子|新闻稿|通稿|资讯稿|标题|文章|短文|长文|段落|推文|朋友圈|公众号|宣传语|广告语|解说词|台词|剧本|故事|请假条|作文|诗歌|诗|对联|祝福语|致辞|发言稿|简历|周报|日报|月报|邮件/;
+// 明确要“现成的最新资料”时才不排除联网：既能识别“最新新闻/实时行情”，
+// 也能识别“顺便查一下最新天气”这种带检索动作的句子。
+const ASK_FRESH = /(?:联网|上网|搜索|检索|查一下|查查|搜一下|找一下|最新|实时|今天|今日|目前|现在|当下).{0,12}(?:新闻|资讯|消息|资料|数据|行情|报价|价格|事件|进展|天气|气温|汇率|金价|股价)/;
+
+function isWritingTask(text) {
+  const t = String(text || '');
+  if (!WRITING_VERB.test(t)) return false;
+  if (!WRITING_PRODUCT.test(t)) return false;
+  if (ASK_FRESH.test(t)) return false;
+  return true;
+}
 
 function classify(text) {
   const t = String(text || '');
@@ -19,7 +37,9 @@ function classify(text) {
   const audio = RE_AUDIO.test(t);
   const webRaw = RE_WEB.test(t);
   const webNegated = /不(?:要|需要|用|必)?(?:联网|上网|搜索)|禁止(?:联网|上网|搜索)|无需(?:联网|搜索|上网)|别(?:联网|搜索|上网)/i.test(t);
-  const web = webRaw && !webNegated;
+  // “写一篇新闻稿/起个新闻标题”是写作任务，不该因为带“新闻”两个字就去抓网页。
+  const webWriting = /(?:写|拟|起草|改|润色|生成|起).{0,8}(?:新闻稿|新闻通稿|资讯稿|新闻标题)|新闻稿|资讯稿/i.test(t);
+  const web = webRaw && !webNegated && !webWriting && !isWritingTask(t);
   return {
     localCode,
     visual,
@@ -50,4 +70,4 @@ function extractWebQuery(text) {
     .trim();
 }
 
-module.exports = { classify, extractWebQuery, RE_LOCAL_CODE, RE_VISUAL, RE_VIDEO, RE_AUDIO, RE_WEB };
+module.exports = { classify, isWritingTask, extractWebQuery, RE_LOCAL_CODE, RE_VISUAL, RE_VIDEO, RE_AUDIO, RE_WEB };

@@ -48,9 +48,12 @@ function noisyTitle(title) {
 
 // 中文长句没有分词器，但检索只需要判断“这条结果跟问题有没有关系”。
 // 做法：去掉疑问词/虚词，剩下的中文片段按两字滑窗切，再与英文实体合并。
-const QUERY_STOP_CN = /(怎么样|怎么|如何|为什么|什么|哪些|哪个|一下|请问|帮我|告诉我|介绍一下|推荐|请问一下|是不是|有没有|能不能|可以|需要|一般|时候|现在|最新|最好|最火|热门|关于|以及|还有|这个|那个|我们|你们|他们)/g;
+// 相对时间词在检索里没有信息量，还会把结果带偏：问“今天的科技新闻”会被理解成查“今天”，
+// 回来的是黄历、日历、天气预报。检索式和相关性判定都要把它剔掉。
+const REL_TIME_RE = /(?:今天|今日|昨天|昨日|前天|最近|近期|这几天|这两天|当前|目前|现在|今儿)(?:的)?/g;
+const QUERY_STOP_CN = /(怎么样|怎么|如何|为什么|什么|哪些|哪个|一下|请问|帮我|告诉我|介绍一下|推荐|请问一下|是不是|有没有|能不能|可以|需要|一般|时候|现在|最新|最好|最火|热门|关于|以及|还有|这个|那个|我们|你们|他们|给我|给个|条并|标注|注明|三条|两条|五条|十条|几条|来源|出处|引用|整理|总结|列表|做成|写成)/g;
 function queryTerms(q) {
-  const s = String(q || '').toLowerCase();
+  const s = String(q || '').toLowerCase().replace(REL_TIME_RE, ' ');
   const out = new Set(queryEntities(s));
   const cleaned = s.replace(QUERY_STOP_CN, ' ');
   for (const seg of cleaned.split(/[^\u4e00-\u9fa5]+/)) {
@@ -63,12 +66,17 @@ function queryTerms(q) {
 
 // 一条结果是不是跑题：标题/网址/摘要里要出现足够多的查询词。
 // 只命中一个很泛的词（比如“研究”）不能算相关——百度百科、热点新闻就是靠这种巧合混进来的。
+// 注意：搜索源会给中文词之间插空格（“人工 智能”“新 模型”），不还原就会把好结果判成跑题。
 function offTopic(it, q, need) {
   const terms = queryTerms(q);
   if (!terms.length) return false;
-  const text = (String(it.title || '') + ' ' + String(it.url || '') + ' ' + String(it.snippet || '')).toLowerCase();
+  const text = (String(it.title || '') + ' ' + String(it.url || '') + ' ' + String(it.snippet || ''))
+    .toLowerCase()
+    .replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g, '$1');
   const hits = terms.filter(t => text.includes(t));
-  const threshold = Number(need) > 0 ? Number(need) : (terms.length >= 6 ? 2 : 1);
+  // 阈值按查询词数分档：短查询（“科技新闻”“显卡价格”）本身就是泛词，要求命中两个词太严，
+  // 会把“新浪科技”这种真的相关的门户判成跑题；长查询才要求命中两个以上。
+  const threshold = Number(need) > 0 ? Number(need) : (terms.length >= 7 ? 2 : 1);
   return hits.length < threshold;
 }
 
@@ -111,7 +119,8 @@ function extractText(html, url) {
   const lines = [];
   const seen = new Set();
   for (let line of s.split(/\n+/)) {
-    line = line.replace(/\s+/g, ' ').trim();
+    // 标签属性里带尖括号时，上一步的去标签会漏掉半截，残留的 <a href=... 会原样进证据，这里再兜一次。
+    line = line.replace(/<[^>]*>?/g, ' ').replace(/\s+/g, ' ').trim();
     if (!line) continue;
     if (line.length < 2 && !/[，。！？；：]/.test(line)) continue;
     if (/^(登录|注册|下载[AP]P|扫码|关注|分享|收藏|点赞|评论|广告|Copyright|©|版权所有|免责声明|相关阅读|推荐阅读|热门推荐|上一篇|下一篇|返回顶部|更多精彩|点击查看)/i.test(line)) continue;
@@ -164,20 +173,23 @@ function isPrivateHost(host) {
   return false;
 }
 
+// 必应的市场参数固定走英文区。项目文档（DEEP-RESEARCH 第 41 行）记载过：
+// cc=cn + zh-Hans 会让英文技术查询返回 0 条或本地导航站，0.1.79 已改回固定值。
+// 2026-12-23 实测中文查询在两种参数下返回结果一致，没必要再按语言分支。
+const BING_MARKET = '&setlang=en&cc=us';
+
 function searchUrl(engine, q, page) {
   const e = encodeURIComponent(q);
   const p = Math.max(1, Number(page) || 1);
   if (engine === 'so' || engine === '360') return `https://www.so.com/s?q=${e}&pn=${p}`;
   if (engine === 'ddg') return `https://html.duckduckgo.com/html/?q=${e}${p > 1 ? '&s=' + ((p - 1) * 10) : ''}`;
-  // Bing 的 cc=cn + setlang=zh-Hans 会让英文技术词返回 0 条或本地导航站；
-  // 走英文市场参数才拿得到官方文档和项目页。
-  return `https://www.bing.com/search?format=rss&q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
+  return `https://www.bing.com/search?format=rss&q=${e}${BING_MARKET}&first=${(p - 1) * 10 + 1}`;
 }
 
 function bingHtmlUrl(q, page) {
   const e = encodeURIComponent(q);
   const p = Math.max(1, Number(page) || 1);
-  return `https://www.bing.com/search?q=${e}&setlang=en&cc=us&first=${(p - 1) * 10 + 1}`;
+  return `https://www.bing.com/search?q=${e}${BING_MARKET}&first=${(p - 1) * 10 + 1}`;
 }
 
 // 对话里常带“查一下/给出来源”，直接丢给搜索引擎会把整句当关键词，结果跑偏
@@ -194,8 +206,14 @@ function normalizeQuery(q) {
   s = s.replace(/^(?:联网搜索|联网查|网上搜索|网络搜索|在线搜索|上网搜索|联网研究|深度研究|深入研究|研究一下|调研一下|联网调研)\s*/i, '');
   s = s.replace(/^[，,。:：\s]+/g, '');
   s = s.replace(/^(?:一下|下)[，,]?\s*/i, '');
-  // 交给搜索引擎的应当是问题本身，不是“要给出官方来源并说明公式”这类交付要求（总是跟在句尾）。
-  s = s.replace(/[，,；;]\s*(?:并且?|然后|请|务必)?\s*(?:要|需要|请|务必|必须)?\s*(?:给出|提供|附上|注明|标注|列出|说明|解释|告诉我)[\s\S]*$/g, '');
+  // “今天的科技新闻”交给搜索引擎，会被当成在问“今天”这两个字，回来全是黄历、日历、天气。
+  // 相对时间词对检索没有信息量，删掉它，让实体词（科技新闻）成为主关键词。
+  s = s.replace(REL_TIME_RE, ' ');
+  // 交给搜索引擎的应当是问题本身，不是“给我三条并标注来源”这类交付要求（总是跟在句尾）。
+  const beforeDelivery = s;
+  s = s.replace(/[，,；;]\s*(?:并且?|然后|再|最后)?\s*(?:要|需要|请|务必|必须)?\s*(?:给我来|给我|给出|提供|附上|注明|标注|列出|整理成|做成|写成|说明|解释|告诉我)[\s\S]*$/g, '');
+  // 删过头会把问题本体一起删掉，剩不到两个字就退回原句。
+  if (s.replace(/\s/g, '').length < 2) s = beforeDelivery;
   s = s.replace(/[，,]?\s*(?:并|然后|再)?\s*(?:给出|附上|带上|注明|标注)?\s*(?:来源|出处|引用)\s*$/i, '');
   s = s.replace(/^[，,。:：\s]+/g, '');
   s = s.replace(/^(?:一下|下)\s*/i, '');

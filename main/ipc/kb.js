@@ -31,5 +31,10 @@ module.exports = function registerKbIpc({ ipcMain, kb, dialog, getWin, shell, fs
   });
   ipcMain.handle('kb:clear', () => ({ ok: true, removed: kb.clearAll() }));
   ipcMain.handle('kb:remove', (e, id) => { kb.removeDoc(id); return true; });
-  ipcMain.handle('kb:search', (e, q) => kb.search(q, getBase(), 5));
+  // 界面检索的返回条数跟设置里的“每轮注入条数”一致：0 表示命中多少给多少。
+  ipcMain.handle('kb:search', async (e, q) => {
+    const s = require('../../core/store').getSettings();
+    const n = Number(s.kbTopN);
+    return kb.search(q, getBase(), Number.isFinite(n) ? n : 5);
+  });
 };

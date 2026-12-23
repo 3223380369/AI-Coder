@@ -23,12 +23,14 @@
                   <label class="check"><input id="srcSearxng" type="checkbox" /> SearXNG（本地元搜索，优先）</label>
                   <label class="check"><input id="setSearchRss" type="checkbox" /> RSS 补量</label>
                 </div></div>
-                <div class="row"><label>SearXNG 地址</label><input id="setSearxngUrl" type="url" placeholder="http://127.0.0.1:8080" /><span class="unit">留空不启用；填实例根地址</span></div>
+                <div class="row"><label>SearXNG 地址</label><input id="setSearxngUrl" type="url" style="flex:1;max-width:460px" placeholder="留空=不启用；请填你自己的实例地址" /><span class="unit">留空不启用</span></div>
                 <div class="row"><label>站点黑名单</label><textarea id="setBlacklist" rows="3" placeholder="每行一个域名或路径片段，例如 360doc.com"></textarea></div>
                 <div class="row"><label class="check"><input id="setAdblock" type="checkbox" /> 浏览器广告拦截（完整 EasyList China）</label></div>
                 <div class="row"><label class="check"><input id="setUseKb" type="checkbox" /> 对话自动使用知识库</label></div>
                 <div class="row actions"><button id="btnCheck" class="small-btn">一键自检</button><button id="btnResearchHealth" class="small-btn">检测检索通道</button><span class="muted" id="checkHint"></span></div>
                 <pre class="check-out" id="checkOut"></pre>
+                <div class="row actions"><button id="btnNetChannels" class="small-btn">查看联网通道现状</button><span class="muted" id="netChannelsHint">三条线各走什么、失败怎么兜底、三处浏览器各干什么</span></div>
+                <pre class="check-out hidden" id="netChannelsOut"></pre>
               </div>
 
               <div class="setting-card" id="card-workspace">
@@ -59,6 +61,10 @@
 
               <div class="setting-card" id="card-kb">
                 <div class="card-head"><h3>知识库</h3><span class="muted" id="kbStats"></span></div>
+                <div class="grid2">
+                  <div class="row"><label>每轮注入条数</label><input id="setKbTopN" type="number" min="0" step="1" placeholder="0 = 不限，命中多少给多少" /></div>
+                  <div class="row"><label>最低相关度</label><input id="setKbMinScore" type="number" min="0" max="1" step="0.05" placeholder="低于这个分就不引用，默认 0.3" /></div>
+                </div>
                 <div class="row actions kb-actions">
                   <button id="btnAddKbFile" class="small-btn">添加文件（可多选）</button>
                   <button id="btnAddKbText" class="small-btn">粘贴文本</button>

@@ -1,6 +1,33 @@
 'use strict';
 
 const { stripHtml, cleanUrl, searchUrl, bingHtmlUrl } = require('./research-text');
+const pageDate = require('./page-date');
+
+// 搜索结果里常带一个日期：既有“2026年12月20日”这种绝对写法，也有“3 天前”这种相对写法。
+// 相对写法要就地换算成具体日期，否则后面判断新旧时没法比。
+function sniffDate(raw) {
+  const s = String(raw || '');
+  if (!s) return '';
+  const abs = s.match(/(?:19|20)\d{2}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*日?/);
+  if (abs) {
+    const d = pageDate.normalizeDate(abs[0]);
+    if (d) return d;
+  }
+  const rel = s.match(/(\d+)\s*(分钟|小时|天|周|个月|月|年)\s*(?:以)?前/);
+  if (rel) {
+    const n = Number(rel[1]);
+    const unit = rel[2];
+    const days = (unit === '分钟' || unit === '小时') ? 0
+      : unit === '天' ? n
+        : unit === '周' ? n * 7
+          : (unit === '个月' || unit === '月') ? n * 30
+            : n * 365;
+    const t = new Date(Date.now() - days * 86400000);
+    const p = v => (v < 10 ? '0' + v : String(v));
+    return t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate());
+  }
+  return '';
+}
 
 function parseBingRss(xml) {
   const out = [];
@@ -11,8 +38,14 @@ function parseBingRss(xml) {
     const t = b.match(/<title>([\s\S]*?)<\/title>/i);
     const l = b.match(/<link>([\s\S]*?)<\/link>/i);
     const d = b.match(/<description>([\s\S]*?)<\/description>/i);
+    const p = b.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || b.match(/<dc:date>([\s\S]*?)<\/dc:date>/i);
     if (!l) continue;
-    out.push({ title: stripHtml(t ? t[1] : ''), url: cleanUrl(stripHtml(l[1]), 'https://www.bing.com'), snippet: stripHtml(d ? d[1] : '') });
+    out.push({
+      title: stripHtml(t ? t[1] : ''),
+      url: cleanUrl(stripHtml(l[1]), 'https://www.bing.com'),
+      snippet: stripHtml(d ? d[1] : ''),
+      publishedAt: p ? (pageDate.normalizeDate(stripHtml(p[1])) || sniffDate(stripHtml(p[1])) || '') : sniffDate(stripHtml(d ? d[1] : '')),
+    });
   }
   return out.filter(x => x.url && x.title);
 }
@@ -27,7 +60,7 @@ function parseBing(html, base) {
     const title = stripHtml(m[2]);
     if (!url || !title) continue;
     const sn = blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
-    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '' });
+    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '', publishedAt: sniffDate(stripHtml(blk).slice(0, 600)) });
     if (out.length >= 12) break;
   }
   return out;
@@ -51,7 +84,7 @@ function parseSo(html, base) {
       || blk.match(/<span[^>]*class="[^"]*(?:res-list-summary|res-desc|summary)[^"]*"[^>]*>([\s\S]*?)<\/span>/i)
       || blk.match(/<div[^>]*class="[^"]*(?:res-list-summary|res-desc|summary)[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
       || blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
-    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '' });
+    out.push({ title, url, snippet: sn ? stripHtml(sn[1]) : '', publishedAt: sniffDate(stripHtml(blk).slice(0, 600)) });
     if (out.length >= 12) break;
   }
   return out;
@@ -64,7 +97,7 @@ function parseDdg(html) {
   while ((m = re.exec(String(html))) && out.length < 12) {
     const url = cleanUrl(m[1], 'https://duckduckgo.com');
     const title = stripHtml(m[2]);
-    if (url && title) out.push({ title, url, snippet: stripHtml(m[3]) });
+    if (url && title) out.push({ title, url, snippet: stripHtml(m[3]), publishedAt: sniffDate(stripHtml(m[0]).slice(0, 600)) });
   }
   return out;
 }

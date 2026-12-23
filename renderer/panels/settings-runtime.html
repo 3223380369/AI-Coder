@@ -154,7 +154,7 @@
                 <pre id="containerDoctorOut" class="doctor-out hidden"></pre>
                 <div class="row"><label class="check"><input id="setContainerNetwork" type="checkbox" /> 容器内允许联网（默认断网，只挂载工作区）</label></div>
                 <div class="row"><label>容器额外参数</label><input id="setContainerArgs" type="text" placeholder="可选，例如 --memory 2g --cpus 2；不填就不限制" /></div>
-                <div class="row"><label>换机自备</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnContainerProvision" class="small-btn">准备容器环境</button><span id="containerProvisionHint" class="muted">把程序拿到新电脑后点这里：自动装好子系统发行版、容器引擎和基础镜像，不用另装 Docker，也不用联网拉镜像</span></div></div>
+                <div class="row"><label>换机自备</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnContainerProvision" class="small-btn">准备容器环境</button><span id="containerProvisionHint" class="muted">拿到新电脑就点这里：随包带的子系统发行版、容器引擎、基础镜像一次装好，容器执行用的镜像全在包里，不用联网拉（随包约一百三十多兆）。第一次点会要管理员授权，可能还要重启一次电脑，重启后再点一次即可。注意：下面“兜底浏览器”那个镜像不随包，第一次用会单独下载。</span></div></div>
                 <pre id="containerProvisionOut" class="doctor-out hidden"></pre>
                 <div class="row"><label class="check"><input id="setRenderFetch" type="checkbox" /> 动态网页兜底：正文是空的或太短时，用容器里的无头浏览器把脚本跑完再抓一遍</label></div>
                 <div class="row"><label>兜底浏览器镜像</label><input id="setRenderFetchImage" type="text" placeholder="lightpanda/browser:nightly" /></div>
@@ -163,7 +163,7 @@
                   <div class="row"><label>触发字数</label><input id="setRenderFetchMinChars" type="number" min="1" step="100" /><span class="unit">低于它才兜底</span></div>
                   <div class="row"><label>抓取超时（秒）</label><input id="setRenderFetchTimeout" type="number" min="10" step="10" /></div>
                 </div>
-                <div class="row"><label>兜底浏览器</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnRenderFetchPull" class="small-btn">现在拉取镜像</button><button id="btnRenderFetchTest" class="small-btn">抓一页试试</button><span id="renderFetchHint" class="muted">镜像约 150MB，只在第一次拉，之后本机复用，不随包</span></div></div>
+                <div class="row"><label>兜底浏览器</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnRenderFetchPull" class="small-btn">现在拉取镜像</button><button id="btnRenderFetchTest" class="small-btn">抓一页试试</button><span id="renderFetchHint" class="muted">镜像约 150MB，只在第一次拉，之后本机复用，不随包。要是点了提示“没有能用的容器后端”，先点上面「准备容器环境」，不用就把它关掉。</span></div></div>
                 <pre id="renderFetchOut" class="doctor-out hidden"></pre>
                 <div class="row"><label>本机验收</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="btnAcceptance" class="small-btn">生成本机验收报告</button><span id="acceptanceHint" class="muted">换机器后点一次：查硬件、推理引擎、模型、语音、容器，报告写到工作区</span></div></div>
                 <pre id="acceptanceOut" class="doctor-out hidden"></pre>

@@ -98,11 +98,22 @@ const ROLE_DEFS = [
     ],
   },
   {
+    key: 'translate',
+    title: '翻译',
+    candidates: [
+      { label: '复用主模型', match: [], params: '—', memGB: 0, minRamGB: 8, score: 5, runtime: 'reuse', license: '—', url: '', why: '没配专用翻译模型时的兜底：由主模型顺带翻译，长文和术语一致性都不如专用模型。' },
+      { label: 'Hy-MT3-1.8B Q4_K_M', match: ['hy-mt3-1.8b'], params: '1.8B', memGB: 1.8, minRamGB: 8, score: 120, runtime: 'llama.cpp', license: 'Apache 2.0', url: 'https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF', why: '102 语种专用翻译，通用翻译 75.05 分；1.26GB，低配机和手机都能跑。GGUF 上下文固定 8K，长文必须分段。' },
+      { label: 'Hy-MT3-7B Q4_K_M', match: ['hy-mt3-7b'], params: '7B', memGB: 5.4, minRamGB: 16, score: 260, runtime: 'llama.cpp', license: 'Apache 2.0', url: 'https://hf-mirror.com/tencent/Hy-MT3-7B-GGUF', why: '通用翻译 86.12 分，比 1.8B 高 11 分，术语与长句更稳；4.79GB，16GB 内存可跑。' },
+      { label: 'Hy-MT3-30B-A3B Q4_K_M', match: ['hy-mt3-30b'], params: '30B-A3B', memGB: 19.5, minRamGB: 32, score: 400, runtime: 'llama.cpp', license: 'Apache 2.0', url: 'https://hf-mirror.com/tencent/Hy-MT3-30B-A3B-GGUF', why: '总参 30B 只激活 3B，通用翻译 88.50 分，官方口径非思考模式综合最佳；18.15GB，32GB 内存可常驻，速度接近小模型。' },
+    ],
+  },
+  {
     key: 'music',
     title: '音乐理解 / 音频分析',
     candidates: [
       { label: 'LFM3-Omni-2B Q5_K_M + mmproj', match: ['lfm3-omni-2b'], params: '2B', memGB: 2.8, minRamGB: 8, score: 20, runtime: 'llama.cpp', license: 'Apache 2.0', url: 'https://hf-mirror.com/LiquidAI/LFM3-Omni-2B-GGUF', why: '轻量全模态，能听音频并描述氛围/结构，适合本机兜底。' },
       { label: 'Qwen2.5-Omni-3B Q4_K_M', match: ['qwen2.5-omni-3b'], params: '3B', memGB: 3.2, minRamGB: 12, score: 40, runtime: 'llama.cpp', license: 'Apache 2.0', url: 'https://hf-mirror.com/Qwen/Qwen2.5-Omni-3B-GGUF', why: '音频/图像/文本统一理解，当前项目已装；音乐结构分析比 2B 稳。' },
+      { label: 'MOSS-Music-8B-Instruct', match: ['moss-music'], params: '9.1B', memGB: 10.5, minRamGB: 16, score: 320, runtime: 'python/http', license: '待核实', url: 'https://hf-mirror.com/OpenMOSS-Team/MOSS-Music-8B-Instruct', why: '专攻音乐理解：歌词识别平均错误率 15.88%，低于 Gemini-3.1-Pro 的 22.87%；能分析曲式、和弦、调式与时长时间戳。只有 PyTorch 权重，需要 Python 环境，不是 GGUF。' },
       { label: 'Qwen3-Omni-30B-A3B Q4_K_M', match: ['qwen3-omni-30b'], params: '30B-A3B', memGB: 20.0, minRamGB: 32, score: 300, runtime: 'llama.cpp', license: 'Apache 2.0', url: 'https://hf-mirror.com/Qwen/Qwen3-Omni-30B-A3B-GGUF', why: '音频理解上限，能分析曲风、乐器、结构与情绪；适合高配机做音乐分析。' },
     ],
   },

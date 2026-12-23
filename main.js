@@ -19,6 +19,7 @@ const research = require('./core/research');
 const deepResearch = require('./tools/deep_research');
 const kb = require('./core/kb');
 const intent = require('./core/intent');
+const { plainMath, tzFor } = require('./core/text-utils');
 const modelAdvisor = require('./core/model-advisor');
 const modelPlan = require('./core/model-plan');
 const modelCatalog = require('./core/model-catalog');
@@ -36,6 +37,7 @@ const resources = require('./core/resources');
 const container = require('./core/container');
 const containerProvision = require('./core/container-provision');
 const renderFetch = require('./core/render-fetch');
+const netChannels = require('./core/net-channels');
 const acceptance = require('./core/acceptance');
 const paths = require('./core/paths');
 const orchestrator = require('./core/orchestrator');
@@ -45,12 +47,14 @@ const registerWorkspaceIpc = require('./main/ipc/workspace');
 const registerKbIpc = require('./main/ipc/kb');
 const registerMediaIpc = require('./main/ipc/media');
 const registerDialogsIpc = require('./main/ipc/dialogs');
+const { registerModelsIpc } = require('./main/ipc/models');
 const registerSystemIpc = require('./main/ipc/system');
 const registerPanelsIpc = require('./main/ipc/panels');
 const registerCheckpointsIpc = require('./main/ipc/checkpoints');
 const registerReceiptsIpc = require('./main/ipc/receipts');
 const registerMcpGuardIpc = require('./main/ipc/mcp-guard');
 const registerSkillsIpc = require('./main/ipc/skills');
+const { registerLocalApiIpc } = require('./main/ipc/localapi');
 const receipts = require('./core/tool-receipts');
 const mcpGuard = require('./core/mcp-guard');
 
@@ -125,34 +129,7 @@ function detectGpu() {
   }
   return gpuCache;
 }
-function plainMath(s) {
-  return String(s || '')
-    .replace(/\\frac/g, ' / ').replace(/\\text/g, '')
-    .replace(/\\times/g, ' × ').replace(/\\div/g, ' ÷ ')
-    .replace(/\\approx/g, ' ≈ ').replace(/\\cdot/g, ' · ')
-    .replace(/\\left|\\right/g, '')
-    // 只清常见 LaTeX 命令，不能把 Windows 路径里的 \Users、\AppData 当成命令删掉。
-    .replace(/\\(frac|text|times|div|approx|cdot|left|right|sqrt|alpha|beta|gamma|delta|epsilon|sum|int|partial|infty|leq|geq|neq|pm|mp|quad|qquad|hline|begin|end)(?![a-zA-Z])/g, '')
-    .replace(/[{}]/g, '').replace(/\$\$?/g, '').replace(/\\\[|\\\]/g, '');
-}
-function tzFor(text) {
-  const t = String(text || '');
-  const pairs = [
-    [/纽约|new york/i, 'America/New_York', '纽约'],
-    [/洛杉矶|los angeles/i, 'America/Los_Angeles', '洛杉矶'],
-    [/伦敦|london/i, 'Europe/London', '伦敦'],
-    [/巴黎|paris/i, 'Europe/Paris', '巴黎'],
-    [/柏林|berlin/i, 'Europe/Berlin', '柏林'],
-    [/东京|tokyo|日本/i, 'Asia/Tokyo', '东京'],
-    [/首尔|seoul|韩国/i, 'Asia/Seoul', '首尔'],
-    [/新加坡|singapore/i, 'Asia/Singapore', '新加坡'],
-    [/悉尼|sydney|澳大利亚/i, 'Australia/Sydney', '悉尼'],
-    [/香港|hong kong/i, 'Asia/Hong_Kong', '香港'],
-    [/北京|上海|深圳|广州|中国时间|北京时间/i, 'Asia/Shanghai', '北京时间'],
-  ];
-  for (const [re, zone, label] of pairs) if (re.test(t)) return { zone, label };
-  return { zone: 'Asia/Shanghai', label: 'Asia/Shanghai' };
-}
+// plainMath / tzFor 属于纯文本处理，已迁到 core/text-utils.js，主进程只保留引用。
 function kbRefs(hits) {
   // 传进来的可能是还没 await 的检索结果或空值：引用列表坏了不该把整轮回答顶掉。
   if (!Array.isArray(hits)) return [];
@@ -671,6 +648,21 @@ function registerIpc() {
       return { ok: false, error: '容器自备失败：' + err.message };
     }
   });
+  ipcMain.handle('net:channels', async () => {
+    try {
+      const s = store.getSettings();
+      let container = null;
+      try {
+        // 容器探测要查 WSL 和 docker，实测本机约十几秒；给 20 秒上限，超时按“暂时没探到”显示。
+        const probe = renderFetch.status(s).catch(e => ({ ok: false, error: e.message }));
+        const guard = new Promise(res => setTimeout(() => res({ ok: false, error: '探测超过 20 秒还没回应' }), 20000));
+        container = await Promise.race([probe, guard]);
+      } catch (e) { container = { ok: false, error: e.message }; }
+      return netChannels.describe(s, container);
+    } catch (e) {
+      return { ok: false, error: '联网通道状态读取失败：' + e.message };
+    }
+  });
   ipcMain.handle('renderFetch:status', async () => {
     try {
       return await renderFetch.status(store.getSettings());
@@ -779,139 +771,17 @@ function registerIpc() {
     });
   }
 
-  ipcMain.handle('models:scan', (e, dirs) => {
-    try {
-      const s = store.getSettings();
-      return models.scanModels(dirs || s.modelDirs, { depth: s.modelScanDepth, limit: s.modelScanLimit });
-    } catch (err) { return { error: err.message }; }
-  });
-  let liveCatalogPacks = modelCatalog.PACKS;
-  async function loadLiveCatalog(force) {
-    const s = store.getSettings();
-    const r = await modelCatalogRemote.load({
-      url: s.modelCatalogUrl,
-      ttlSec: s.modelCatalogTtlSec,
-      timeoutMs: s.modelCatalogTimeoutSec,
-      cacheDir: store.dirs().data,
-      fallback: modelCatalog.PACKS,
-      force: !!force,
-    });
-    liveCatalogPacks = r.packs;
-    return r;
-  }
-
-  ipcMain.handle('models:catalog', async (e, opts) => {
-    try {
-      const s = store.getSettings();
-      const dirs = Array.from(new Set((s.modelDirs || []).concat(knownModelDirs())));
-      const cat = await loadLiveCatalog(!!(opts && opts.force));
-      return {
-        ok: true,
-        dir: modelDownloadDir(),
-        knownDirs: knownModelDirs(),
-        packs: modelCatalog.listWith(cat.packs, dirs, fs),
-        catalog: {
-          source: cat.source,
-          fetchedAt: cat.fetchedAt,
-          digest: cat.digest,
-          error: cat.error || '',
-          cachePath: cat.cachePath || '',
-          remoteCount: cat.remoteCount || 0,
-          url: s.modelCatalogUrl || '',
-        },
-      };
-    } catch (err) { return { ok: false, error: err.message }; }
-  });
-  ipcMain.handle('models:download', async (e, opts) => {
-    const id = String((opts && opts.id) || '');
-    const cat = await loadLiveCatalog(false);
-    const pack = modelCatalog.findIn(cat.packs, id);
-    if (!pack) return { ok: false, error: '模型包不存在：' + id };
-    const dir = String((opts && opts.dir) || modelDownloadDir());
-    if (modelDownload.isCanceled(id)) return { ok: false, error: '已取消' };
-    modelDownload.begin(id);
-    try {
-      const r = await modelDownload.downloadPack({
-        id, dir, pack,
-        settings: store.getSettings(),
-        emit: d => { if (win && !win.isDestroyed()) win.webContents.send('models:download', d); },
-        shouldStop: () => modelDownload.isCanceled(id),
-      });
-      return Object.assign({ ok: true }, r);
-    } catch (err) {
-      return { ok: false, error: err.message, id };
-    } finally {
-      modelDownload.end(id);
-    }
-  });
-  ipcMain.handle('models:downloadCancel', (e, id) => modelDownload.cancel(String(id || '')));
-  ipcMain.handle('models:openDir', (e, dir) => {
-    const p = String(dir || modelDownloadDir());
-    try { fs.mkdirSync(p, { recursive: true }); shell.openPath(p); return { ok: true, dir: p }; }
-    catch (err) { return { ok: false, error: err.message }; }
-  });
-  ipcMain.handle('models:importKnown', () => {
-    try {
-      const s = store.getSettings();
-      const known = knownModelDirs();
-      if (!known.length) return { ok: false, error: '未发现常见模型目录，请用「添加模型目录」手选' };
-      const dirs = Array.from(new Set((s.modelDirs || []).concat(known)));
-      const saved = store.saveSettings({ modelDirs: dirs });
-      return { ok: true, dirs: saved.modelDirs };
-    } catch (err) { return { ok: false, error: err.message }; }
+  registerModelsIpc({
+    ipcMain, store, fs, path, shell, dialog, app,
+    models, modelCatalog, modelCatalogRemote, modelDownload,
+    modelDownloadDir, knownModelDirs, detectGpu, modelAdvisor, modelPlan,
+    getWin: () => win,
+    getChatSvc: () => chatSvc,
+    getEmbedSvc: () => embedSvc,
+    getRerankSvc: () => rerankSvc,
+    startChat, startEmbed, startRerank, ensureRerank,
   });
 
-  ipcMain.handle('models:profile', (e, file) => {
-    try {
-      const p = file || store.getSettings().chatModel;
-      if (!p || !fs.existsSync(p)) return { ok: false, error: '模型文件不存在' };
-      return { ok: true, profile: models.modelProfile(p, models.hardware()) };
-    } catch (err) { return { ok: false, error: err.message }; }
-  });
-  ipcMain.handle('models:advice', (e, opts) => {
-    try {
-      const s = store.getSettings();
-      const dirs = Array.from(new Set((s.modelDirs || []).concat(knownModelDirs())));
-      const list = models.scanModels(dirs, { depth: s.modelScanDepth, limit: s.modelScanLimit });
-      const profile = (opts && opts.profile) || s.modelProfile || 'auto';
-      const hardware = models.hardware();
-      const gpu = detectGpu();
-      const out = modelAdvisor.advise({ hardware, gpu, models: list, profile });
-      // 2026-12 最新搭配：按本机预算动态从强到弱选，不做固定档位限制。
-      try { out.latest = modelPlan.build({ hardware, gpu, models: list }); } catch (e) { out.latest = { ok: false, error: e.message }; }
-      return out;
-    } catch (err) { return { ok: false, error: err.message }; }
-  });
-  ipcMain.handle('models:addDir', async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] });
-    if (r.canceled) return store.getSettings();
-    const s = store.getSettings();
-    const dirs = Array.from(new Set((s.modelDirs || []).concat(r.filePaths)));
-    return store.saveSettings({ modelDirs: dirs });
-  });
-  ipcMain.handle('models:addFile', async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'GGUF 模型', extensions: ['gguf'] }] });
-    if (r.canceled) return store.getSettings();
-    const s = store.getSettings();
-    const dirs = Array.from(new Set((s.modelDirs || []).concat(r.filePaths)));
-    return store.saveSettings({ modelDirs: dirs });
-  });
-  ipcMain.handle('models:discoverDefault', () => {
-    // 不写死某个盘符：只扫描应用数据目录下的 models/，以及用户已添加的目录。
-    const s = store.getSettings();
-    const def = path.join(app.getPath('userData'), 'models');
-    return models.scanModels(Array.from(new Set([def].concat(s.modelDirs || []))), { depth: s.modelScanDepth, limit: s.modelScanLimit });
-  });
-  ipcMain.handle('models:removeDir', (e, dir) => {
-    const s = store.getSettings();
-    return store.saveSettings({ modelDirs: (s.modelDirs || []).filter(x => x !== dir) });
-  });
-  ipcMain.handle('models:start', async (e, patch) => {
-    try { return { ok: true, ...(await startChat(patch)) }; }
-    catch (err) { return { ok: false, error: err.message }; }
-  });
-  ipcMain.handle('models:stop', async () => { if (chatSvc) await chatSvc.stop(); return true; });
-  ipcMain.handle('models:status', () => ({ chat: chatSvc ? chatSvc.info() : null, embed: embedSvc ? embedSvc.info() : null, rerank: rerankSvc ? rerankSvc.info() : null, hardware: models.hardware() }));
   ipcMain.handle('engine:list', () => engineSnapshot());
   ipcMain.handle('engine:probe', async (e, id) => probeEngine(id));
   ipcMain.handle('engine:packList', () => enginePacks.list(store.getSettings()));
@@ -979,34 +849,6 @@ function registerIpc() {
     for (const r of list) out.push(await auxModel.ping(s, r, { keep: false }));
     return { ok: out.every(x => x.ok), results: out };
   });
-  ipcMain.handle('models:embedStart', async (e, patch) => {
-    try { return { ok: true, ...(await startEmbed(patch)) }; }
-    catch (err) { return { ok: false, error: err.message }; }
-  });
-  ipcMain.handle('models:embedStop', async () => { if (embedSvc) await embedSvc.stop(); return true; });
-  ipcMain.handle('models:rerankStart', async (e, patch) => {
-    try { return { ok: true, ...(await startRerank(patch)) }; }
-    catch (err) { return { ok: false, error: err.message }; }
-  });
-  ipcMain.handle('models:rerankStop', async () => { if (rerankSvc) await rerankSvc.stop(); return true; });
-  ipcMain.handle('models:rerankTest', async () => {
-    try {
-      const base = await ensureRerank();
-      if (!base) return { ok: false, error: '本地重排未启用或没有配置模型' };
-      const res = await fetch(base + '/rerank', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: '本地模型工具调用',
-          documents: ['llama.cpp 在本地运行 GGUF 模型并支持工具调用。', '今天适合去公园散步。'],
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      return { ok: true, base, result: data };
-    } catch (err) { return { ok: false, error: err.message }; }
-  });
 
   registerSessionsIpc({ ipcMain, store, dialog, getWin: () => win, path, os });
   registerChatIpc({
@@ -1032,7 +874,8 @@ function registerIpc() {
   ipcMain.handle('research:health', async (e, q) => {
     const s = store.getSettings();
     try {
-      const health = await research.searchHealth(q || 'llama.cpp', { fetchText, settings: s, sources: s.searchSources });
+      // 默认测试句用中文时效问句：只测英文技术词，中文链路坏了也发现不了。
+      const health = await research.searchHealth(q || '今天的科技新闻', { fetchText, settings: s, sources: s.searchSources });
       return { ok: health.some(x => x.ok), health };
     } catch (err) { return { ok: false, error: err.message, health: [] }; }
   });
@@ -1132,10 +975,21 @@ function registerIpc() {
     out.push({ name: '数据目录', ok: fs.existsSync(store.dirs().data), detail: store.dirs().data });
     out.push({ name: '广告规则', ok: adblock.count > 0, detail: adblock.count + ' 条网络规则（' + adblock.domains.size + ' 域名 · ' + adblock.rules.length + ' 正则） · 已拦 ' + adblock.blocked });
     try {
-      const health = await research.searchHealth('llama.cpp', { fetchText, settings: s, sources: s.searchSources });
+      // 自检不能只用英文技术词：那样中文查询即使整条链都失效，体检照样全绿。
+      // 这里用一句真实的中文时效问句，并且额外看“搜回来的资料能不能判定发布时间”。
+      const probe = '今天的科技新闻';
+      const health = await research.searchHealth(probe, { fetchText, settings: s, sources: s.searchSources });
       const ok = health.filter(x => x.ok).length;
-      out.push({ name: '联网检索', ok: ok > 0, detail: ok + '/' + health.length + ' 路可用' });
+      out.push({ name: '联网检索（中文时效问句）', ok: ok > 0, detail: ok + '/' + health.length + ' 路可用 · 测试句：' + probe });
       for (const h of health) out.push({ name: '  ' + h.name, ok: h.ok, detail: h.ok ? h.count + ' 条 · ' + h.ms + 'ms · ' + String(h.sample || '').slice(0, 60) : (h.error || '0 条') + ' · ' + h.ms + 'ms' });
+      const probeRun = await research.collect(probe, { fetchText, settings: s, sources: s.searchSources, maxPages: 3, pages: 1, budget: 12000 });
+      const probeItems = (probeRun && probeRun.items) || [];
+      const dated = probeItems.filter(x => String(x.createdAt || '').trim()).length;
+      out.push({
+        name: '发布日期可判',
+        ok: probeItems.length > 0 && dated > 0,
+        detail: probeItems.length + ' 条结果里 ' + dated + ' 条有明确发布日期' + (probeItems.length ? '' : ' · 一条都没抓到，中文检索通道可能不通'),
+      });
     } catch (e) {
       out.push({ name: '联网检索', ok: false, detail: e.message });
     }
@@ -1231,107 +1085,12 @@ function registerIpc() {
   registerMcpGuardIpc({ ipcMain, store });
   registerSkillsIpc({ ipcMain, dialog, shell, store });
 
-  ipcMain.handle('localapi:start', async () => {
-    if (localApiServer) return { ok: true, port: store.getSettings().apiPort, host: store.getSettings().apiHost };
-    const s = store.getSettings();
-    const port = Number(s.apiPort) || 11434;
-    const host = s.apiHost || '0.0.0.0';
-    localApiServer = http.createServer(async (req, res) => {
-      const cors = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      };
-      for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
-      if (req.method === 'OPTIONS') { res.statusCode = 204; res.end(); return; }
-      const token = store.getSettings().apiToken;
-      if (token && req.headers.authorization !== 'Bearer ' + token) {
-        res.statusCode = 401; res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ error: { message: 'Invalid API token', type: 'invalid_request_error' } })); return;
-      }
-      try {
-        if (req.url === '/health') {
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ ok: true, model: chatSvc ? chatSvc.info() : null })); return;
-        }
-        if (req.url === '/v1/models' && req.method === 'GET') {
-          const active = engineSnapshot().active;
-          const m = active.model || 'local';
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ object: 'list', data: [{ id: m, object: 'model', owned_by: active.label || 'AI码匠', created: Math.floor((chatSvc && chatSvc.startedAt || Date.now()) / 1000) }] })); return;
-        }
-        if (req.url === '/v1/chat/completions' && req.method === 'POST') {
-          let raw = '';
-          for await (const chunk of req) { raw += chunk; if (raw.length > 2 * 1024 * 1024) throw new Error('请求体超过 2MB'); }
-          let body = {};
-          try { body = JSON.parse(raw || '{}'); } catch (_) { throw new Error('请求体不是合法 JSON'); }
-          if (!body.messages || !Array.isArray(body.messages)) throw new Error('缺少 messages');
-          const st = store.getSettings();
-          let target = engineRegistry.requestTarget(st, { localBase: chatBase() });
-          if (!target.base) {
-            await ensureChat();
-            target = engineRegistry.requestTarget(st, { localBase: chatBase() });
-          }
-          if (!target.base || !target.url) throw new Error('模型没有加载');
-          const remote = target.remote;
-          const upstream = Object.assign({}, body, {
-            model: target.model,
-            stream: !!body.stream,
-            max_tokens: Number(body.max_tokens) > 0 ? Number(body.max_tokens) : undefined,
-          });
-          if (!upstream.chat_template_kwargs) {
-            const th = thinking.resolve(st, remote ? thinking.classify({ name: st.remoteModel }) : models.thinkingFor(st.chatModel), {
-              ctx: st.ctx, backend: models.backendInfo(),
-            });
-            if (th.requestKwargs) upstream.chat_template_kwargs = th.requestKwargs;
-            if (remote && th.profile.supportsEffort && th.effort !== 'default') upstream.reasoning_effort = th.effort;
-          }
-          if (!upstream.max_tokens) delete upstream.max_tokens;
-          const r = await fetch(target.url, {
-            method: 'POST', headers: target.headers, body: JSON.stringify(upstream),
-          });
-          if (!r.ok) {
-            const t = await r.text().catch(() => '');
-            res.statusCode = r.status; res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: { message: t || ('HTTP ' + r.status), type: 'upstream_error' } })); return;
-          }
-          if (body.stream) {
-            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-            res.setHeader('Cache-Control', 'no-cache');
-            res.setHeader('Connection', 'keep-alive');
-            const reader = r.body.getReader();
-            const dec = new TextDecoder();
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              res.write(dec.decode(value, { stream: true }));
-            }
-            res.end(); return;
-          }
-          res.setHeader('Content-Type', 'application/json');
-          res.end(await r.text());
-          return;
-        }
-        res.statusCode = 404; res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ error: { message: 'not found' } }));
-      } catch (err) {
-        res.statusCode = 500; res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ error: { message: err.message, type: 'server_error' } }));
-      }
-    });
-    await new Promise((resolve, reject) => {
-      localApiServer.once('error', reject);
-      localApiServer.listen(port, host, resolve);
-    }).catch((err) => {
-      try { localApiServer.close(); } catch (_) {}
-      localApiServer = null;
-      throw err;
-    });
-    return { ok: true, port, host };
-  });
-  ipcMain.handle('localapi:stop', async () => {
-    if (localApiServer) await new Promise(r => localApiServer.close(r));
-    localApiServer = null; return true;
+  registerLocalApiIpc({
+    ipcMain, store, engineRegistry, thinking, models,
+    getServer: () => localApiServer,
+    setServer: (v) => { localApiServer = v; },
+    chatBase, ensureChat, engineSnapshot,
+    getChatSvc: () => chatSvc,
   });
 }
 
@@ -1436,6 +1195,18 @@ app.whenReady().then(async () => {
     mcpGuard.configure(path.join(store.dirs().data, 'mcp'));
     mcpGuard.setConfirm(async (req) => {
       const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0] || null;
+      // 审批框如果不主动把主窗口拉到前面，它会弹在主窗口后面：界面只显示“执行中”，
+      // 用户完全看不到在等自己点确认，长任务就像卡死了。这里先恢复、置前、临时置顶，问完再取消置顶。
+      let pinned = false;
+      if (win) {
+        try {
+          if (win.isMinimized()) win.restore();
+          win.show();
+          win.focus();
+          win.setAlwaysOnTop(true, 'screen-saver');
+          pinned = true;
+        } catch (_) {}
+      }
       const detail = [
         '风险类别：' + (req.kindLabel || '未知') + (req.kindHint ? '（' + req.kindHint + '）' : ''),
         '服务器：' + req.server,
@@ -1460,9 +1231,15 @@ app.whenReady().then(async () => {
         cancelId: wide ? 3 : 2,
         noLink: true,
       };
-      const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
-      if (wide) return ['once', 'project', 'server', 'no'][r.response] || 'no';
-      return ['once', 'project', 'no'][r.response] || 'no';
+      try {
+        const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+        if (wide) return ['once', 'project', 'server', 'no'][r.response] || 'no';
+        return ['once', 'project', 'no'][r.response] || 'no';
+      } finally {
+        if (pinned) {
+          try { win.setAlwaysOnTop(false); } catch (_) {}
+        }
+      }
     });
   } catch (e) {
     console.error('[mcp-guard]', e.message);
