@@ -332,7 +332,7 @@ const DEFAULTS = {
   backupWorkspaceCapMb: 0,
   codeMaxFiles: 500,
   codeIndexTimeoutSec: 30,
-  chatIdleTimeoutSec: 360,
+  chatIdleTimeoutSec: 900,
   repoMapBudget: 0,
   multiEditMaxOps: 400,
   deepResearchDepth: 0,

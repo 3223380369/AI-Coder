@@ -102,6 +102,33 @@ function parseDdg(html) {
   return out;
 }
 
+// 中文问句里，“今天/现在/去哪/比较好/吗”这些词会被搜索引擎当成主词，把真正的主题挤掉：
+// 问“今天适合去爬山吗”回来一整页日历和黄历，问“黄金周去哪玩比较好”回来今日金价。
+// 所以中文查询先把虚词和句首动词剥掉，用剩下的主题词去搜；搜不到再退回原句。
+const CN_FILLER = /今天|昨天|明天|后天|现在|目前|最新|最近|请问|帮我|帮忙|一下|怎么样|怎么|如何|什么|哪些|哪个|多少|在哪|哪里|去哪|比较好|好一点|推荐|适合|可以吗|行不行|吗|呢|吧|啊|的|了/g;
+const CN_LEAD_VERB = /^(?:写个|写一个|写段|写一篇|做个|做一个|生成一个|生成|来个|来一个|弄个|弄一个|给我|帮忙|帮我)\s*/;
+
+function simplifyCn(q) {
+  const s0 = String(q || '');
+  if (!/[\u4e00-\u9fa5]/.test(s0)) return '';
+  let s = s0.replace(CN_FILLER, ' ').replace(CN_LEAD_VERB, ' ').replace(/[，,。:：;；?!？、]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s || s === s0.trim() || s.length < 2) return '';
+  return s;
+}
+
+// 中文查询先精简再搜；精简后没结果就退回原句，保证不比原来差。
+function withCnSimplify(searchFn) {
+  return async function (q, page, opts) {
+    const simp = simplifyCn(q);
+    if (!simp) return await searchFn(q, page, opts);
+    try {
+      const list = await searchFn(simp, page, opts);
+      if (list && list.length) return list;
+    } catch (_) {}
+    return await searchFn(q, page, opts);
+  };
+}
+
 async function searchBing(q, page, opts) {
   const rssUrl = searchUrl('bing', q, page);
   try {
@@ -200,7 +227,109 @@ function releaseQuery(q) {
   return /(最新版本|版本号|版本|release|releases|发布|更新|tag|github)/i.test(q);
 }
 
+// GitHub 搜索接口未登录每分钟只有 10 次，问两轮就 403；一旦抛错，整条通道静默归零，
+// 只剩网页搜索回来的“GitHub 入门文档/中文镜像站”，问 llama.cpp 永远排不到真仓库。
+// 所以接口失败时退回必应的站内搜索：site:github.com 会直接给出 github.com/owner/repo，
+// 不消耗接口额度，拿到的就是真身地址。
 async function searchGithub(q, page, opts) {
+  try {
+    return await searchGithubApi(q, page, opts);
+  } catch (err) {
+    try {
+      const fb = await githubViaSerp(q, opts);
+      if (fb.length) return fb;
+    } catch (_) {}
+    throw err;
+  }
+}
+
+const GH_RESERVED = /^(features|topics|about|pricing|login|join|search|sponsors|settings|apps|marketplace|orgs|users|site|help|enterprise|readme|collections|trending|explore|notifications|new|organizations|account|codespaces|security|team|dashboard)$/i;
+
+// 取“最新版本”：先打 releases 接口，接口被限流（403/401）就改读发布页 HTML。
+// 发布页里 /releases/tag/<tag> 的标签就是版本号，这条路边走边检，不受接口额度限制。
+async function fetchReleaseInfo(repo, opts, s) {
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (s && s.githubToken) headers.Authorization = 'Bearer ' + s.githubToken;
+  try {
+    const rt = await opts.fetchText(`https://api.github.com/repos/${repo}/releases/latest`, 10000, headers);
+    const rj = JSON.parse(rt);
+    return {
+      title: `${repo} 最新版本 ${rj.tag_name || ''}`,
+      url: `https://github.com/${repo}/releases`,
+      snippet: `发布：${rj.name || rj.tag_name || ''}\n${String(rj.body || '').slice(0, 700)}`,
+      source: 'github-release', official: true, points: 100, createdAt: rj.published_at || '',
+    };
+  } catch (_) {
+    try {
+      const html = await opts.fetchText(`https://github.com/${repo}/releases`, 12000);
+      const m = String(html || '').match(/\/releases\/tag\/([^"'\s?&]+)/);
+      if (!m) return null;
+      const tag = decodeURIComponent(m[1]);
+      return {
+        title: `${repo} 最新版本 ${tag}`,
+        url: `https://github.com/${repo}/releases`,
+        snippet: `最新发布标签：${tag}（从 GitHub 发布页读取，接口限流时走这条路）`,
+        source: 'github-release', official: true, points: 100, createdAt: '',
+      };
+    } catch (_) { return null; }
+  }
+}
+
+async function githubViaSerp(q, opts) {
+  const s = opts.settings || {};
+  if (s.githubSearch === false) return [];
+  // 必应很挑检索词：带上“上”“最新版本是多少”这类中文虚词，它会直接返回一页空结果。
+  // 项目名基本都是英文，所以把中文全部剥掉只留项目词；纯中文问题就原样搜。
+  let term = String(q).replace(/github/ig, ' ')
+    .replace(/[\u4e00-\u9fa5]/g, ' ')
+    .replace(/[，,。:：;；?!（）()]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  if (!term) term = String(q).replace(/github/ig, ' ').trim();
+  if (!term) return [];
+  const html = await opts.fetchText(`https://cn.bing.com/search?q=${encodeURIComponent(term + ' site:github.com')}&count=10`, 15000);
+  const seen = new Set();
+  const repos = [];
+  // 必应现在大部分结果走 ck/a 跳转，真实地址藏在 u=a1<base64> 里；
+  // 只会匹配明文 github.com 的话一条都抓不到，回退等于没做。
+  const raw = [];
+  for (const m of String(html || '').matchAll(/https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)/g)) raw.push([m[1], m[2]]);
+  for (const m of String(html || '').matchAll(/[?&]u=a1([A-Za-z0-9_%.-]+)/g)) {
+    try {
+      let s = decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      const dec = Buffer.from(s, 'base64').toString('utf8');
+      const mm = dec.match(/^https?:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)/);
+      if (mm) raw.push([mm[1], mm[2]]);
+    } catch (_) {}
+  }
+  for (const pair of raw) {
+    const owner = pair[0];
+    const repo = String(pair[1]).replace(/\.git$/i, '');
+    if (GH_RESERVED.test(owner)) continue;
+    if (/^(issues|pulls|wiki|releases|actions|tree|blob|discussions|security|pulse|graphs|network|commits|tags)$/i.test(repo)) continue;
+    const key = (owner + '/' + repo).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    repos.push(owner + '/' + repo);
+    if (repos.length >= 4) break;
+  }
+  const out = [];
+  for (const repo of repos) {
+    out.push({
+      title: repo,
+      url: `https://github.com/${repo}`,
+      snippet: `GitHub 仓库 ${repo}（站内搜索命中，接口限流时走这条路）`,
+      source: 'github', official: true, points: 110, createdAt: '',
+    });
+    try {
+      const rel = await fetchReleaseInfo(repo, opts, s);
+      if (rel) out.push(rel);
+    } catch (_) {}
+  }
+  return out;
+}
+
+async function searchGithubApi(q, page, opts) {
   const settings = opts.settings || {};
   const headers = { Accept: 'application/vnd.github+json' };
   if (settings.githubToken) headers.Authorization = 'Bearer ' + settings.githubToken;
@@ -210,15 +339,8 @@ async function searchGithub(q, page, opts) {
   if (targets.length && releaseQuery(q)) {
     for (const repo of targets) {
       try {
-        const txt = await opts.fetchText(`https://api.github.com/repos/${repo}/releases/latest`, 12000, headers);
-        const j = JSON.parse(txt);
-        out.push({
-          title: `${repo} 最新版本 ${j.tag_name || ''}`,
-          url: `https://github.com/${repo}/releases`,
-          snippet: `发布：${j.name || j.tag_name || ''}\n${String(j.body || '').slice(0, 900)}`,
-          source: 'github-release', official: true, points: 100,
-          createdAt: j.published_at || '',
-        });
+        const rel = await fetchReleaseInfo(repo, opts, settings);
+        if (rel) out.push(Object.assign({}, rel, { snippet: rel.snippet.slice(0, 900) }));
       } catch (_) {}
     }
   }
@@ -263,14 +385,8 @@ async function searchGithub(q, page, opts) {
     if (releaseQuery(q) && releaseFetches < 3) {
       releaseFetches++;
       try {
-        const rt = await opts.fetchText(`https://api.github.com/repos/${it.full_name}/releases/latest`, 10000, headers);
-        const rj = JSON.parse(rt);
-        out.push({
-          title: `${it.full_name} 最新版本 ${rj.tag_name || ''}`,
-          url: `https://github.com/${it.full_name}/releases`,
-          snippet: `发布：${rj.name || rj.tag_name || ''}\n${String(rj.body || '').slice(0, 700)}`,
-          source: 'github-release', official: true, points: 100, createdAt: rj.published_at || '',
-        });
+        const rel = await fetchReleaseInfo(it.full_name, opts, settings);
+        if (rel) out.push(rel);
       } catch (_) {}
     }
   }
@@ -373,12 +489,42 @@ async function searchSearxng(q, page, opts) {
   }));
 }
 
-const SEARCHERS = { bing: searchBing, so: search360, ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
+const SEARCHERS = { bing: withCnSimplify(searchBing), so: withCnSimplify(search360), ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
+
+// 通道级冷却：某个源刚刚超时或被限流，同一轮不要拿它再试一遍。
+// ddg 在本机走不通时，每页要等 9 秒 ×2，3 页就是半分钟，用户只会觉得程序卡死。
+const COOLDOWN = new Map();
+const GH_CACHE = new Map();
+const GH_TTL = 10 * 60 * 1000;
 
 async function searchSource(source, q, page, opts) {
   const fn = SEARCHERS[source];
   if (!fn) return [];
-  return fn(q, page, opts);
+  const cool = COOLDOWN.get(source);
+  if (cool && Date.now() < cool.until) {
+    const e = new Error(cool.reason + '（最近刚失败过，本轮跳过）');
+    e.cooled = true;
+    throw e;
+  }
+  const gk = source === 'github' ? String(q) + '|' + page : '';
+  if (gk) {
+    const hit = GH_CACHE.get(gk);
+    if (hit && Date.now() - hit.at < GH_TTL) return hit.list;
+  }
+  try {
+    const out = await fn(q, page, opts);
+    COOLDOWN.delete(source);
+    if (gk) GH_CACHE.set(gk, { at: Date.now(), list: out });
+    return out;
+  } catch (err) {
+    let msg = String((err && err.message) || err);
+    if (source === 'github' && /HTTP 40[13]/.test(msg)) {
+      msg = 'GitHub 接口返回 ' + msg.replace(/[^0-9]/g, '').slice(0, 3) + '（未登录访问会被限流，去设置里填 GitHub Token 可提高额度）';
+    }
+    const cooldownMs = /HTTP 40[13]|rate limit/i.test(msg) ? 10 * 60 * 1000 : 2 * 60 * 1000;
+    COOLDOWN.set(source, { until: Date.now() + cooldownMs, reason: msg });
+    throw new Error(msg);
+  }
 }
 
 module.exports = { SEARCHERS, searchSource };

@@ -39,6 +39,9 @@ function claimsFileChange(text) {
 // 只在能拿到真实数据时核对：把正文里提到的文件名逐个去真实结果里找，找不到就算无来源。
 const NAME_TOKEN = /[\w\u4e00-\u9fa5][\w\-.\u4e00-\u9fa5]*\.(?:properties|gradle|yaml|json|html|mjs|cjs|tsx|jsx|java|conf|toml|cpp|hpp|yml|css|csv|ini|log|ps1|bat|xml|md|js|ts|py|kt|cc|h|sh|c)(?![A-Za-z0-9])/gi;
 const PLACEHOLDER = /^(?:x+|example|sample|test|demo|\*|\.\.\.)/i;
+// 这些写法看起来像文件名，其实不是“本机上的文件”：框架名、控制台输出、泛指清单文件。
+// 不排掉的话，一段正常脚本会被报成“正文提到 3 个本轮没查到的文件：Node.js、readFiles.js、console.log”。
+const NOT_A_FILE = /^(?:node|vue|react|next|nuxt|three|d3|express|angular|socket|phaser|ember|backbone|jquery|moment|axios|webpack|vite|rollup|babel|eslint|prettier|electron|tauri|chart|p5|anime|gsap)\.js$|^console\.(?:log|error|warn|info)$|^(?:package|package-lock|tsconfig|jsconfig|composer|manifest|requirements)\.(?:json|lock|xml|txt)$/i;
 const fs = require('fs');
 
 function stripLinks(s) {
@@ -47,7 +50,7 @@ function stripLinks(s) {
 
 // “如果有 build.gradle 就……”这类句子是在讲通用做法，不是在说本机真有这个文件。
 // 只看名字不看语境，会把假设、举例、建议全当成编造，反过来变成假警报。
-const HEDGE = /(?:例如|比如|譬如|假如|如果|若是|倘若|类似于|这类|这类文件|通常|一般情况|一般来说|常见|可能|也许|大概|大致|建议|应当|应该|可以考虑|需要检查|检查是否|确认是否|是否(?:有|存在)|有没有|或|以及)/;
+const HEDGE = /(?:例如|比如|譬如|假如|如果|若是|倘若|类似于|这类|这类文件|通常|一般情况|一般来说|常见|可能|也许|大概|大致|建议|应当|应该|可以考虑|需要检查|检查是否|确认是否|是否(?:有|存在)|有没有|或|以及|保存为|另存为|存成|写成|命名为|命名为|导出为|下载为|放到)/;
 
 function sentenceOf(text, name) {
   const s = String(text || '');
@@ -68,9 +71,10 @@ function sentenceOf(text, name) {
 function checkFileClaims(text, evidence) {
   const ev = String(evidence || '').toLowerCase();
   if (!ev) return { checked: 0, missing: [] };
-  const plain = stripLinks(text);
+  // 代码块里的 console.log、node.js 之类是程序写法，不是“断言本机有这个文件”，先整段剔掉。
+  const plain = String(stripLinks(text)).replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
   const names = Array.from(new Set((plain.match(NAME_TOKEN) || []).map(s => s.trim())))
-    .filter(n => n && n.length <= 80 && !PLACEHOLDER.test(n));
+    .filter(n => n && n.length <= 80 && !PLACEHOLDER.test(n) && !NOT_A_FILE.test(n));
   const missing = names.filter(n => {
     if (ev.includes(n.toLowerCase())) return false;
     return !HEDGE.test(sentenceOf(plain, n));

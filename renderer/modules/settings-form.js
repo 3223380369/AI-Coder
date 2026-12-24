@@ -227,6 +227,7 @@ function fillSettings() {
   $('#setResearchOfficialRoots').value = s.researchOfficialRoots == null ? 3 : s.researchOfficialRoots;
   $('#setAuxMaxTokens').value = s.auxMaxTokens == null ? 0 : s.auxMaxTokens;
   $('#setToolFailLimit').value = s.toolFailLimit == null ? 2 : s.toolFailLimit;
+  if ($('#setChatIdleTimeoutMin')) $('#setChatIdleTimeoutMin').value = Math.max(1, Math.round((s.chatIdleTimeoutSec == null ? 900 : s.chatIdleTimeoutSec) / 60));
   $('#setCodeMaxFiles').value = s.codeMaxFiles == null ? 500 : s.codeMaxFiles;
   $('#setRepoMapBudget').value = s.repoMapBudget == null ? 0 : s.repoMapBudget;
   $('#setMultiEditMaxOps').value = s.multiEditMaxOps == null ? 400 : s.multiEditMaxOps;
@@ -613,6 +614,7 @@ function collectSettings() {
     skillPromptLimit: Math.max(0, Number($('#setSkillPromptLimit') && $('#setSkillPromptLimit').value) || 0),
     skillPromptChars: Math.max(0, Number($('#setSkillPromptChars') && $('#setSkillPromptChars').value) || 0),
     toolFailLimit: Number($('#setToolFailLimit').value),
+    chatIdleTimeoutSec: Math.max(1, Number($('#setChatIdleTimeoutMin') && $('#setChatIdleTimeoutMin').value) || 15) * 60,
     codeMaxFiles: Number($('#setCodeMaxFiles').value) || 0,
     repoMapBudget: Number($('#setRepoMapBudget').value) || 0,
     multiEditMaxOps: Number($('#setMultiEditMaxOps').value) || 0,

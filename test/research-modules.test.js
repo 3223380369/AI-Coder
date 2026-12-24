@@ -26,7 +26,8 @@ const research = require('../core/research');
 
   const weather = await realtime.weatherItems('深圳现在天气怎么样', async (url) => {
     if (url.includes('geocoding')) return JSON.stringify({ results: [{ name: '深圳', latitude: 22.5, longitude: 114.1, country: '中国', admin1: '广东' }] });
-    return JSON.stringify({ current: { temperature_2m: 26, weather_code: 1 }, daily: { temperature_2m_max: [29], temperature_2m_min: [22], precipitation_probability_max: [10] } });
+    // 真实接口的 daily 一定带 time 数组，早先这条假数据漏了它，解析时会被当成“没有日期”跳过。
+    return JSON.stringify({ current: { temperature_2m: 26, weather_code: 1 }, daily: { time: ['2026-12-18'], temperature_2m_max: [29], temperature_2m_min: [22], precipitation_probability_max: [10] } });
   });
   assert.strictEqual(weather.length, 1);
   assert.ok(weather[0].title.includes('深圳'));

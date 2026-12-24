@@ -37,7 +37,26 @@ function isThirdParty(url) {
   return isContentFarm(url) || THIRD_PARTY.test(h);
 }
 
-// 有些来源（尤其仓库描述页）把整段文章塞进标题，和问题毫无关系却会混进证据。
+// 新闻频道页/聚合首页：路径只有一层（或就是频道根），URL 里没有文章号或日期。
+// 这类页永远“看起来最新”，却没有一条当天新闻；把它当“今天的新闻”用就是拿旧闻冒充。
+function isChannelPage(it) {
+  const u = String((it && it.url) || '');
+  let pathname = '';
+  try { pathname = new URL(u).pathname; } catch (_) { return false; }
+  const segs = pathname.split('/').filter(Boolean);
+  if (!segs.length) return true;
+  // 路径段本身写着“频道/栏目/节点/列表”的，一定是聚合页，里面永远没有“这一条新闻”。
+  // 反例教训：thepaper.cn/channel_119908、stdaily.com/web/gjxw/node_388.html、
+  // taiwan.cri.cn/list/keji 都被旧规则当成深路径文章页放了过去，最后当成“今天的新闻”交给用户。
+  if (/(?:^|\/)(?:channel|channels|node|nodes|list|lists|category|categories|cat|col|column|columns|topic|topics|section|sections|tag|program|hub)(?:[_\-./]|\d|$)/i.test(pathname)) return true;
+  if (segs.length >= 2) return false;             // 深路径基本是文章页
+  if (/newsdetail|article|detail|content|\/a\/|\/p\/|\/post\//i.test(pathname)) return false;
+  if (/\d{6,}/.test(pathname)) return false;      // 长编号＝文章 id
+  // 单段路径（/channel_25950、/tech、/news）就是频道页或栏目页。
+  return true;
+}
+
+
 // 正常网页标题不会又长又满是书名号/引号，这里按“长度 + 标点密度”判断。
 function noisyTitle(title) {
   const t = String(title || '').trim();
@@ -176,6 +195,9 @@ function isPrivateHost(host) {
 // 必应的市场参数固定走英文区。项目文档（DEEP-RESEARCH 第 41 行）记载过：
 // cc=cn + zh-Hans 会让英文技术查询返回 0 条或本地导航站，0.1.79 已改回固定值。
 // 2026-12-23 实测中文查询在两种参数下返回结果一致，没必要再按语言分支。
+// 必应 RSS/网页接口对市场参数很敏感。实测：设成中文市场（mkt=zh-CN）时，
+// 中文长句会被拆坏——问“写个 Node 脚本读取目录下所有文件名”，回来是“写”字的字典页；
+// 问“黄金周去哪玩”，回来今日金价。保持英文市场参数反而能把整句当一个查询执行。
 const BING_MARKET = '&setlang=en&cc=us';
 
 function searchUrl(engine, q, page) {
@@ -243,5 +265,5 @@ function clipText(s, n) {
 module.exports = {
   queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, decode, stripHtml, extractText,
   canonicalUrl, cleanUrl, hostOf, isPrivateHost, searchUrl, bingHtmlUrl, normalizeQuery, clipText,
-  queryTerms, offTopic, noisyTitle,
+  queryTerms, offTopic, noisyTitle, isChannelPage,
 };

@@ -4,9 +4,10 @@ const { URL } = require('url');
 const fs = require('fs');
 const path = require('path');
 
-const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, normalizeQuery, searchUrl, clipText, queryTerms, offTopic, noisyTitle } = require('./research-text');
+const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, normalizeQuery, searchUrl, clipText, queryTerms, offTopic, noisyTitle, isChannelPage } = require('./research-text');
 const { searchSource } = require('./research-engines');
 const { financeItems, weatherItems } = require('./research-realtime');
+const { newsItems } = require('./research-news');
 const renderFetch = require('./render-fetch');
 const pageDate = require('./page-date');
 
@@ -146,11 +147,40 @@ function scoreItem(it, rank, settings, q, rawQ) {
   const irrelevantPenalty = rel < 0.12 ? 45 : 0;
   // 明确问项目/仓库/开源时，GitHub API 返回的真实仓库应压过“GitHub 入门文档”这类泛页。
   const projectBoost = it.source === 'github' && /项目|仓库|开源|repo|代码库|llama|gguf|模型|sdk|框架/i.test(String(q || '')) ? 26 : 0;
+  // 光有 projectBoost 不够：GitHub 搜索接口按 star 排，问“llama.cpp 最新版本”回来的是
+  // AtomicBot / ik_llama.cpp / maid 这些“提到 llama.cpp 的仓库”，本体反而排不进去。
+  // 所以对“问题里点名的那个仓库”单独重加权。
+  const nameHit = projectNameHits(q, it.url);
   const docsIntent = /api|documentation|docs?|官方|文档|手册|接口说明|开发者指南/i.test(String(q || ''));
   const officialBoost = docsIntent && (it.source === 'official-docs' || (it.official && /^docs\./i.test(hostOf(it.url)))) ? 42 : 0;
   const farmPenalty = docsIntent && isContentFarm(it.url) ? 55 : 0;
   const entityPenalty = hasPrimaryEntity(it, q) ? 0 : 45;
-  return base + pointsBonus + projectBoost + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - agePenalty + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty;
+  return base + pointsBonus + projectBoost + nameHit + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - agePenalty + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty;
+}
+
+// 问题里点名的仓库是不是这一条。用来把“真身仓库”顶到最前面。
+// 只看 github.com/owner/repo 这一段路径，不看标题和描述——描述里谁都能提一句 llama.cpp。
+function projectNameHits(q, url) {
+  const m = String(url || '').match(/^https?:\/\/github\.com\/([^/?#]+)\/([^/?#]+)/i);
+  if (!m) return 0;
+  const owner = m[1].toLowerCase();
+  const repo = m[2].replace(/\.git$/i, '').toLowerCase();
+  if (owner === 'help' || owner === 'login' || owner === 'features' || owner === 'topics') return 0;
+  const s = String(q || '');
+  const ql = s.toLowerCase();
+  if (ql.includes(owner + '/' + repo)) return 220;
+  let best = 0;
+  for (const raw of (s.match(/[A-Za-z][A-Za-z0-9._-]{2,}/g) || [])) {
+    const id = raw.toLowerCase();
+    if (id === 'github' || id === 'https' || id === 'latest' || id === 'version' || id === 'release') continue;
+    if (repo === id) { best = Math.max(best, 200); continue; }
+    // llama.cpp ↔ llama：仓库名去掉后缀后与问题里的标识一致
+    const stripped = repo.replace(/\.(cpp|cc|py|js|ts|go|rs|git)$/i, '');
+    if (stripped.length >= 3 && (stripped === id || id === repo + '.cpp')) { best = Math.max(best, 150); continue; }
+    // “名字里只是带一段”的只给小分，避免 ik_llama.cpp 压过 llama.cpp 本体
+    if (repo.includes(id) && id.length >= 5) best = Math.max(best, 20);
+  }
+  return best;
 }
 
 
@@ -234,6 +264,10 @@ async function githubEvidence(it, fetchText, settings, question) {
   if (!fetchText) return null;
   const t = parseGithubTarget(it.url);
   if (!t) return null;
+  // 发布页（/releases、/releases/tag/xxx）本身标题里就带着版本号和发布说明，
+  // 再去抓 README 只会把 cmake 编译命令行塞进「关键摘录」，把 v1.2.0 这种答案淹掉。
+  if (/\/releases(\/|$)/i.test(String(it.url || ''))) return null;
+  const asksVersion = /版本|version|release|tag|最新|latest/i.test(String(question || ''));
   const key = t.owner + '/' + t.repo + '/' + (t.file || 'README') + '@' + (t.branch || 'HEAD') + '|' + String(question || '').slice(0, 80);
   if (GH_EVIDENCE_CACHE.has(key)) return GH_EVIDENCE_CACHE.get(key);
   const headers = { Accept: 'application/vnd.github.raw+json' };
@@ -252,7 +286,7 @@ async function githubEvidence(it, fetchText, settings, question) {
         let docsText = '';
         // 很多项目的 README 只给出“构建说明见 docs/build.md”的链接，正文本身没有编译器/依赖细节。
         // 把 README 里明确指向 build/install/compile 的文档也抓下来，否则“编译需要什么工具”仍会判定证据不足。
-        if (!t.file) {
+        if (!t.file && !asksVersion) {
           const links = [...body.matchAll(/\]\(([^)]+)\)/g)].map(m => String(m[1] || '').trim())
             .map(s => s.replace(/^\.\//, '').split('#')[0])
             .filter(s => /\.md$/i.test(s) && !/^https?:/i.test(s) && /(build|compile|install|windows|cmake|toolchain|getting[-_ ]?started)/i.test(s));
@@ -269,12 +303,17 @@ async function githubEvidence(it, fetchText, settings, question) {
         }
         const all = body + docsText;
         // 深研回答只读取每条来源的前 1200 字；README 开头往往是徽章和简介，构建细节在后面。
-        // 因此把与“编译/构建/依赖/Windows/CMake/MSVC”最相关的行提到最前面，保证模型真正看到一手细节。
-        const hint = /build|compiler|cmake|msvc|mingw|visual studio|toolchain|windows|install|dependenc|require|编译|构建|依赖|工具链|编译器|安装/i;
+        // 因此把与问题最相关的行提到最前面。问版本号时只找版本文本——以前无论问什么都按
+        // “编译/构建/CMake/Windows”挑行，结果问“最新版本是多少”拿到一堆 cmake 命令，版本号反被淹没。
+        const hint = asksVersion
+          ? /version|release|tag|v\d+\.\d+|版本|发布|更新|changelog/i
+          : /build|compiler|cmake|msvc|mingw|visual studio|toolchain|windows|install|dependenc|require|编译|构建|依赖|工具链|编译器|安装/i;
         const wanted = /windows|msvc|mingw|visual studio|compiler|编译|编译器/i.test(String(question || ''));
         const digestLines = String(docsText || body).split('\n').map((s, i) => {
           const line = s.replace(/^[#>*\-\s]+/, '').trim();
           if (line.length < 8 || line.length > 240 || !hint.test(line)) return null;
+          // README 顶部的版本徽章只是 shields.io 图片，写的是 "v/release/xxx"，会让模型以为这就是版本号。
+          if (asksVersion && /\[!\[|img\.shields\.io|badge/i.test(line)) return null;
           let score = 0;
           if (/windows|msvc|mingw|visual studio/i.test(line)) score += wanted ? 30 : 12;
           if (/compiler|toolchain|编译器|工具链/i.test(line)) score += 10;
@@ -420,12 +459,22 @@ async function collect(question, opts) {
   const rawQuestion = String(question || '').trim();
   const q = normalizeQuery(rawQuestion);
   const settings = opts.settings || {};
-  const configured = (opts.sources && opts.sources.length
+  // 显式传空数组＝这一轮不要网页通道（事实直答只走实时接口）。
+  // 以前空数组会被当成“没传”，回落到默认搜索引擎，于是问“今天几号”也会抓回一堆黄历网页。
+  const configured = (Array.isArray(opts.sources)
     ? opts.sources
     : (settings.searchSources && settings.searchSources.length ? settings.searchSources : DEFAULT_SOURCES))
     .filter(s => ALL_SOURCES.includes(s));
   let sources = configured.filter(s => sourceAllowedForQuery(s, q, opts));
   if (!sources.length) sources = configured;
+  // 问项目/仓库/版本时，即使设置里只勾了网页搜索，也补上 GitHub API 通道。
+  // 网页搜索问“llama.cpp 最新版本”，回来的是镜像站、教程和“GitHub 中文社区”，
+  // 一手仓库与 Release 只有 API 给得准；设置里显式关掉 githubSearch 时不补。
+  if (settings.githubSearch !== false && !sources.includes('github')
+    && /github|repo|仓库|项目|开源|release|版本|发布|更新|llama|gguf|sdk|框架/i.test(q)) {
+    sources = sources.concat(['github']);
+  }
+  if (opts.financeOnly) sources = [];
   // SearXNG 配了地址且被选中时优先走它，避免同一问题重复打 Bing/360/DDG；它失败再回退。
   const searxngReady = sources.includes('searxng') && String(settings.searxngUrl || '').trim();
   if (!searxngReady) sources = sources.filter(s => s !== 'searxng');
@@ -456,15 +505,16 @@ async function collect(question, opts) {
       }));
     }
   }
-  const [lists, finance, weather] = await Promise.all([
+  const [lists, finance, weather, news] = await Promise.all([
     Promise.all(tasks),
     financeItems(q, opts.fetchText),
     weatherItems(q, opts.fetchText),
+    newsItems(q, opts.fetchText),
   ]);
-  const apiItems = (finance || []).concat(weather || []);
+  const apiItems = (finance || []).concat(weather || []).concat(news || []);
   let webLists = lists.flat();
   // SearXNG 返回 0 条或报错时回退到常规引擎，避免一个本地实例故障让整轮研究空手而归。
-  if (searxngReady && !webLists.length) {
+  if (searxngReady && !webLists.length && !opts.financeOnly) {
     const fallback = ['bing', 'ddg'];
     const fb = await Promise.all(fallback.map(async s => {
       try {
@@ -479,6 +529,35 @@ async function collect(question, opts) {
   }
   let gathered = dedupe((apiItems || []).concat(webLists)
     .filter(it => it && it.title && it.url && !isPrivateHost(hostOf(it.url)) && !blacklisted(it.url, blacklist) && !junkTitle(it.title, q) && !noisyTitle(it.title) && !placeholderPage(it.title, it.url)));
+  // 问新闻/热搜/资讯时，频道首页与聚合页不是“今天的新闻”，先剔掉；
+  // 一条真实条目都没有时才保留它们，并在台账里写明“只有频道页”，不让模型拿频道页冒充当天报道。
+  if (/新闻|热搜|头条|资讯|快讯|时事|动态/i.test(q)) {
+    const real = gathered.filter(it => !isChannelPage(it));
+    if (real.length && real.length < gathered.length) {
+      ledger.issues.push('已剔除 ' + (gathered.length - real.length) + ' 条新闻频道首页/聚合页（不是单条报道）');
+      gathered = real;
+    } else if (!real.length && gathered.length) {
+      ledger.issues.push('本轮只有频道首页/聚合页，没有单条新闻条目');
+    }
+  }
+  // RSS 已经拿到今天的真实条目时，网页搜索回来的旧闻必须让位：
+  // 否则“今天有什么科技新闻”里会混进几个月前的稿子，用户一眼就看穿这是在糊弄。
+  if (gathered.some(it => it.source === 'news-rss')) {
+    const bjNow = new Date(Date.now() + 8 * 3600 * 1000);
+    const day = (back) => new Date(bjNow.getTime() - back * 86400000).toISOString().slice(0, 10);
+    const floor = day(1); // 今天和昨天都算“新”，再早的一律不要
+    const kept = gathered.filter(it => {
+      if (it.source === 'news-rss') return true;
+      const m = String(it.snippet || '').match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+      if (!m) return false; // 新闻场景下，连发布日期都拿不出来的网页结果不可信
+      const d = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+      return d >= floor;
+    });
+    if (kept.length < gathered.length) {
+      ledger.issues.push('已剔除 ' + (gathered.length - kept.length) + ' 条过期旧闻（RSS 有当天报道时不留旧稿）');
+      gathered = kept;
+    }
+  }
   // 通道级体检：某个通道返回的几乎全是无关内容（被反爬、被污染、检索词被曲解），
   // 那这一整批都不可信，整批弃用，免得把垃圾证据混进答案。
   try {
@@ -487,7 +566,12 @@ async function collect(question, opts) {
     const sick = [];
     for (const k of Object.keys(bySource)) {
       const list = bySource[k];
-      if (list.length < 5) continue;
+      // RSS 新闻通道的标题就是事件本身的名字，不含查询词是正常的，不能按重合度整批判死。
+      // 实时接口（汇率/天气/金价）的标题是“USD 兑 CNY 汇率”这种，同样不含问句里的中文词。
+      if (k === 'news-rss' || k === 'api') continue;
+      // 以前要求 5 条以上才检查，结果“只回来一条 ip 查询页”这种漏网照样被当资料喂给模型。
+      // 一条也要过检：整批都不沾边就丢掉，宁可说没查到。
+      if (!list.length) continue;
       // 只有整批都不沾边才弃用。以前是 80% 就算“污染”，可中文短查询（“科技新闻”这类）
       // 返回的门户首页标题本来就不含这两个字，会被误判成整批无关，把整轮结果清空。
       const off = list.filter(it => offTopic(it, q)).length;
@@ -543,7 +627,7 @@ async function collect(question, opts) {
     if (!officialish.length) ledger.issues.push('用户要官方出处，但本轮只有第三方转述站（导购/资讯/问答类），没有官方页面');
   }
   const ranked = rankedPool;
-  if (!cleanOfFarms.length) ledger.issues.push('只找到二手转述站（CSDN/知乎/百科等），没有可当作一手来源的页面');
+  if (!cleanOfFarms.length && entityFiltered.length) ledger.issues.push('只找到二手转述站（CSDN/知乎/百科等），没有可当作一手来源的页面');
   // 可选的本地 reranker：有地址就重排；超时/格式不符直接保持规则打分，不影响主流程。
   const reranked = await rerankItems(ranked, q, settings);
   const perSourceCap = Math.max(2, Math.ceil(maxResults / Math.max(2, sources.length)));
@@ -616,7 +700,33 @@ async function collect(question, opts) {
   // 但一条既抓不到正文、又没有搜索摘要的结果等于没有证据，留着只会诱导模型凭记忆编造，直接剔除。
   const usable = items.filter(x => (x.text && String(x.text).trim()) || (x.snippet && String(x.snippet).trim()) || x.official);
   if (!usable.length && items.length) ledger.issues.push('本轮 ' + items.length + ' 条结果都没抓到正文和摘要，不能当成证据使用');
-  const finalItems = pickDiverse(usable.sort((a, b) => b.score - a.score), maxResults, perSourceCap);
+  let finalItems = pickDiverse(usable.sort((a, b) => b.score - a.score), maxResults, perSourceCap);
+  // 最后一道闸：留下的条目跟问题一个两字词都不沾，说明通道被污染了（问爬山回来“QQ爱歌词”）。
+  // 这种情况全丢掉，让模型直接说没查到，比拿一条毫不相干的页面硬答强。
+  // 官方/实时/RSS 来源不受这条约束——它们的价值不在标题里有没有查询词。
+  try {
+    const cn = String(q).replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '');
+    // “今天/什么/怎样”这类填充词几乎每篇文章都有，拿它们当相关证据等于没判。
+    const filler = /^(今天|昨天|明天|后天|现在|目前|最新|最近|什么|怎么|如何|哪些|哪个|多少|哪里|适合|推荐|可以|一下|比较|好一|是不|不是|有什|么样)$/;
+    const grams = new Set();
+    for (let i = 0; i + 2 <= cn.length; i++) {
+      const g = cn.slice(i, i + 2);
+      if (!filler.test(g)) grams.add(g);
+    }
+    if (grams.size >= 2 && finalItems.length) {
+      const keep = finalItems.filter(x => {
+        // 实时接口（汇率/天气/金价）和 RSS 新闻的标题是数据本身，本来就不该含查询词。
+        if (x.official || String(x.source) === 'api' || /^(news-rss|github|github-release)$/.test(String(x.source))) return true;
+        const t = String(x.title || '') + String(x.text || '') + String(x.snippet || '');
+        for (const g of grams) if (t.includes(g)) return true;
+        return false;
+      });
+      if (keep.length < finalItems.length) {
+        ledger.issues.push('已剔除 ' + (finalItems.length - keep.length) + ' 条与问题完全无关的结果');
+        finalItems = keep;
+      }
+    }
+  } catch (_) {}
   ledger.items = finalItems.map((x, i) => ({ n: i + 1, title: x.title, url: x.url, source: x.source, score: x.score, chars: x.text.length }));
   ledger.finishedAt = new Date().toISOString();
   ledger.ok = finalItems.length > 0;
@@ -728,12 +838,17 @@ function sanitizeLinks(answer, items, localItems) {
 // ——今天的时间是系统给的，正文写它不是编造。
 function blockingConflicts(unsupported, now) {
   const d = now instanceof Date ? now : new Date();
-  const isToday = (item) => {
+  // 校验里哪些冲突必须让用户看见：只留“证据里查不到的日期和版本”。
+  // 今天、昨天、明天都算系统时间范围内：跨时区、跨零点、昨晚发的新闻今天引用都会差一天，
+  // 把这三种判成“编造”，只会在正常回答顶上挂一条红字吓人。
+  const isNearToday = (item) => {
     const m = /日期\s*(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/.exec(String(item || ''));
     if (!m) return false;
-    return Number(m[1]) === d.getFullYear() && Number(m[2]) === d.getMonth() + 1 && Number(m[3]) === d.getDate();
+    const t = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const today = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    return Math.abs(t.getTime() - today.getTime()) <= 36 * 3600 * 1000;
   };
-  return (Array.isArray(unsupported) ? unsupported : []).filter(x => !isToday(x));
+  return (Array.isArray(unsupported) ? unsupported : []).filter(x => !isNearToday(x));
 }
 
 function validateAnswer(answer, items, ledger, localItems) {
@@ -817,7 +932,7 @@ module.exports = {
   UA, ALL_SOURCES, DEFAULT_SOURCES, SOURCE_NAMES,
   normalizeQuery,
   search, searchUrl, collect, searchHealth, searchSource, sourceBlock, sourceAllowedForQuery,
-  queryEntities, hasPrimaryEntity, isContentFarm, scoreItem,
+  queryEntities, hasPrimaryEntity, isContentFarm, scoreItem, projectNameHits,
   stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
   validateAnswer, appendLedger, blockingConflicts,
   registrable, sameSite, unverifiedLinks, sanitizeLinks, extractUrls,

@@ -71,6 +71,7 @@
                   <div class="row"><label>写入上限（MB）</label><input id="setWriteCap" type="number" min="1" step="1" /></div>
                   <div class="row"><label>目录列表上限（条）</label><input id="setListCap" type="number" min="0" step="50" /><span class="unit">0=默认</span></div>
                   <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>空转收尾时间（分钟）</label><input id="setChatIdleTimeoutMin" type="number" min="1" step="1" /><span class="unit">连续这么多分钟没有新字才收尾；没有显卡帮忙算的机器建议调到 15 以上</span></div>
                   <div class="row"><label>代码大纲最多文件</label><input id="setCodeMaxFiles" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>Repo Map 预算（字）</label><input id="setRepoMapBudget" type="number" min="0" step="2000" /><span class="unit">0=按 ctx 动态推导</span></div>
                   <div class="row"><label>单次批量编辑上限</label><input id="setMultiEditMaxOps" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
