@@ -66,6 +66,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "assets/icon.ico",
@@ -73,6 +79,17 @@
     },
     "portable": {
       "artifactName": "AI码匠-${version}-win-x64.exe"
+    },
+    "nsis": {
+      "include": "build/installer.nsh",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AI码匠",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "AI码匠-${version}-安装版.exe"
     }
   },
   "devDependencies": {
