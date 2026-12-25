@@ -348,10 +348,10 @@ module.exports = {
       const url = /\/sdapi\/v1\/txt2img$/.test(base) ? base : base + '/sdapi/v1/txt2img';
       const body = {
         prompt,
-        negative_prompt: String(args.negative || ''),
+        negative_prompt: String(args.negative || settings.imageLocalNegative || ''),
         width,
         height,
-        steps: Math.min(maxSteps, Math.max(1, Number(args.steps) || 20)),
+        steps: Math.min(maxSteps, Math.max(1, Number(args.steps) || Number(settings.imageLocalSteps) || 20)),
         seed: Number.isFinite(seed) ? seed : -1,
         batch_size: count,
         sampler_name: settings.imageSampler || 'Euler a',

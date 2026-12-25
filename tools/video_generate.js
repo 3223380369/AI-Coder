@@ -88,10 +88,15 @@ module.exports = {
     const wantsLocal = engine === 'local' || (engine === 'auto' && vst.available);
     const hasScenes = Array.isArray(args.scenes) && args.scenes.some(x => String(x || '').trim());
     if (wantsLocal && !hasInputImages && !hasScenes) {
-      const vw = clamp(args.width, 64, 100000, Number(settings.videoLocalWidth) || 832);
-      const vh = clamp(args.height, 64, 100000, Number(settings.videoLocalHeight) || 480);
-      const vfps = clamp(args.fps, 1, 240, Number(settings.videoLocalFps) || 16);
-      const seconds = clamp(args.duration, 0.2, 600, 2.06);
+      // 本地扩散也要守用户在设置里定下的上限，否则“最大宽高/最大帧率/最大时长”只对分镜成片生效。
+      const capW = Math.max(0, Number(settings.videoMaxWidth) || 0);
+      const capH = Math.max(0, Number(settings.videoMaxHeight) || 0);
+      const capFps = Math.max(0, Number(settings.videoMaxFps) || 0);
+      const capDur = Math.max(0, Number(settings.videoMaxDuration) || 0);
+      const vw = clamp(args.width, 64, capW > 0 ? capW : 100000, Number(settings.videoLocalWidth) || 832);
+      const vh = clamp(args.height, 64, capH > 0 ? capH : 100000, Number(settings.videoLocalHeight) || 480);
+      const vfps = clamp(args.fps, 1, capFps > 0 ? capFps : 240, Number(settings.videoLocalFps) || 16);
+      const seconds = clamp(args.duration, 0.2, capDur > 0 ? capDur : 600, 2.06);
       const frames = args.frames || Math.round(seconds * vfps) + 1;
       const vr = await diffusion.generateVideo(settings, {
         prompt,
