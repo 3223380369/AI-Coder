@@ -11,9 +11,23 @@ const { newsItems } = require('./research-news');
 const renderFetch = require('./render-fetch');
 const pageDate = require('./page-date');
 
+// 需要真浏览器才能跑的搜索源（百度）从这里拿渲染能力。
+// 由主进程在启动时注入一次；没有注入时（纯命令行测试、无窗口环境），
+// 这类源会自己报“当前环境没有提供”，不会假装成功。
+let RENDER_PAGE = null;
+function configure(opts) {
+  const o = opts || {};
+  if (typeof o.renderPage === 'function') RENDER_PAGE = o.renderPage;
+  if (o.renderPage === null) RENDER_PAGE = null;
+}
+function rendererOf(opts) {
+  if (opts && typeof opts.renderPage === 'function') return opts.renderPage;
+  return RENDER_PAGE;
+}
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const SOURCE_NAMES = {
-  bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo', searxng: 'SearXNG',
+  bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo', searxng: 'SearXNG', baidu: '百度（真实渲染）',
   hn: 'Hacker News', stackoverflow: 'Stack Overflow', github: 'GitHub',
   arxiv: 'arXiv', semantic: 'Semantic Scholar', pubmed: 'PubMed', openalex: 'OpenAlex',
   api: '实时数据接口',
@@ -132,6 +146,26 @@ function recencyPenalty(it, profile) {
   return Math.min(10, Math.max(0, age - 730) * 0.01);
 }
 
+// 品牌首页和导航入口几乎不含知识：问「量化格式怎么选」，回来的是「DeepSeek 官网」
+// 「某某平台入口」，点开只有一句简介和下载按钮。这种页留着会让模型照着写成广告，
+// 所以只要用户不是专门在找这个官网，就往下压，把位置让给真有内容的文章。
+function brandHomepagePenalty(it, q) {
+  const title = String(it.title || '');
+  const path = (() => {
+    try { return decodeURIComponent(new URL(it.url).pathname).replace(/\/+$/, ''); } catch (_) { return ''; }
+  })();
+  // 目录层数：根路径是 0，/a/index.html 算 1
+  const depth = path.split('/').filter(Boolean).length;
+  const host = hostOf(it.url).toLowerCase().replace(/^www\./, '');
+  const ql = String(q || '').toLowerCase();
+  const named = host && (ql.includes(host) || ql.includes(host.split('.').slice(-2, -1)[0] || ''));
+  if (named) return 0;
+  let penalty = 0;
+  if (/官网|官方网站|官方首页|官网首页|官方入口|网址导航|网址大全/i.test(title) && depth === 0) penalty += 70;
+  if (/平台|中心|官网|入口|导航|大全|首页|客户端下载/i.test(title) && depth <= 1) penalty += 30;
+  return penalty;
+}
+
 function scoreItem(it, rank, settings, q, rawQ) {
   const base = authority(it.url, it.source || '');
   const points = Number(it.points) || 0;
@@ -155,7 +189,7 @@ function scoreItem(it, rank, settings, q, rawQ) {
   const officialBoost = docsIntent && (it.source === 'official-docs' || (it.official && /^docs\./i.test(hostOf(it.url)))) ? 42 : 0;
   const farmPenalty = docsIntent && isContentFarm(it.url) ? 55 : 0;
   const entityPenalty = hasPrimaryEntity(it, q) ? 0 : 45;
-  return base + pointsBonus + projectBoost + nameHit + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - agePenalty + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty;
+  return base + pointsBonus + projectBoost + nameHit + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - agePenalty + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty - brandHomepagePenalty(it, q);
 }
 
 // 问题里点名的仓库是不是这一条。用来把“真身仓库”顶到最前面。
@@ -188,7 +222,7 @@ async function search(question, opts) {
   const source = (opts && (opts.source || opts.engine)) || 'bing';
   const raw = String(question || '').trim();
   const q = normalizeQuery(raw);
-  const items = await searchSource(source, q, 1, opts || {});
+  const items = await searchSource(source, q, 1, Object.assign({}, opts || {}, { renderPage: rendererOf(opts) }));
   return { engine: source, query: q, items };
 }
 
@@ -479,6 +513,14 @@ async function collect(question, opts) {
   const searxngReady = sources.includes('searxng') && String(settings.searxngUrl || '').trim();
   if (!searxngReady) sources = sources.filter(s => s !== 'searxng');
   if (searxngReady) sources = sources.filter(s => !['bing', 'so', 'ddg'].includes(s));
+  // 百度是本版新增的中文主力通道：老用户的配置里没有这一项，按默认开关补上，
+  // 免得改了代码却只有新装的人能用。用户在设置里关掉（记成 false）就不再补。
+  // 注意要放在 SearXNG 判定之后：设置里勾着 SearXNG 却没填地址时，
+  // 它会被过滤掉，这时百度更应该补上，否则中文搜索就真没通道了。
+  if (!opts.financeOnly && settings.renderSearchBaidu !== false && rendererOf(opts)
+    && !searxngReady && !sources.includes('baidu')) {
+    sources = ['baidu'].concat(sources);
+  }
   const pages = Math.max(1, Number(opts.pages || settings.searchPages) || 2);
   const maxPages = Math.max(1, Number(opts.maxPages) || 6);
   // 预算 0 表示不限制（用户明确选“不截断”时不再兜底成固定值）；没传或负数才用默认。
@@ -492,7 +534,7 @@ async function collect(question, opts) {
   if (!opts.financeOnly) for (const source of sources) {
     for (let page = 1; page <= pages; page++) {
       const t0 = Date.now();
-      tasks.push(searchSource(source, q, page, { fetchText: opts.fetchText, settings }).then(list => {
+      tasks.push(searchSource(source, q, page, { fetchText: opts.fetchText, settings, renderPage: rendererOf(opts) }).then(list => {
         const st = ledger.sources[source] || (ledger.sources[source] = { ok: false, count: 0, ms: 0, error: '' });
         st.ok = true; st.count += list.length; st.ms = Math.max(st.ms, Date.now() - t0);
         return list.map((it, i) => Object.assign(cleanItem(it), { source, page, rank: i }));
@@ -518,7 +560,7 @@ async function collect(question, opts) {
     const fallback = ['bing', 'ddg'];
     const fb = await Promise.all(fallback.map(async s => {
       try {
-        const list = await searchSource(s, q, 1, { fetchText: opts.fetchText, settings });
+        const list = await searchSource(s, q, 1, { fetchText: opts.fetchText, settings, renderPage: rendererOf(opts) });
         ledger.sources[s] = ledger.sources[s] || { ok: true, count: 0, ms: 0, error: '' };
         ledger.sources[s].ok = true; ledger.sources[s].count += list.length;
         ledger.issues.push('SearXNG 无结果，已回退 ' + SOURCE_NAMES[s]);
@@ -739,7 +781,7 @@ async function searchHealth(q, opts) {
   await Promise.all(sources.map(async source => {
     const t0 = Date.now();
     try {
-      const list = await searchSource(source, q, 1, opts);
+      const list = await searchSource(source, q, 1, Object.assign({}, opts, { renderPage: rendererOf(opts) }));
       out.push({ source, name: SOURCE_NAMES[source], ok: list.length > 0, count: list.length, ms: Date.now() - t0, sample: list[0] ? list[0].title : '', error: '' });
     } catch (err) {
       out.push({ source, name: SOURCE_NAMES[source], ok: false, count: 0, ms: Date.now() - t0, sample: '', error: err.message });
@@ -934,6 +976,7 @@ function appendLedger(dir, record) {
 
 module.exports = {
   UA, ALL_SOURCES, DEFAULT_SOURCES, SOURCE_NAMES,
+  configure,
   normalizeQuery,
   search, searchUrl, collect, searchHealth, searchSource, sourceBlock, sourceAllowedForQuery,
   queryEntities, hasPrimaryEntity, isContentFarm, scoreItem, projectNameHits,

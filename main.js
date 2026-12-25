@@ -16,6 +16,7 @@ const thinking = require('./core/thinking');
 const auxModel = require('./core/auxmodel');
 const mcp = require('./core/mcp');
 const research = require('./core/research');
+const browserSearch = require('./main/browser-search');
 const deepResearch = require('./tools/deep_research');
 const kb = require('./core/kb');
 const intent = require('./core/intent');
@@ -1191,6 +1192,13 @@ app.whenReady().then(async () => {
   } catch (e) {
     // 收据只是诊断用途，初始化失败不能连累窗口起不来
     console.error('[receipts]', e.message);
+  }
+  // 百度搜索要真渲染页面，把「开一个隐藏窗口把页面跑一遍」的能力交给研究模块。
+  // 没有这一层，百度通道只会老实说自己跑不了，不会拿假结果充数。
+  try {
+    research.configure({ renderPage: browserSearch.renderPage });
+  } catch (e) {
+    console.error('[browser-search]', e.message);
   }
   // MCP 工具审批：第三方服务器挂进来的工具默认不可静默调用，按项目记住用户的选择。
   try {

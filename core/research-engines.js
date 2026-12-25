@@ -1,6 +1,6 @@
 'use strict';
 
-const { stripHtml, cleanUrl, searchUrl, bingHtmlUrl } = require('./research-text');
+const { stripHtml, cleanUrl, searchUrl, bingHtmlUrl, queryTerms, offTopic } = require('./research-text');
 const pageDate = require('./page-date');
 
 // 搜索结果里常带一个日期：既有“2026年12月20日”这种绝对写法，也有“3 天前”这种相对写法。
@@ -116,16 +116,67 @@ function simplifyCn(q) {
   return s;
 }
 
+// 中文问句压成搜索词。搜索引擎是按词匹配的，不按句子理解：
+// 把「本地大模型 量化格式怎么选 对速度影响」整句丢给必应，它会只盯住「本地」两个字，
+// 回来一堆「本地宝」「本地百科」「本地天气」；换成「本地大模型 量化格式 速度」就正常了。
+// 做法是先把问句按标点切成短块，每块掐掉疑问尾巴和介词头，再挑信息量最大的几块拼起来。
+const CN_SPLIT = /[，,。、；;：:！!？?（）()\[\]「」“”"'\/\\|]/;
+const CN_TAIL = /(怎么选|如何选|怎么样|怎么办|怎么做|好不好|行不行|可以吗|对不对|的影响|有何影响|区别在哪|有何区别|哪个好|有哪些|是什么|为什么|的原理)$/;
+const CN_HEAD = /^(对|和|跟|与|在|把|给|用|从|向|关于|请问|帮我|我想|我要|想要|如何|怎么|怎样)/;
+
+function queryVariants(q) {
+  const s = String(q || '').trim();
+  if (!s) return [''];
+  if (!/[\u4e00-\u9fa5]/.test(s)) return [s];
+  const out = [];
+  const chunks = s.split(CN_SPLIT).map(x => x.trim()).filter(Boolean);
+  const cores = [];
+  for (const c of chunks) {
+    let w = c.replace(CN_TAIL, '').replace(CN_HEAD, '').trim();
+    w = w.replace(/[的了吗呢吧啊呀]$/, '').trim();
+    if (w.length >= 2) cores.push(w);
+  }
+  // 长的块信息量大，优先留；最多三块，再多搜索引擎也拼不到一起
+  const picked = cores.slice().sort((a, b) => b.length - a.length).slice(0, 3);
+  if (picked.length) {
+    const key = picked.join(' ');
+    if (key && key !== s && key.length >= 3) out.push(key);
+  }
+  const simp = simplifyCn(s);
+  if (simp && !out.includes(simp)) out.push(simp);
+  if (!out.includes(s)) out.push(s);
+  return out.slice(0, 3);
+}
+
+// 一批结果里有没有一条是真沾题的：沾一条就算这个查询可用，整批跑题就换下一个说法。
+function hasRelated(list, q) {
+  const arr = Array.isArray(list) ? list : [];
+  if (!arr.length) return false;
+  const terms = queryTerms(q);
+  for (const it of arr) {
+    if (!it) continue;
+    if (!terms.length) return true;
+    if (!offTopic(it, q)) return true;
+  }
+  return false;
+}
+
 // 中文查询先精简再搜；精简后没结果就退回原句，保证不比原来差。
 function withCnSimplify(searchFn) {
   return async function (q, page, opts) {
-    const simp = simplifyCn(q);
-    if (!simp) return await searchFn(q, page, opts);
-    try {
-      const list = await searchFn(simp, page, opts);
-      if (list && list.length) return list;
-    } catch (_) {}
-    return await searchFn(q, page, opts);
+    const cands = queryVariants(q);
+    let fallback = null;
+    for (const c of cands) {
+      try {
+        const list = await searchFn(c, page, opts);
+        if (list && list.length) {
+          if (!fallback) fallback = list;
+          // 只要有一档搜回来的东西真沾题，立刻收手，不再多打一遍接口
+          if (hasRelated(list, q)) return list;
+        }
+      } catch (_) {}
+    }
+    return fallback || [];
   };
 }
 
@@ -489,7 +540,36 @@ async function searchSearxng(q, page, opts) {
   }));
 }
 
-const SEARCHERS = { bing: withCnSimplify(searchBing), so: withCnSimplify(search360), ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
+const { searchBaidu } = require('./browser-search');
+
+// 百度走真渲染，能听懂长句，所以以前直接把整句喂进去。问题是整句里夹着
+// 「请联网查一下」「回答时给出引用来源」这种指挥语时，百度会盯住「引用来源」搜，
+// 回来一整页讲 RAG 引用的文章。改成先用核心词搜，跑题再退到原句，最多两档，
+// 因为一次真渲染要四秒左右，档位多了用户就等着看转圈。
+async function searchBaiduSmart(q, page, opts) {
+  const cands = queryVariants(q);
+  if (!cands.length) return searchBaidu(q, page, opts);
+  let firstErr = null;
+  let fallback = null;
+  for (let i = 0; i < Math.min(2, cands.length); i++) {
+    try {
+      const list = await searchBaidu(cands[i], page, opts);
+      if (list && list.length) {
+        if (!fallback) fallback = list;
+        if (hasRelated(list, q)) return list;
+      }
+    } catch (e) {
+      if (!firstErr) firstErr = e;
+    }
+  }
+  if (fallback) return fallback;
+  if (firstErr) throw firstErr;
+  return [];
+}
+
+// 百度走真渲染，不再做「查询压缩再搜」——它能听懂长句，压过反而丢信息。
+// 其余中文源继续用压缩策略：它们只认词，整句会跑偏。
+const SEARCHERS = { baidu: searchBaiduSmart, bing: withCnSimplify(searchBing), so: withCnSimplify(search360), ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
 
 // 通道级冷却：某个源刚刚超时或被限流，同一轮不要拿它再试一遍。
 // ddg 在本机走不通时，每页要等 9 秒 ×2，3 页就是半分钟，用户只会觉得程序卡死。
@@ -527,4 +607,4 @@ async function searchSource(source, q, page, opts) {
   }
 }
 
-module.exports = { SEARCHERS, searchSource };
+module.exports = { SEARCHERS, searchSource, queryVariants, hasRelated };
