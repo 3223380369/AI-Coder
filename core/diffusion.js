@@ -171,7 +171,7 @@ function buildVideoArgs(settings, args, st, outFile) {
   const height = Math.max(64, intArg(args.height, Number(s.videoLocalHeight) || 480));
   const frames = normalizeVideoFrames(args.frames || args.video_frames || s.videoLocalFrames || 33);
   const fps = Math.max(1, intArg(args.fps, Number(s.videoLocalFps) || 16));
-  const steps = Math.max(1, intArg(args.steps, Number(s.videoLocalSteps) || 20));
+  const steps = Math.max(1, intArg(args.steps, 0) || Number(s.videoLocalSteps) || 20);
   const seed = Number.isFinite(Number(args.seed)) ? Number(args.seed) : -1;
   const cfg = Number(args.cfg || s.videoLocalCfg || 0);
   const backend = String(s.videoLocalBackend || s.imageLocalBackend || 'auto').toLowerCase();
