@@ -411,6 +411,66 @@ $('#btnMcpProbe') && $('#btnMcpProbe').addEventListener('click', async () => {
     btn.disabled = false;
   }
 });
+// ---- 环境自检：逐项查真实文件与真实命令，能补的补，补不了的写清怎么装 ----
+function renderEnvReport(r) {
+  const box = $('#envCheckBox');
+  const at = $('#envCheckAt');
+  if (!box) return;
+  if (!r || r.error) { box.textContent = '× 自检失败：' + ((r && r.error) || '未知原因'); return; }
+  const lines = [];
+  for (const it of r.items || []) {
+    const mark = it.ok === true ? '✓' : (it.ok === false ? '×' : '·');
+    let line = mark + ' ' + it.name + '（' + it.feature + '）';
+    if (it.ok === false) line += '\n    影响：这件东西用不上，相关功能会报错。怎么补：' + it.how;
+    else if (it.detail && it.detail !== '需要点「立即自检」才会真去探') line += '：' + String(it.detail).slice(0, 90);
+    if (it.extra) line += '\n    说明：' + it.extra;
+    lines.push(line);
+  }
+  box.textContent = lines.join('\n');
+  if (at) at.textContent = '上次自检：' + new Date(r.at || Date.now()).toLocaleString('zh-CN');
+}
+
+$('#btnEnvCheck') && $('#btnEnvCheck').addEventListener('click', async () => {
+  const box = $('#envCheckBox');
+  if (box) box.textContent = '正在逐项检查……容器和显卡驱动会真的调命令，等几秒。';
+  try { renderEnvReport(await api.invoke('env:check', {})); }
+  catch (e) { if (box) box.textContent = '× 自检失败：' + e.message; }
+});
+
+$('#btnEnvRepairAll') && $('#btnEnvRepairAll').addEventListener('click', async () => {
+  const box = $('#envCheckBox');
+  let r;
+  try { r = await api.invoke('env:check', {}); } catch (e) { if (box) box.textContent = '× 自检失败：' + e.message; return; }
+  const all = (r && r.items) || [];
+  const todo = all.filter(x => x.ok === false && x.fix === 'download');
+  const manual = all.filter(x => x.ok === false && x.fix !== 'download');
+  if (!todo.length) {
+    if (box) box.textContent = manual.length
+      ? '没有能自动补的项。需要手动装的：' + manual.map(x => x.name).join('、') + '\n' + manual.map(x => '· ' + x.name + '：' + x.how).join('\n')
+      : '所有能自动补的项都齐了。';
+    return;
+  }
+  const done = [];
+  for (const it of todo) {
+    if (box) box.textContent = '正在补：' + it.name + '……要联网下载，几十兆，别关窗口。';
+    let one;
+    try { one = await api.invoke('env:repair', it.id); } catch (e) { one = { ok: false, error: e.message }; }
+    done.push((one && one.ok ? '✓ ' : '× ') + it.name + (one && one.ok ? ' 已补好并登记' : '：' + ((one && (one.error || one.hint)) || '失败')));
+  }
+  if (manual.length) done.push('', '还需要手动装：' + manual.map(x => x.name).join('、'));
+  if (box) box.textContent = done.join('\n') + '\n\n补完重新点「立即自检」复核一遍。';
+});
+
+// 启动九秒后主进程会推一次快速自检结果：缺东西就挂提示，不打断当前工作。
+api.on('env:report', (r) => {
+  if (!r || !r.items) return;
+  renderEnvReport(r);
+  const miss = (r.items || []).filter(x => x.ok === false);
+  if (miss.length && typeof window.toast === 'function') {
+    try { window.toast('环境自检发现 ' + miss.length + ' 项缺失，可在设置页「环境自检」里补齐'); } catch (_) {}
+  }
+});
+
 $('#btnModelEval').addEventListener('click', refreshModelProfile);
 
 // ---- 技能包：本地导入、启停、查看、导出、卸载 ----

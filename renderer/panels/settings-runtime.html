@@ -57,6 +57,16 @@
                 <div class="row"><label>系统提示词</label><textarea id="setSystem" rows="5"></textarea></div>
               </div>
 
+              <div class="setting-card" id="card-envcheck">
+                <div class="card-head"><h3>环境自检</h3><span class="muted">首次启动自动查一遍，缺什么补什么</span></div>
+                <div class="row">
+                  <button id="btnEnvCheck" class="small-btn">立即自检</button>
+                  <button id="btnEnvRepairAll" class="small-btn">一键补齐能自动补的</button>
+                  <span class="muted" id="envCheckAt">还没查过</span>
+                </div>
+                <div class="muted" id="envCheckBox" style="white-space:pre-wrap;line-height:1.9;font-size:12px">点「立即自检」会逐项检查：推理引擎、Python、Node、音视频内核、语音运行时、出图运行时、常用命令、语音识别模型，以及容器和显卡驱动。</div>
+              </div>
+
               <div class="setting-card" id="card-tools">
                 <div class="card-head"><h3>工具与动态参数</h3><span class="muted">bundle + 首次启动下载</span></div>
                 <div class="grid2">

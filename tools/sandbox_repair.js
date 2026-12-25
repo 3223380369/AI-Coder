@@ -35,7 +35,7 @@ module.exports = {
     for (const s of rep.steps) {
       lines.push((s.ok ? '  ✓ ' : '  ✗ ') + s.step + (s.out ? '：' + String(s.out).replace(/\s+/g, ' ').slice(0, 160) : ''));
     }
-    lines.push('守护进程：' + (rep.ok ? '已就绪' : '仍未就绪，容器执行暂时用不了'));
+    lines.push('守护进程：' + (rep.ok ? '已就绪' : (rep.missing ? '这台机器上还没有能用的容器发行版；不装它也能照常跑代码，只是少了一层隔离' : '仍未就绪，容器执行暂时用不了')));
 
     const wanted = Array.isArray(args && args.packages) ? args.packages.map(String).map(x => x.trim()).filter(Boolean) : [];
     const bad = wanted.filter(x => !safePkg(x));

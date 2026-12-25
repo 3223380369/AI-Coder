@@ -15,9 +15,13 @@ const stageGate = require('./stage-gate');
 const projectMemory = require('./project-memory');
 const designGuide = require('./design-guide');
 const translateTool = require('../tools/translate_text.js');
+const envCheck = require('./env-check');
 
 // 记录“同一次任务里同一个文件同一段被读了几次”，用来打断反复读同一个文件。
 const recentReads = new Map();
+// 记录“这个文件根本读不到”的次数。文件不存在时模型往往换个起始行号再试，
+// 一次几秒到几十秒，实测出现过同一个不存在的文件被连读 11 次。
+const fileFails = new Map();
 const sandbox = require('./sandbox');
 const memory = require('./memory');
 const intent = require('./intent');
@@ -102,14 +106,33 @@ async function execToolInner(tool, ctx) {
       const readKey = String(ctx.runId || '') + '|' + path.resolve(ws, rel) + '|' + String(tool.offset || 1);
       const readCount = (recentReads.get(readKey) || 0) + 1;
       recentReads.set(readKey, readCount);
-      if (readCount === 2) {
+      // 第 2 次起就不再回全文：以前只挡第 2 次，第 3 次以后又把整段塞回去，
+      // 于是出现过同一个文件连读 7 次、把上下文挤爆的情况。改成带一段开头内容，保证模型有料可用。
+      if (readCount >= 2) {
+        let head = '';
+        try { head = String(store.readFile(rel, ws)).slice(0, 300); } catch (_) { head = ''; }
         return {
           ok: true,
-          output: '[同一个文件这一段刚刚已经读过，内容和你上一次拿到的一样，直接接着用，别再重复读]\n文件：' + rel + '\n如果确实要找别的位置，请换一个起始行号。',
+          output: '[这个文件这一段已经读过了，不要再重复读，直接用你已经拿到的内容]\n文件：' + rel
+            + (head ? '\n开头内容：' + head : '')
+            + '\n如果确实要找别的位置，请换一个起始行号。',
           files: [rel],
         };
       }
-      const text = store.readFile(rel, ws);
+      const absRead = path.resolve(ws, rel);
+      const failKey = String(ctx.runId || '') + '|' + absRead;
+      if ((fileFails.get(failKey) || 0) >= 2) {
+        return { ok: false, output: '这个文件已经连续两次读不到，别再用不同起始行号重试了。请先用看目录确认它到底叫什么、在哪个文件夹；如果是要新建文件，直接用写文件。文件：' + rel };
+      }
+      let text;
+      try {
+        text = store.readFile(rel, ws);
+      } catch (e) {
+        const n = (fileFails.get(failKey) || 0) + 1;
+        fileFails.set(failKey, n);
+        return { ok: false, output: '读不到这个文件：' + rel + '（' + (e && e.message ? String(e.message).slice(0, 120) : '不存在或不可读') + '）。请先用看目录确认文件名，不要换行号反复重试。' };
+      }
+      fileFails.delete(failKey);
       const pageSetting = Number(settings.readPageChars);
       const pageCap = pageSetting > 0 && outCapSetting > 0
         ? Math.min(pageSetting, outCapSetting)
@@ -401,7 +424,9 @@ async function streamChat(opts) {
     // 让流式响应末尾多带一帧用量，界面才能显示真实的上下文占用，而不是一直靠估算。
     stream_options: { include_usage: true },
   };
-  if (Number(settings.maxTokens) > 0) body.max_tokens = Number(settings.maxTokens);
+  // 不设上限时也不能真的不设：模型一旦吐重复停不下来，一条消息就能生成二十分钟。
+  // 这里给一个够大的兜底值，正常回答远远用不到，只在模型失控时兜住。
+  body.max_tokens = Number(settings.maxTokens) > 0 ? Number(settings.maxTokens) : 16384;
   if (opts.tools && opts.tools.length) {
     body.tools = opts.tools;
     body.tool_choice = opts.toolChoice || 'auto';
@@ -605,6 +630,8 @@ async function runTurn(opts) {
   // 用户明确要求：界面上不出现英文工具名、英文参数名。
   // 界面侧已把工具标签换成中文，这里再约束模型自己的思考与回答文字。
   system += '\n\n写思考和回答时一律用中文白话：提到工具就写中文名（读文件、改文件、写文件、跑命令、跑测试、跑项目、联网搜索、读网页、电脑程序验收、安装包核验、网页截图、网页交互自测等），不要写英文工具名（如 read_file、edit_file、write_file、run_command、run_tests、web_search、read_url、app_verify、apk_check、web_shot、web_probe），也不要写 offset、limit、path 这类英文参数名，改用“从第几行开始”“只读几行”“文件路径”。';
+  // 本机真装了哪些命令，就告诉模型哪些；没装的不写，免得它去用一个不存在的命令。
+  system += envCheck.toolsPrompt(settings);
   if (hasVisionText) {
     system += '\n\n本轮图片附件已经由本地视觉模型完成识别，结果就在用户消息的「[图片内容]」段落里。直接依据这段文字回答；禁止调用 audio_transcribe、vision 或任何工具重复识别同一张图，禁止编造图片中不存在的文字。';
   }
@@ -694,7 +721,9 @@ async function runTurn(opts) {
     }
   }
   const stepSetting = Number(settings.agentSteps);
-  const maxSteps = stepSetting > 0 ? stepSetting : Number.MAX_SAFE_INTEGER;
+  // 设 0 表示不限步数，但也不能真的不限，否则模型可能在工具之间来回打转停不下来。
+  // 用一个远大于正常需求的上限兜底：正常任务十几步就结束，走到 300 步一定是出事了。
+  const maxSteps = stepSetting > 0 ? stepSetting : 300;
   const toolResultCap = Number(settings.toolOutputCap) > 0 ? Number(settings.toolOutputCap) : Number.MAX_SAFE_INTEGER;
   const collectedSources = [];
   const collectedLocalSources = [];

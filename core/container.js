@@ -86,6 +86,24 @@ async function ensureDockerd(distro) {
 // 检查顺序：防火墙工具在不在 → 后端是否兼容 → 容器解析地址 → 守护进程能不能应答。
 async function repairWsl(distro) {
   const steps = [];
+  // 先花几秒确认这台机器上到底有没有这个发行版。
+  // 没有就直接说清楚，不要每一步都等到超时，用户会以为程序卡死了。
+  let names = [];
+  try {
+    const list = await exec(WSL_EXE, ['-l', '-q'], 8000);
+    names = String(list.stdout || '').replace(/\0/g, '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  } catch (e) {
+    names = [];
+  }
+  const wanted = String(distro || '').trim().toLowerCase();
+  if (!names.some(n => n.toLowerCase() === wanted)) {
+    steps.push({
+      step: '查找容器发行版「' + distro + '」',
+      ok: false,
+      out: names.length ? '本机只有：' + names.join('、') : '本机没有安装任何 WSL 发行版',
+    });
+    return { ok: false, distro, steps, missing: true };
+  }
   const sh = async (label, cmd, timeoutMs) => {
     const r = await exec(WSL_EXE, ['-d', distro, '-u', 'root', '--exec', '/bin/bash', '-c', cmd], timeoutMs || 20000);
     steps.push({ step: label, ok: !!r.ok, out: String(r.stdout || r.stderr || '').trim().slice(0, 240) });

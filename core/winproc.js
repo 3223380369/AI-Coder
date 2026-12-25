@@ -55,6 +55,38 @@ function ensureWindowsEnv(env) {
       e.PATH = nodeDir + path.delimiter + e.PATH;
     }
   } catch (_) {}
+  // 内置一套 Unix 常用命令（cp、mv、rm、ls、cat、grep、sed、awk、tar、find…）：
+  // 模型写命令时习惯用这些，Windows 本来一条都没有，会一直报“不是内部或外部命令”。
+  // 与其每次现场翻译，不如把工具链直接配进运行环境，让命令原样能跑。
+  try {
+    const unixDir = path.join(__dirname, '..', 'runtime', 'busybox');
+    if (fs.existsSync(path.join(unixDir, 'cp.exe')) && !e.PATH.toLowerCase().includes(unixDir.toLowerCase())) {
+      e.PATH = unixDir + path.delimiter + e.PATH;
+    }
+  } catch (_) {}
+  // 外部常用工具（版本控制、代码搜索、按名找文件、结构化数据处理、压缩、
+  // 文档转换、包管理器等）各自一个子目录放着，全部加进 PATH。
+  // 这样模型写命令时不用关心它们在哪个文件夹，也不会因为同名文件互相覆盖。
+  try {
+    const toolsDir = path.join(__dirname, '..', 'runtime', 'tools');
+    if (fs.existsSync(toolsDir)) {
+      const add = [];
+      for (const d of fs.readdirSync(toolsDir, { withFileTypes: true })) {
+        if (!d.isDirectory() || d.name === '_pkg') continue;
+        const p = path.join(toolsDir, d.name);
+        add.push(p);
+        for (const sub of ['cmd', 'bin', path.join('mingw64', 'bin')]) {
+          const q = path.join(p, sub);
+          try { if (fs.existsSync(q)) add.push(q); } catch (_) {}
+        }
+      }
+      // 倒序插到最前面，最终顺序与 add 一致
+      for (let i = add.length - 1; i >= 0; i--) {
+        const p = add[i];
+        if (!e.PATH.toLowerCase().includes(p.toLowerCase())) e.PATH = p + path.delimiter + e.PATH;
+      }
+    }
+  } catch (_) {}
   return e;
 }
 

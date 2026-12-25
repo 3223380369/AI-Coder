@@ -26,7 +26,7 @@ function registerLocalApiIpc(deps) {
     if (getServer()) return { ok: true, port: store.getSettings().apiPort, host: store.getSettings().apiHost };
     const s = store.getSettings();
     const port = Number(s.apiPort) || 11434;
-    const host = s.apiHost || '0.0.0.0';
+    const host = s.apiHost || '127.0.0.1';
     // 只在本机回环监听时允许空令牌；一旦对局域网或全网开放，必须强制令牌。
     // 以前只要令牌为空就整段跳过校验，等于把模型接口公开给同网段的任何设备。
     const loopbackOnly = /^(127\.0\.0\.1|localhost|::1|\[::1\])$/i.test(String(host || '').trim());

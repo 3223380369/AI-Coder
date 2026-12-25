@@ -151,7 +151,20 @@ module.exports = {
           trusted = node.trusted;
         }
       } else if (lang === 'python') {
-        command = 'python ' + quote(file) + argText;
+        // 随程序带的是嵌入式 python，它的导入路径被 python312._pth 钉死，连脚本所在目录都不在里面，
+        // 环境变量也管不动它。所以这里用一段引导代码把工作区根塞进导入路径，再按原样执行用户脚本，
+        // 保证 import 同目录模块、require 风格的相对引用都能用。
+        const extraArgs = cappedArgs.map(a => "'" + String(a).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'").join(', ');
+        const boot = [
+          'import sys',
+          "sys.path.insert(0, r'" + ws + "')",
+          "p = r'" + file + "'",
+          'sys.argv = [p' + (extraArgs ? ', ' + extraArgs : '') + ']',
+          "g = {'__name__': '__main__', '__file__': p}",
+          "exec(compile(open(p, 'rb').read(), p, 'exec'), g)",
+        ].join('; ');
+        command = 'python -c ' + quote(boot);
+        env = { PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' };
       } else if (lang === 'pwsh') {
         command = 'pwsh -NoProfile -NonInteractive -File ' + quote(file) + argText;
       } else if (lang === 'bash') {

@@ -43,7 +43,7 @@ assert.ok(/主智能体/.test(md), '要带上模型建议');
 // ---- 界面与接线 ----
 assert.ok(/id="btnAcceptance"/.test(read('renderer/panels/settings-runtime.html')), '设置页要有生成本机验收报告的按钮');
 assert.ok(/app:acceptance/.test(read('main.js')), '主进程要注册验收通道');
-assert.ok(/app:acceptance/.test(read('renderer/app.js')), '界面要调用验收通道');
+assert.ok(/app:acceptance/.test(read('renderer/modules/settings-panel.js')), '设置面板要调用验收通道');
 assert.ok(/acceptance\.save/.test(read('main.js')), '验收要真落盘报告');
 
 // ---- 预览内联 ----

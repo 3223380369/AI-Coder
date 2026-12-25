@@ -56,8 +56,48 @@ async function runJs(code, cwd, timeout) {
   return r;
 }
 
+// 模型是从 Linux 世界学来的，动不动就写 cp / mv / rm / cat / ls。
+// 这些在 Windows 的 cmd 里根本不存在，跑一次就报「'cp' 不是内部或外部命令」，
+// 然后模型换个说法再试，白白烧掉几分钟。这里把最常见的那几条直接翻成 Windows 等价命令。
+// 只在“整条命令就是这一条、没有管道/串联/重定向”时才翻译，避免把复杂命令改坏。
+const UNIX_MAP = [
+  [/^cp\s+-[a-z]*[rR][a-z]*\s+(.+)$/i, 'xcopy /E /I /Y $1'],
+  [/^cp\s+(.+)$/i, 'copy /Y $1'],
+  [/^mv\s+(.+)$/i, 'move /Y $1'],
+  [/^rm\s+-[a-z]*[rR][a-z]*\s+(.+)$/i, 'rmdir /S /Q $1'],
+  [/^rm\s+-[a-z]+\s+(.+)$/i, 'del /Q $1'],
+  [/^mkdir\s+-p\s+(.+)$/i, 'mkdir $1'],
+  [/^cat\s+(.+)$/i, 'type $1'],
+  [/^ls(\s+-\S+)+$/i, 'dir'],
+  [/^ls(\s+[^|&>]*)?$/i, 'dir$1'],
+  [/^pwd$/i, 'cd'],
+  [/^which\s+(.+)$/i, 'where $1'],
+  [/^touch\s+(.+)$/i, 'type nul > $1'],
+];
+
+function hasRealUnixTools() {
+  try {
+    return fs.existsSync(path.join(__dirname, '..', 'runtime', 'busybox', 'cp.exe'));
+  } catch (_) { return false; }
+}
+
+function translateUnix(cmd) {
+  const s = String(cmd || '').trim();
+  if (!s) return s;
+  // 随程序内置的那套 Unix 命令（runtime/busybox）已经在 PATH 里，cp/mv/rm 原样就能跑，
+  // 这时绝不能改写：把 cp -r 改成 copy /Y 反而丢掉递归语义。翻译只作为没有工具链时的兜底。
+  if (hasRealUnixTools()) return s;
+  // 有管道、串联、重定向、分号就原样交给 cmd，别自作聪明。
+  if (/[|&;<>]/.test(s)) return s;
+  for (const [re, to] of UNIX_MAP) {
+    if (re.test(s)) return s.replace(re, to);
+  }
+  return s;
+}
+
 async function runCommand(cmd, cwd, timeout, opts) {
-  const guard = guardCommand(cmd, cwd, opts || {});
+  const finalCmd = translateUnix(cmd);
+  const guard = guardCommand(finalCmd, cwd, opts || {});
   if (!guard.ok) return { ok: false, code: -1, output: guard.error };
   return new Promise((resolve) => {
     // cmd /s /c 会剥掉最外层一对引号；把整条命令再包一层并禁止 Node 二次转义，
@@ -80,7 +120,17 @@ async function runCommand(cmd, cwd, timeout, opts) {
     child.on('error', e => { err += '\n' + e.message; });
     child.on('close', code => {
       clearTimeout(timer);
-      resolve({ ok: code === 0, code, output: (out + (err ? '\n[stderr]\n' + err : '')).trim() });
+      // 翻译过就说明白，否则模型以为自己写的 cp 真跑成功了，下次继续写 cp。
+      const note = finalCmd !== String(cmd || '').trim()
+        ? '[已把 ' + String(cmd || '').trim().split(/\s+/)[0] + ' 换成 Windows 等价命令执行：' + finalCmd + ']\n'
+        : '';
+      const body = (note + out + (err ? '\n[stderr]\n' + err : '')).trim();
+      // 命令没成功又一个字都没有，模型会以为“跑完了没事”，必须明确告诉它退出码
+      resolve({
+        ok: code === 0,
+        code,
+        output: body || ('（这条命令没有任何输出' + (code === 0 ? '' : '，退出码 ' + code + '，很可能是命令不认识这个参数或没找到内容') + '）'),
+      });
     });
   });
 }
@@ -125,4 +175,4 @@ function guardCommand(cmd, cwd, opts) {
   return { ok: true, command };
 }
 
-module.exports = { runJs, runCommand, runNodeFile, guardCommand };
+module.exports = { runJs, runCommand, runNodeFile, guardCommand, translateUnix };

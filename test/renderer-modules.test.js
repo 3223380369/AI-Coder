@@ -183,7 +183,7 @@ const flow = flowWin.createChatFlow({
   refreshSessionSidebar: () => {},
   isRemoteActive: () => false,
 });
-assert.deepStrictEqual(Object.keys(flow).sort(), ['clearChat', 'handleEvent', 'newChat', 'renderWelcome', 'retryMessage', 'send']);
+assert.deepStrictEqual(Object.keys(flow).sort(), ['clearChat', 'handleEvent', 'newChat', 'renderWelcome', 'retryMessage', 'send', 'stopStreaming']);
 for (const fn of Object.values(flow)) assert.strictEqual(typeof fn, 'function');
 assert.strictEqual(flow.handleEvent({ id: 'missing', type: 'delta', text: 'x' }), undefined, '未知流事件应安全忽略');
 

@@ -56,7 +56,7 @@ assert.ok(supervisorSrc.includes('ELECTRON_RUN_AS_NODE'), '看门进程未用 EL
 assert.ok(supervisorSrc.includes('detached: true') && supervisorSrc.includes('unref()'), '看门进程必须脱离主进程');
 const watchdogSrc = fs.readFileSync(path.join(root, 'core', 'engine-watchdog.js'), 'utf8');
 assert.ok(!/require\(['"]electron['"]\)/.test(watchdogSrc), '看门脚本不能依赖 electron');
-assert.ok(watchdogSrc.includes('ParentProcessId') && watchdogSrc.includes('alive(row.ppid)'), '看门脚本必须按父进程存活判断');
+assert.ok(/alive\(\s*parentPid\s*\)/.test(watchdogSrc), '看门脚本必须按父进程存活判断');
 const supervisor = require('../core/engine-supervisor');
 assert.strictEqual(supervisor.start([]), false, '没有运行时目录时不能启动看门进程');
 const mainSrc = fs.readFileSync(path.join(root, 'main.js'), 'utf8');

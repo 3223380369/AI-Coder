@@ -321,7 +321,7 @@ const DEFAULTS = {
   tts: false,
   localApi: false,
   apiPort: 11434,
-  apiHost: '0.0.0.0',
+  apiHost: '127.0.0.1',
   apiToken: '',
   theme: 'dark',
   showThinking: true,

@@ -49,6 +49,7 @@ const registerMediaIpc = require('./main/ipc/media');
 const registerDialogsIpc = require('./main/ipc/dialogs');
 const { registerModelsIpc } = require('./main/ipc/models');
 const registerSystemIpc = require('./main/ipc/system');
+const registerEnvIpc = require('./main/ipc/env');
 const registerPanelsIpc = require('./main/ipc/panels');
 const registerCheckpointsIpc = require('./main/ipc/checkpoints');
 const registerReceiptsIpc = require('./main/ipc/receipts');
@@ -1079,6 +1080,7 @@ function registerIpc() {
   });
 
   registerSystemIpc({ ipcMain, shell, clipboard, adblock });
+  registerEnvIpc({ ipcMain, store, getWin: () => win });
   registerPanelsIpc({ ipcMain, root: __dirname });
   registerCheckpointsIpc({ ipcMain });
   registerReceiptsIpc({ ipcMain });
