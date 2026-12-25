@@ -47,6 +47,13 @@ assert.ok(browserSearch.baiduUrl('测试', 1).includes('wd='), '第一页要带�
 assert.ok(!browserSearch.baiduUrl('测试', 1).includes('pn='), '第一页不该带偏移');
 assert.ok(browserSearch.baiduUrl('测试', 3).includes('pn=20'), '第三页偏移应是 20');
 
+// 360 必须打手机版入口：电脑版对无痕浏览器直接回“访问异常页面”，实测两种 UA 都不行
+assert.ok(browserSearch.soMobileUrl('测试', 1).startsWith('https://m.so.com/s?q='), '360 要走手机版入口');
+assert.ok(!browserSearch.soMobileUrl('测试', 1).includes('pn='), '360 第一页不该带偏移');
+assert.ok(browserSearch.soMobileUrl('测试', 2).includes('pn=10'), '360 第二页偏移应是 10');
+assert.ok(browserSearch.SO_EXTRACT_SCRIPT.includes('r-results'), '360 抽取要认它自己的结果容器');
+assert.ok(browserSearch.SO_EXTRACT_SCRIPT.includes('jump'), '360 的手机版链接是跳转壳，要就地解出真地址');
+
 // ---- 四、没有浏览器引擎时要明确报错，不能假装成功 ----
 // 这是关键：命令行环境没有窗口，这条通道必须自报家门，而不是静默返回空。
 (async () => {
@@ -56,6 +63,13 @@ assert.ok(browserSearch.baiduUrl('测试', 3).includes('pn=20'), '第三页偏�
       await browserSearch.searchBaidu('随便问问', 1, {});
     } catch (e) { failed = String(e && e.message || e); }
     assert.ok(/需要程序自带的浏览器引擎/.test(failed), '没有渲染能力时要给出明确原因，实际：' + failed);
+
+    // 360 手机版同理：没有渲染能力要自己说清楚，不能装成“搜过了没结果”
+    let failed360 = '';
+    try {
+      await browserSearch.searchSoMobile('随便问问', 1, {});
+    } catch (e) { failed360 = String(e && e.message || e); }
+    assert.ok(/需要程序自带的浏览器引擎/.test(failed360), '360 通道没有渲染能力也要明说，实际：' + failed360);
 
     // ---- 五、接线检查：主进程注入了渲染能力，设置里有开关 ----
     const main = read('main.js');

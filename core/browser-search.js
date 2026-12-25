@@ -109,4 +109,59 @@ async function searchBaidu(q, page, opts) {
   return normalizeRows(list, q);
 }
 
-module.exports = { searchBaidu, baiduUrl, normalizeRows, resolveRealUrl, BAIDU_EXTRACT_SCRIPT };
+// 360 的电脑版搜索页对无痕浏览器直接给“访问异常页面”，换个 UA 也没用（实测两种都试过）。
+// 手机版 m.so.com 不做这层拦截，结果和电脑版是同一份索引，中文问句答得比必应准得多。
+// 它的每条结果都包在 .r-results 里，链接是 m.so.com/jump?u=<编码后的真地址>，
+// 真地址就在 u 参数里，页面脚本直接解码，不用再发一次请求去问跳转目标。
+const SO_EXTRACT_SCRIPT = `(() => {
+  const out = [];
+  const seen = new Set();
+  const noise = /相关推荐|其他人还搜|其他人还在搜|大家都在搜|热搜|相关搜索|换一换|广告/;
+  document.querySelectorAll('.r-results').forEach(el => {
+    const cls = String(el.className || '');
+    if (/rel-rec|mohe-cool|g-card/.test(cls)) return;
+    const h3 = el.querySelector('h3');
+    if (!h3) return;
+    const a = h3.querySelector('a') || el.querySelector('a');
+    if (!a) return;
+    const title = String(h3.innerText || h3.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (!title || noise.test(title)) return;
+    let href = a.href || '';
+    let real = '';
+    try {
+      const u = new URL(href);
+      if (/m\\.so\\.com$/.test(u.hostname) && /\\/jump/.test(u.pathname)) {
+        real = u.searchParams.get('u') || '';
+      }
+    } catch (_) {}
+    if (!real || !/^https?:/i.test(real)) real = href;
+    if (!/^https?:/i.test(real)) return;
+    if (seen.has(real)) return;
+    seen.add(real);
+    const body = String(el.innerText || el.textContent || '').replace(/\\s+/g, ' ');
+    let sn = body.replace(title, '').replace(/^[\\s\\-|·:：]+/, '').trim().slice(0, 220);
+    out.push({ title: title, url: real, real: real, snippet: sn });
+  });
+  return out.slice(0, 12);
+})()`;
+
+function soMobileUrl(q, page) {
+  const p = Math.max(1, Number(page) || 1);
+  // 手机版分页参数是 pn，步长 10，与电脑版一致
+  return 'https://m.so.com/s?q=' + encodeURIComponent(String(q || '')) + (p > 1 ? '&pn=' + ((p - 1) * 10) : '');
+}
+
+async function searchSoMobile(q, page, opts) {
+  const o = opts || {};
+  if (typeof o.renderPage !== 'function') {
+    throw new Error('360 手机版通道需要程序自带的浏览器引擎，当前环境没有提供');
+  }
+  await throttle();
+  const rows = await o.renderPage(soMobileUrl(q, page), SO_EXTRACT_SCRIPT, { timeoutMs: 20000, waitMs: 1600 });
+  return normalizeRows(Array.isArray(rows) ? rows : [], q);
+}
+
+module.exports = {
+  searchBaidu, baiduUrl, searchSoMobile, soMobileUrl,
+  normalizeRows, resolveRealUrl, BAIDU_EXTRACT_SCRIPT, SO_EXTRACT_SCRIPT,
+};

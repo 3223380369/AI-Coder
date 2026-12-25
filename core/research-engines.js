@@ -2,6 +2,7 @@
 
 const { stripHtml, cleanUrl, searchUrl, bingHtmlUrl, queryTerms, offTopic } = require('./research-text');
 const pageDate = require('./page-date');
+const browserSearch = require('./browser-search');
 
 // 搜索结果里常带一个日期：既有“2026年12月20日”这种绝对写法，也有“3 天前”这种相对写法。
 // 相对写法要就地换算成具体日期，否则后面判断新旧时没法比。
@@ -567,9 +568,39 @@ async function searchBaiduSmart(q, page, opts) {
   return [];
 }
 
+// 360 三种入口实测差别很大：电脑版静态页能抓但结果跑题，电脑版渲染页直接被判
+// “访问异常页面”，只有手机版 m.so.com 渲染出来既干净又对口。所以 so 通道反过来：
+// 有渲染能力就先走手机版，拿不到再退回原来的静态抓取，两边都不通才报错。
+const search360Cn = withCnSimplify(search360);
+
+async function searchSoSmart(q, page, opts) {
+  const o = opts || {};
+  if (typeof o.renderPage !== 'function') return search360Cn(q, page, o);
+  // 一次渲染三秒左右，档位控制在两档：先用核心词，拿不到成规模的结果再用原句。
+  const cands = queryVariants(q);
+  let best = null;
+  let firstErr = null;
+  for (let i = 0; i < Math.min(2, cands.length); i++) {
+    try {
+      const list = await browserSearch.searchSoMobile(cands[i], page, o);
+      if (list && list.length) {
+        if (!best || list.length > best.length) best = list;
+        if (list.length >= 3) return list;
+      }
+    } catch (e) { if (!firstErr) firstErr = e; }
+  }
+  if (best && best.length >= 2) return best;
+  // 手机版只给了一两条，或者干脆没给，就用老的静态抓取补一补，别让这条通道白占位。
+  const stat = await search360Cn(q, page, o).catch(() => []);
+  if (best && best.length) return best.concat(stat).slice(0, 12);
+  if (stat && stat.length) return stat;
+  if (firstErr) throw firstErr;
+  return [];
+}
+
 // 百度走真渲染，不再做「查询压缩再搜」——它能听懂长句，压过反而丢信息。
 // 其余中文源继续用压缩策略：它们只认词，整句会跑偏。
-const SEARCHERS = { baidu: searchBaiduSmart, bing: withCnSimplify(searchBing), so: withCnSimplify(search360), ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
+const SEARCHERS = { baidu: searchBaiduSmart, bing: withCnSimplify(searchBing), so: searchSoSmart, ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
 
 // 通道级冷却：某个源刚刚超时或被限流，同一轮不要拿它再试一遍。
 // ddg 在本机走不通时，每页要等 9 秒 ×2，3 页就是半分钟，用户只会觉得程序卡死。

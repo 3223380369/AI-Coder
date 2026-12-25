@@ -162,7 +162,10 @@ function brandHomepagePenalty(it, q) {
   if (named) return 0;
   let penalty = 0;
   if (/官网|官方网站|官方首页|官网首页|官方入口|网址导航|网址大全/i.test(title) && depth === 0) penalty += 70;
-  if (/平台|中心|官网|入口|导航|大全|首页|客户端下载/i.test(title) && depth <= 1) penalty += 30;
+  // 「豆包 - 字节跳动AI智能助手入口」这类导航页标题里必定带“入口/官网/导航”，
+  // 但正文也只有一句简介和下载按钮，留着就是给模型准备广告素材。
+  // 目录深度放到 2，是为了覆盖 aigc.cn/doubaoai/index.html 这种一层目录的落地页。
+  if (/官网|官方网站|官方入口|入口|导航|网址大全|客户端下载/i.test(title) && depth <= 2) penalty += 30;
   return penalty;
 }
 
