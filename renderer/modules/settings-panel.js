@@ -442,6 +442,35 @@ $('#btnEnvCheck') && $('#btnEnvCheck').addEventListener('click', async () => {
   catch (e) { if (box) box.textContent = '× 自检失败：' + e.message; }
 });
 
+// 检查更新：只查版本号，查到新版给个下载地址，不自动下载、不自动安装。
+$('#btnUpdateCheck') && $('#btnUpdateCheck').addEventListener('click', async () => {
+  const box = $('#updateResult');
+  if (box) box.textContent = '正在问更新服务器……';
+  let r;
+  try { r = await api.invoke('update:check'); } catch (e) { r = { ok: false, error: e.message }; }
+  if (!r || !r.ok) {
+    if (box) box.textContent = '× ' + ((r && r.error) || '没查到，可能是网络不通');
+    return;
+  }
+  if (r.same) {
+    if (box) box.textContent = '✓ 已经是最新版（' + r.latest + '），不用动。';
+    return;
+  }
+  if (r.newer) {
+    if (box) box.textContent = '有新版本 ' + r.latest + '（你现在 ' + r.current + '）。点这里下载：' + (r.url || '');
+    if (r.url) {
+      const a = document.createElement('a');
+      a.href = '#';
+      a.textContent = '打开下载页';
+      a.style.marginLeft = '6px';
+      a.addEventListener('click', (ev) => { ev.preventDefault(); api.invoke('update:open', r.url); });
+      if (box) { box.textContent = '有新版本 ' + r.latest + '（你现在 ' + r.current + '）。'; box.appendChild(a); }
+    }
+    return;
+  }
+  if (box) box.textContent = '服务器上的版本（' + r.latest + '）比你现在这个还旧，不用更新。';
+});
+
 $('#btnEnvRepairAll') && $('#btnEnvRepairAll').addEventListener('click', async () => {
   const box = $('#envCheckBox');
   let r;
