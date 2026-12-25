@@ -595,7 +595,7 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('settings:get', () => store.getSettings());
+  ipcMain.handle('settings:get', () => store.getSettingsPlain());
   ipcMain.handle('settings:save', async (e, patch) => {
     const s = store.saveSettings(patch);
     resources.configure(s);

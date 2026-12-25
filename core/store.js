@@ -92,6 +92,11 @@ function getSettings() {
   return merged;
 }
 
+// 给界面用的纯副本：跨进程传递时不带任何引用，避免把内部对象（或调试用的代理）序列化失败。
+function getSettingsPlain() {
+  return JSON.parse(JSON.stringify(getSettings()));
+}
+
 function saveSettings(patch) {
   const cur = getSettings();
   const next = Object.assign({}, cur);
@@ -377,7 +382,7 @@ function deletePath(rel, root) {
 }
 
 module.exports = {
-  init, dirs, DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST, getSettings, saveSettings,
+  init, dirs, DEFAULTS, DEFAULT_SYSTEM, DEFAULT_BLACKLIST, getSettings, getSettingsPlain, saveSettings,
   newId, titleOf, listSessions, getSession, saveSession, setCurrent, removeSession, restoreSession,
   renameSession, exportSession, purgeTrash, purgeAllTrash, listTrash,
   workspace, workspaceInfo, setWorkspace, tree, readFile, writeFile, writeFileAbs, deletePath, safeJoin,
