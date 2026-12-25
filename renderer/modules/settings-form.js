@@ -123,6 +123,7 @@ function fillSettings() {
   $('#setMusicGenModel').value = s.musicGenModel || '';
   $('#setMusicGenFormat').value = s.musicGenFormat || 'wav';
   $('#setMusicGenTimeout').value = s.musicGenTimeoutSec == null ? 0 : s.musicGenTimeoutSec;
+  if ($('#setMusicGenLoadTimeout')) $('#setMusicGenLoadTimeout').value = s.musicGenLoadTimeoutSec == null ? 600 : s.musicGenLoadTimeoutSec;
   $('#setMusicGenEngine').value = s.musicGenEngine || 'auto';
   $('#setMusicPython').value = s.musicPython || '';
   $('#setMusicGenModelDir').value = s.musicGenModelDir || '';
@@ -483,6 +484,7 @@ function collectSettings() {
     musicGenModel: $('#setMusicGenModel').value.trim(),
     musicGenFormat: $('#setMusicGenFormat').value.trim() || 'wav',
     musicGenTimeoutSec: Number($('#setMusicGenTimeout').value) || 0,
+    musicGenLoadTimeoutSec: (Number($('#setMusicGenLoadTimeout').value) || 0) || 600,
     musicGenEngine: $('#setMusicGenEngine').value || 'auto',
     musicPython: $('#setMusicPython').value.trim(),
     musicGenModelDir: $('#setMusicGenModelDir').value.trim(),
@@ -751,7 +753,6 @@ function collectSettings() {
     ttsLocalTimeoutSec: Number(state.settings.ttsLocalTimeoutSec) || 0,
     ttsLocalMemSaver: state.settings.ttsLocalMemSaver !== false,
     musicGenServicePort: Number(state.settings.musicGenServicePort) || 0,
-    musicGenLoadTimeoutSec: Number(state.settings.musicGenLoadTimeoutSec) || 600,
     modelCatalogTimeoutSec: Number(state.settings.modelCatalogTimeoutSec) || 8,
     runtimePackId: state.settings.runtimePackId || 'cpu',
     engineId: state.settings.engineId || 'auto',

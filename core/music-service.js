@@ -71,7 +71,10 @@ async function ensureService(settings) {
     stdio: ['ignore', out, out],
   });
   child.on('error', () => {});
-  const deadline = Date.now() + (Number(settings.musicLoadTimeoutSec) || 600) * 1000;
+  // 音乐生成服务（Python 起的那套）比普通模型加载慢，单独给它一个超时；
+  // 没设就退回“音乐模型加载超时”，再没有才用 600 秒。
+  const genTimeoutSec = Number(settings.musicGenLoadTimeoutSec) || Number(settings.musicLoadTimeoutSec) || 600;
+  const deadline = Date.now() + genTimeoutSec * 1000;
   while (Date.now() < deadline) {
     if (await probe(port)) { current = { child, port }; return { port, child }; }
     await new Promise(r => setTimeout(r, 3000));

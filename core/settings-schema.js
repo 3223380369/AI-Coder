@@ -323,7 +323,6 @@ const DEFAULTS = {
   apiPort: 11434,
   apiHost: '127.0.0.1',
   apiToken: '',
-  theme: 'dark',
   showThinking: true,
   deepThinking: false,
   agentSteps: 8,
