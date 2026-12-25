@@ -514,6 +514,24 @@ async function startRerank(patch) {
   });
 }
 
+let ensureEmbedPromise = null;
+// 嵌入服务原来是“定义了但从来没起过”，导致知识库入库不生成向量、检索只剩关键词，
+// 而关键词那段对中文又几乎搜不到，用户看到的直接现象就是“存进去了却搜不出来”。
+// 这里改成用到就懒启动一次，失败就静默降级（检索仍能用关键词兜底），不打断用户操作。
+async function ensureEmbed() {
+  if (embedBase()) return embedBase();
+  const s = store.getSettings();
+  if (!s.embeddingModel) return '';
+  if (String(s.embedAutoStart || '') === 'false') return '';
+  if (!ensureEmbedPromise) {
+    ensureEmbedPromise = (async () => {
+      try { await startEmbed(); } catch (_) {}
+      return embedBase();
+    })().finally(() => { ensureEmbedPromise = null; });
+  }
+  return ensureEmbedPromise;
+}
+
 function chatBase() {
   if (chatSvc && chatSvc.info().alive) return chatSvc.base;
   return '';
@@ -856,7 +874,7 @@ function registerIpc() {
   registerChatIpc({
     ipcMain, store, path, fs, dialog,
     getWin: () => win, getChatSvc: () => chatSvc, startChat, ensureChat, ensureRerank,
-    growChatContext, chatBase, embedBase,
+    growChatContext, chatBase, embedBase, ensureEmbed,
     models, agent, research, deepResearch, kb, intent,
     contextPlan, orchestrator, auxModel, enginePacks,
     fetchText, tzFor, plainMath, kbRefs, dataDir,
@@ -882,7 +900,7 @@ function registerIpc() {
     } catch (err) { return { ok: false, error: err.message, health: [] }; }
   });
 
-  registerKbIpc({ ipcMain, kb, dialog, getWin: () => win, shell, fs, path, getBase: embedBase });
+  registerKbIpc({ ipcMain, kb, dialog, getWin: () => win, shell, fs, path, getBase: ensureEmbed });
 
   registerWorkspaceIpc({ ipcMain, store, dialog, getWin: () => win, runner });
 

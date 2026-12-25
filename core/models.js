@@ -406,8 +406,10 @@ function httpJson(url, timeout) {
   });
 }
 
-async function waitHealth(port, timeoutMs, onLog, aborted) {
-  const start = Date.now();
+// 说明：加载失败时不去猜日志内容（进程刚退出时日志还没落盘，读到的是半截），
+// 只把日志路径和退出码给出来，用户点开就能看到完整原因。
+
+async function waitHealth(port, timeoutMs, onLog, aborted) {  const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (aborted && aborted()) throw new Error('推理服务已退出，未完成加载；请查看模型日志');
     try {
@@ -544,9 +546,15 @@ class LlamaService extends EventEmitter {
       this.emit('status', { state: 'ready', kind: this.kind, model, port: this.port, nCtx, message: '模型已加载' });
       return { port: this.port, base: this.base, nCtx, props };
     } catch (err) {
+      // 先记下退出码再卸载，否则进程句柄一清就丢了。
+      const exitCode = this.proc && typeof this.proc.exitCode === 'number' ? this.proc.exitCode : null;
       this.emit('status', { state: 'error', kind: this.kind, model, port: this.port, message: err.message });
       await this.stop();
-      throw err;
+      const extra = [];
+      if (exitCode !== null) extra.push('退出码 ' + exitCode);
+      if (this.logFile) extra.push('模型日志：' + this.logFile);
+      const e2 = new Error(String((err && err.message) || err) + (extra.length ? '\n' + extra.join('\n') : ''));
+      throw e2;
     } finally {
       try { fs.closeSync(out); } catch (_) {}
     }

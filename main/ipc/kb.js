@@ -4,7 +4,7 @@
 module.exports = function registerKbIpc({ ipcMain, kb, dialog, getWin, shell, fs, path, getBase }) {
   ipcMain.handle('kb:list', () => ({ docs: kb.loadDocs(), stats: kb.stats() }));
   ipcMain.handle('kb:addText', async (e, { title, text }) => {
-    try { return { ok: true, doc: await kb.addDoc({ title, text, base: getBase() }) }; }
+    try { return { ok: true, doc: await kb.addDoc({ title, text, base: await getBase() }) }; }
     catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('kb:addFile', async () => {
@@ -19,7 +19,7 @@ module.exports = function registerKbIpc({ ipcMain, kb, dialog, getWin, shell, fs
       try {
         const text = fs.readFileSync(p, 'utf8');
         if (!text.trim()) { failed.push(path.basename(p) + '：空文件'); continue; }
-        added.push(await kb.addDoc({ title: path.basename(p), text, source: p, base: getBase() }));
+        added.push(await kb.addDoc({ title: path.basename(p), text, source: p, base: await getBase() }));
       } catch (err) { failed.push(path.basename(p) + '：' + err.message); }
     }
     return { ok: added.length > 0, added: added.length, failed, docs: added };
@@ -35,6 +35,6 @@ module.exports = function registerKbIpc({ ipcMain, kb, dialog, getWin, shell, fs
   ipcMain.handle('kb:search', async (e, q) => {
     const s = require('../../core/store').getSettings();
     const n = Number(s.kbTopN);
-    return kb.search(q, getBase(), Number.isFinite(n) ? n : 5);
+    return kb.search(q, await getBase(), Number.isFinite(n) ? n : 5);
   });
 };

@@ -741,7 +741,7 @@ function sizeText(n) {
 }
 
 // 领域模块只拿显式依赖，不直接读 app.js 的全局状态；这样拆出去后仍能单独测。
-const Knowledge = createKnowledgePanel({ api, $, esc, toast, confirmBox, askText });
+const Knowledge = createKnowledgePanel({ api, $, esc, toast, confirmBox, askText, state: S });
 const Workspace = createWorkspacePanel({
   state: S,
   api, $, $$, esc, toast, askText, confirmBox, sizeText,

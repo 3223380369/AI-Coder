@@ -94,7 +94,13 @@ function getSettings() {
 
 function saveSettings(patch) {
   const cur = getSettings();
-  const next = Object.assign({}, cur, patch || {});
+  const next = Object.assign({}, cur);
+  // 只接受已知设置键：界面里拼错一个键名，不该把垃圾永久写进设置文件；
+  // 以前保存过的键（历史迁移字段）仍然放行，避免把老配置丢掉。
+  for (const k of Object.keys(patch || {})) {
+    if (!(k in DEFAULTS) && !(k in cur)) continue;
+    next[k] = patch[k];
+  }
   writeJson(settingsPath(), next);
   return next;
 }

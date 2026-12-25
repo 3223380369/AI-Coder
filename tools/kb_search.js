@@ -17,7 +17,13 @@ module.exports = {
     const q = String(args.query || '').trim();
     if (!q) return { ok: false, output: 'query 不能为空' };
     const n = Math.max(1, Math.min(8, Number(args.top_n) || 4));
-    const hits = await kb.search(q, ctx.base || '', n, Number((ctx.settings || {}).kbMinScore));
+    // 嵌入必须走嵌入服务：聊天模型不支持 /v1/embeddings，用聊天地址只会一直关键词兜底。
+    let base = '';
+    try {
+      base = typeof ctx.getEmbedBase === 'function' ? String((await ctx.getEmbedBase()) || '') : '';
+    } catch (_) { base = ''; }
+    if (!base) base = String(ctx.base || '');
+    const hits = await kb.search(q, base, n, Number((ctx.settings || {}).kbMinScore));
     if (!hits.length) return { ok: true, output: '本地知识库没有命中。不要编造资料；可以提示用户先导入文件。' };
     return {
       ok: true,

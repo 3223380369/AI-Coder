@@ -268,7 +268,7 @@ async function execToolInner(tool, ctx) {
     }
     let extra;
     try {
-      extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, runId: ctx.runId, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), base: ctx.base, complete: ctx.complete, signal: ctx.signal });
+      extra = await toolbox.run(String(tool.tool || ''), tool, { workspace: ws, runId: ctx.runId, fetchText: ctx.fetchText, settings: ctx.settings || store.getSettings(), base: ctx.base, getEmbedBase: ctx.getEmbedBase, complete: ctx.complete, signal: ctx.signal });
     } finally {
       if (heavyTool && typeof ctx.afterHeavyTool === 'function') {
         try { await ctx.afterHeavyTool(tool.tool); } catch (_) {}

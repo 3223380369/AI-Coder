@@ -53,7 +53,7 @@ function buildDiagnosis(toolLog) {
 function registerChatIpc({
   ipcMain, store, path, fs, dialog,
   getWin, getChatSvc, startChat, ensureChat, ensureRerank,
-  growChatContext, chatBase, embedBase,
+  growChatContext, chatBase, embedBase, ensureEmbed,
   models, agent, research, deepResearch, kb, intent,
   contextPlan, orchestrator, auxModel, enginePacks,
   fetchText, tzFor, plainMath, kbRefs, dataDir,
@@ -199,7 +199,9 @@ function registerChatIpc({
       let kbHits = [];
       if (payload.useKb && s.useKb) {
         const kbN = Number(s.kbTopN);
-    const hits = await kb.search(payload.text, embedBase(), Number.isFinite(kbN) ? kbN : 4, Number(s.kbMinScore));
+        // 用嵌入服务的地址做语义召回；服务没起来就先懒启动一次，起不来再退回关键词。
+        const kbBase = (typeof ensureEmbed === 'function') ? await ensureEmbed() : embedBase();
+        const hits = await kb.search(payload.text, kbBase, Number.isFinite(kbN) ? kbN : 4, Number(s.kbMinScore));
         kbHits = hits;
         if (hits.length) {
           extra += '\n\n[本地知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}${h.doc.source ? '（' + h.doc.source + '）' : ''}\n${h.text}`).join('\n\n')
@@ -397,6 +399,8 @@ function registerChatIpc({
         signal: ctrl.signal,
         context: extra,
         researchDone,
+        // 工具侧（知识库检索、深度研究）要用嵌入服务地址，不能拿聊天模型地址去请求向量。
+        getEmbedBase: ensureEmbed,
         beforeHeavyTool: async (name, toolArgs) => {
           const heavyNames = ['music_generate', 'image_generate', 'video_generate', 'tts_file', 'audio_transcribe'];
           const svc = getChatSvc();

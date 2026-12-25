@@ -73,7 +73,7 @@ function remember(workspace, settings, kind, text) {
 // 从用户话里认约定与目标，只在明显是“长期要求”时才记，避免把一次性指令当约定。
 const CONVENTION = /(记住|以后都|以后要|今后都|别再|不要用|必须用|统一用|一律|约定|规范是|这个项目用|我们项目|本项目|默认用|固定用)/;
 const GOAL = /(目标是|要做成|最终要|需求是|这个项目的目的是|我们要做的是一个)/;
-const CLEAN = /^(请|麻烦|帮我|你)(一下)?[，,：:\s]*/;
+const CLEAN = /^(请|麻烦|帮我|你|记住|记得|以后|今后|从今以后)(一下)?[，,：:\s]*/;
 
 function learnFromUser(workspace, settings, userText) {
   if (settings && settings.projectMemoryEnabled === false) return { ok: true, skipped: true };

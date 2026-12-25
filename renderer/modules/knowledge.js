@@ -20,6 +20,15 @@
       const r = await api.invoke('kb:list');
       const docs = (r && r.docs) || [];
       $('#kbStats').textContent = docs.length + ' 份资料 · ' + ((r && r.stats && r.stats.chars) || 0) + ' 字';
+      // 没选嵌入模型时只能按原文词命中，换个说法就搜不到。这行提示必须给，否则用户会以为知识库坏了。
+      const hint = $('#kbEmbedHint');
+      if (hint) {
+        const em = String((deps.state && deps.state.settings && deps.state.settings.embeddingModel) || '').trim();
+        const on = deps.state && deps.state.settings && String(deps.state.settings.embedAutoStart || '') !== 'false';
+        hint.textContent = em
+          ? (on ? '语义检索已就绪：用你自己的话问也能找到资料。' : '嵌入模型已选，但“自动启动嵌入服务”被关掉了，现在只能按原文词命中；要用语义检索请打开这个开关。')
+          : '还没选嵌入模型：现在只能按原文词命中，换个说法就搜不到。到「模型」里选一个嵌入模型（例如 Qwen3-Embedding 0.6B）即可开启语义检索。';
+      }
       const list = $('#kbList');
       list.innerHTML = '';
       if (!docs.length) {

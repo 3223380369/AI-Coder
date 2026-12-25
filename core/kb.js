@@ -74,28 +74,36 @@ function tokenize(s) {
   return cn.concat(en);
 }
 
-function keywordScore(query, text) {
-  const qs = tokenize(query);
-  if (!qs.length) return 0;
-  const low = String(text || '').toLowerCase();
-  let hit = 0;
-  let longHit = 0;
-  for (const q of qs) {
-    if (low.includes(q)) {
-      hit++;
-      // 长词的区分度远高于“文件”“保存”“代码”这类泛词，单独记一份。
-      if (q.length >= 4) longHit++;
+// 中文没有空格，老写法把整句连续汉字当成一个词，只有原文一字不差地出现才命中，
+// 结果就是“存进去了、问一句搜不到”。这里改成：整串命中算满分，否则按两字组合的覆盖率打分。
+const CN_FILLER = /[的了是在和与就都也还很吗呢吧啊呀哦嘛把被让给对从向于其之而且并或及]/;
+function cnBigrams(s) {
+  const out = [];
+  for (const chunk of String(s || '').match(/[\u4e00-\u9fa5]+/g) || []) {
+    for (let i = 0; i + 1 < chunk.length; i++) {
+      const g = chunk.slice(i, i + 2);
+      if (CN_FILLER.test(g)) continue;
+      out.push(g);
     }
   }
-  // 只公告一个词就命中的情况太多是巧合（比如两边都有“文件”“AI”），
-  // 这里要求：单词查询至少 3 个字；多词查询要么命中两个以上且占比够，要么占比很高。
-  if (qs.length === 1) return (qs[0].length >= 3 && hit) ? 1 : 0;
-  const ratio = hit / qs.length;
-  if (hit >= 2 && ratio >= 0.3) return ratio;
-  if (hit === 1 && ratio >= 0.6) return ratio;
-  // 只命中一个长词、但占到一半以上时仍算相关（例：“openalex 接口”命中 openalex）。
-  // 泛词不算，避免“文件 保存”这类无区分度的组合误命中。
-  if (longHit >= 1 && ratio >= 0.5) return 0.6;
+  return out;
+}
+
+function keywordScore(query, text) {
+  const q = String(query || '').toLowerCase().trim();
+  const low = String(text || '').toLowerCase();
+  if (!q || !low) return 0;
+  // 整句原样出现，直接算高度相关。
+  if (q.length >= 2 && low.includes(q)) return 1;
+  const parts = cnBigrams(q).concat(q.match(/[a-z0-9_]{2,}/g) || []);
+  const uniq = Array.from(new Set(parts));
+  if (!uniq.length) return (q.length === 1 && low.includes(q)) ? 0.5 : 0;
+  let hit = 0;
+  for (const g of uniq) if (low.includes(g)) hit++;
+  const ratio = hit / uniq.length;
+  // 两个字的短问题要求全中；长问题至少中两个且占比过三成，避免只对一个泛词就算命中。
+  if (uniq.length <= 2) return hit === uniq.length ? 0.6 : 0;
+  if (hit >= 2 && ratio >= 0.34) return ratio;
   return 0;
 }
 
@@ -212,4 +220,4 @@ function stats() {
   return { docs: docs.length, chars: docs.reduce((n, d) => n + (d.chars || 0), 0) };
 }
 
-module.exports = { addDoc, addDocWithFile, removeDoc, readDoc, clearAll, search, reindex, loadDocs, stats, chunkText, embed, kbDir };
+module.exports = { addDoc, addDocWithFile, removeDoc, readDoc, clearAll, search, reindex, loadDocs, stats, chunkText, embed, kbDir, _test: { keywordScore, cnBigrams, cosine } };

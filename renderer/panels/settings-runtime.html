@@ -83,6 +83,7 @@
                   <div class="row"><label>工具失败收尾阈值</label><input id="setToolFailLimit" type="number" min="0" step="1" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>空转收尾时间（分钟）</label><input id="setChatIdleTimeoutMin" type="number" min="1" step="1" /><span class="unit">连续这么多分钟没有新字才收尾；没有显卡帮忙算的机器建议调到 15 以上</span></div>
                   <div class="row"><label>代码大纲最多文件</label><input id="setCodeMaxFiles" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
+                  <div class="row"><label>代码索引超时（秒）</label><input id="setCodeIndexTimeoutSec" type="number" min="1" step="10" /><span class="unit">扫大仓库超时就用它调，默认 30 秒；调大更稳妥，调小更快放弃</span></div>
                   <div class="row"><label>Repo Map 预算（字）</label><input id="setRepoMapBudget" type="number" min="0" step="2000" /><span class="unit">0=按 ctx 动态推导</span></div>
                   <div class="row"><label>单次批量编辑上限</label><input id="setMultiEditMaxOps" type="number" min="0" step="50" /><span class="unit">0=不限</span></div>
                   <div class="row"><label>研究档位</label><select id="setResearchPreset"><option value="auto">自动（按机器/模型推荐）</option><option value="fast">快速</option><option value="deep">深度</option><option value="ultra">极致</option></select><span class="unit">可被下方字段覆盖</span></div>
