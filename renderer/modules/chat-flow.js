@@ -335,6 +335,22 @@ function handleEvent(ev) {
       a.el.bub.appendChild(ta);
       a.msg.toolAssert = ev.toolAssert;
     }
+    // 本轮失败归因：告诉用户该改哪里（装东西 / 改代码 / 调提示词 / 补工具），不是只丢一句报错。
+    if (ev.diagnosis && ev.diagnosis.failed > 0 && !a.el.bub.querySelector('.diag-chip')) {
+      const dg = document.createElement('div');
+      dg.className = 'tool-chip diag-chip';
+      dg.textContent = '🔧 ' + String(ev.diagnosis.note || '');
+      a.el.bub.appendChild(dg);
+      const items = (ev.diagnosis.items || []).slice(0, 5);
+      if (items.length) {
+        const list = document.createElement('div');
+        list.className = 'diag-list';
+        list.innerHTML = items.map(x => '<div>· <b>' + esc(x.tool || '未知动作') + '</b>：' + esc(x.why || '')
+          + (x.error ? '<span class="diag-err">（' + esc(String(x.error).slice(0, 90)) + '）</span>' : '') + '</div>').join('');
+        a.el.bub.appendChild(list);
+      }
+      a.msg.diagnosis = ev.diagnosis;
+    }
     if (ev.memory && ev.memory.compacted > 0 && !a.el.bub.querySelector('.memory-chip')) {
       const mc = document.createElement('div');
       mc.className = 'tool-chip memory-chip';
@@ -385,6 +401,14 @@ function handleEvent(ev) {
   } else if (ev.type === 'error') {
     a.el.body.innerHTML = '<span style="color:#ff9b9b">' + esc(ev.error || '出错了') + '</span>';
     a.msg.text = ev.error || '出错了';
+    // 出错时也把归因给出来：报错原文通常看不出该改哪里。
+    if (ev.diagnosis && ev.diagnosis.failed > 0 && !a.el.bub.querySelector('.diag-chip')) {
+      const dg = document.createElement('div');
+      dg.className = 'tool-chip diag-chip';
+      dg.textContent = '🔧 ' + String(ev.diagnosis.note || '');
+      a.el.bub.appendChild(dg);
+      a.msg.diagnosis = ev.diagnosis;
+    }
     state.assistants.delete(ev.id);
     state.streaming = false;
     runState('失败', '');

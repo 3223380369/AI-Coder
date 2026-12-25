@@ -3,9 +3,52 @@
 const heavyBudget = require('../../core/heavy-budget');
 const receipts = require('../../core/tool-receipts');
 const toolAssert = require('../../core/tool-assert');
+const failureBank = require('../../core/failure-bank');
 
 // 对话 IPC：一次对话的检索、知识库、研究、长任务编排、流式回传与中止。
 // 主进程只负责注入服务与状态，不在这里重新创建模型或窗口。
+
+// 本轮失败到底该改哪里：把失败分类器的四类结论翻成一句人话，同时带结构化明细给界面和收据。
+// 只按「已经有结果的工具调用」判定，模型还没跑完的动作不算失败。
+function buildDiagnosis(toolLog) {
+  try {
+    const rows = (Array.isArray(toolLog) ? toolLog : [])
+      .filter(x => x && x.result)
+      .map(x => ({
+        tool: String(x.name || (x.tool && x.tool.name) || ''),
+        ok: x.result.ok !== false,
+        error: String(x.result.error || ''),
+        output: typeof x.result.output === 'string' ? x.result.output : (x.result.output == null ? '' : JSON.stringify(x.result.output)),
+        args: (() => { try { return JSON.stringify(x.args || {}); } catch (_) { return ''; } })(),
+      }));
+    if (!rows.length) return null;
+    const sum = failureBank.summarize(rows);
+    const failed = sum.failures.length;
+    const pats = sum.patterns || [];
+    if (!failed && !pats.length) return null;
+    const b = sum.byKind || {};
+    const parts = [];
+    const LABEL = {
+      env: '环境里缺东西，该装工具或运行时',
+      shell: '程序自己的逻辑问题，该改代码',
+      model: '模型没说对，该调提示词或换说法',
+      tool: '工具能力缺一块，该补工具',
+    };
+    for (const k of ['env', 'shell', 'model', 'tool']) {
+      if (b[k]) parts.push(b[k] + ' 个是' + LABEL[k]);
+    }
+    let note = '本轮 ' + failed + ' 个动作没成功：' + (parts.join('，') || '归因未定');
+    if (pats.length) note += '；另有' + pats.length + '处结构性问题：' + pats.slice(0, 2).map(p => String(p.why || '')).join('；');
+    return {
+      total: sum.total,
+      failed,
+      byKind: { model: b.model || 0, tool: b.tool || 0, shell: b.shell || 0, env: b.env || 0 },
+      items: sum.failures.slice(0, 12),
+      patterns: pats.slice(0, 6),
+      note,
+    };
+  } catch (_) { return null; }
+}
 
 function registerChatIpc({
   ipcMain, store, path, fs, dialog,
@@ -27,6 +70,7 @@ function registerChatIpc({
     const runId = receipts.newRunId();
     const turnStartedAt = Date.now();
     let toolLog = [];
+    let diagnosis = null;
     let base = chatBase();
     // 空转收尾用的计时器与状态：声明在 try 之前，finally 里才收得到。
     let idleTimer = null;
@@ -621,10 +665,13 @@ function registerChatIpc({
           source: realPrompt > 0 ? 'server' : 'estimate',
         };
       } catch (_) { ctxInfo = null; }
+      // 本轮失败归因：成功收尾也要给，因为「失败但硬说成功」正是最该被点出来的情况。
+      diagnosis = buildDiagnosis(toolLog);
       if (win) win.webContents.send('chat:event', {
         id, type: 'done', text: r.answer, sources, localSources, validation,
         ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.toolList,
         toolAssert: assertInfo,
+        diagnosis,
         memory: r.memory || null,
         kb: kbRefs(kbHits),
         context: ctxInfo,
@@ -645,13 +692,16 @@ function registerChatIpc({
           + (doneTools.length ? '已经做完的动作：' + doneTools.slice(-4).join('、') + '，结果留在工作区里。' : '')
           + '这台机器没有显卡帮忙算，出字本来就慢；可以在设置里把「空转收尾时间」调大，或者换个说法再问一次。')
         : (err.name === 'AbortError' ? '已停止生成' : err.message);
-      if (win) win.webContents.send('chat:event', { id, type: 'error', error: msg });
+      try { if (!diagnosis) diagnosis = buildDiagnosis(toolLog); } catch (_) {}
+      if (win) win.webContents.send('chat:event', { id, type: 'error', error: msg, diagnosis });
       return { id, error: msg };
     } finally {
       if (idleTimer) clearInterval(idleTimer);
       try {
         const fails = toolLog.filter(x => x && x.result && x.result.ok === false).length;
-        receipts.end(runId, { tools: toolLog.length, fails, ms: Date.now() - turnStartedAt });
+        // 归因可能来自正常收尾，也可能来自异常收尾；异常时在 finally 里补算一次，别让失败白白过去。
+        if (!diagnosis) diagnosis = buildDiagnosis(toolLog);
+        receipts.end(runId, { tools: toolLog.length, fails, ms: Date.now() - turnStartedAt, diagnosis });
       } catch (_) {}
       aborts.delete(id);
     }

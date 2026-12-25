@@ -142,6 +142,11 @@ button { cursor: pointer; border: 0; background: transparent; color: var(--text)
 .tool-detail { margin: 0 0 8px; padding: 8px 10px; font-size: 11px; line-height: 1.5; color: #b7c4d8; background: #0d1219; border: 1px solid #222c3c; border-radius: 6px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
 .tool-chip.pending { color: #e2c07b; border-color: #5b4725; background: #211c13; }
 .tool-chip.fail { color: #ff9a9a; border-color: #5f3036; background: #211518; }
+/* 失败归因：一条说明该改哪里，下面挂最多五条明细，鼠标不用悬停也能看全 */
+.diag-chip { display: flex; color: #f0c48a; border-color: #5c4526; background: #1e1a12; margin-bottom: 4px; }
+.diag-list { margin: 0 0 8px; padding: 7px 10px; font-size: 11px; line-height: 1.6; color: #b7c4d8; background: #0f131a; border: 1px solid #2a2418; border-radius: 6px; }
+.diag-list b { color: #e3cba0; font-weight: 600; }
+.diag-list .diag-err { color: #93867a; }
 .trajectory { margin: 8px 0 10px; border: 1px solid #27334a; border-radius: 8px; background: #101722; overflow: hidden; }
 .trajectory-head { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; font-size: 12px; color: #b9cdf5; background: #141d2a; border-bottom: 1px solid #222d40; }
 .trajectory-head span { color: #8299bf; }

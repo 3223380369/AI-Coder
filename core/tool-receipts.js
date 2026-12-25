@@ -94,19 +94,32 @@ function record(runId, entry) {
   append(line);
 }
 
-// 请求收尾：记一条 end，带总数、失败数、总耗时
+// 请求收尾：记一条 end，带总数、失败数、总耗时、失败归因
+// diagnosis 由失败分类器给出（model/tool/shell/env 四类），落盘后可以回头查「这一类错反复出现」
 function end(runId, extra) {
   if (!runId) return;
   live.delete(String(runId));
   const e = extra || {};
-  append({
+  const line = {
     runId: String(runId || ''),
     at: new Date().toISOString(),
     kind: 'end',
     tools: Number(e.tools) || 0,
     fails: Number(e.fails) || 0,
     ms: Math.max(0, Math.round(Number(e.ms) || 0)),
-  });
+  };
+  const d = e.diagnosis;
+  if (d && (d.failed > 0 || (Array.isArray(d.patterns) && d.patterns.length))) {
+    line.byKind = {
+      model: Number(d.byKind && d.byKind.model) || 0,
+      tool: Number(d.byKind && d.byKind.tool) || 0,
+      shell: Number(d.byKind && d.byKind.shell) || 0,
+      env: Number(d.byKind && d.byKind.env) || 0,
+    };
+    line.patterns = (Array.isArray(d.patterns) ? d.patterns : []).map(p => String((p && p.why) || '')).slice(0, 6);
+    line.note = String(d.note || '').slice(0, 400);
+  }
+  append(line);
 }
 
 function readFileLines(file) {

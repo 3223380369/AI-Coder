@@ -392,7 +392,10 @@ function recordVerify(id, input, result, settings, workspace) {
     let ids = Array.isArray(input && input.acceptance_ids) ? input.acceptance_ids.map(String) : [];
     if (!ids.length && input && input.acceptance_id) ids = [String(input.acceptance_id)];
     if (!ids.length) ids = state.acceptance.filter(a => a.status !== 'verified').slice(0, 1).map(a => a.id);
-    const targets = state.acceptance.filter(a => ids.includes(a.id));
+    // 编号大小写不敏感：模型常把 A1 写成 a1，不能因此判成"没有这一项"。
+    const normId = (v) => String(v == null ? '' : v).trim().toUpperCase();
+    const wantIds = ids.map(normId);
+    const targets = state.acceptance.filter(a => wantIds.includes(normId(a.id)));
     if (!targets.length) return { ok: false, error: '没有匹配的验收项：' + (ids.join(',') || '(空)') };
     const mismatch = targets.find(a => a.command && !commandMatches(a, result && result.command));
     if (mismatch) {

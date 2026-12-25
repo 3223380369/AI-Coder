@@ -99,8 +99,10 @@ async function run(args, ctx) {
     if (!settings.allowCodeExec) {
       return { ok: false, output: '验收需要真实执行命令，但设置里未启用“允许沙盒执行项目与代码”。请先在设置中开启并保存，再重试验收。' };
     }
-    const acceptanceId = String((args && args.acceptance_id) || '');
-    const acceptanceIds = Array.isArray(args && args.acceptance_ids) ? args.acceptance_ids.map(String) : [];
+    // 验收项编号统一按大写比对：模型常把 A1 写成 a1，不能因此判成"没有这一项"。
+    const normId = (v) => String(v == null ? '' : v).trim().toUpperCase();
+    const acceptanceId = normId(args && args.acceptance_id);
+    const acceptanceIds = Array.isArray(args && args.acceptance_ids) ? args.acceptance_ids.map(normId) : [];
     if (!acceptanceId && !acceptanceIds.length) return { ok: false, output: 'verify 必须指定 acceptance_id（或 acceptance_ids），不能一次命令笼统宣告全部验收通过。' };
     let verifyTask = (args && args.task) || 'test';
     let verifyCommand = args && args.command;

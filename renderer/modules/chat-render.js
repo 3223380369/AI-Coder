@@ -256,6 +256,13 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
       ta.textContent = o.toolAssert.note || '';
       bub.appendChild(ta);
     }
+    // 历史消息回看时，失败归因也要在，否则重开程序就只剩一句报错
+    if (role === 'assistant' && o.diagnosis && o.diagnosis.failed > 0) {
+      const dg = document.createElement('div');
+      dg.className = 'tool-chip diag-chip';
+      dg.textContent = '🔧 ' + String(o.diagnosis.note || '');
+      bub.appendChild(dg);
+    }
     if (role === 'assistant') {
       const acts = document.createElement('div');
       acts.className = 'actions';
@@ -273,7 +280,7 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
     wrap.appendChild(av);
     wrap.appendChild(bub);
     $('#messages').appendChild(wrap);
-    if (!o.noStore) state.messages.push({ role, text: String(text || ''), sources: o.sources || [], kb: o.kb || [], tools: o.tools || [], toolAssert: o.toolAssert || null, ts: ts || undefined });
+    if (!o.noStore) state.messages.push({ role, text: String(text || ''), sources: o.sources || [], kb: o.kb || [], tools: o.tools || [], toolAssert: o.toolAssert || null, diagnosis: o.diagnosis || null, ts: ts || undefined });
     scrollBottom();
     return { wrap, body, bub, ts };
   }
