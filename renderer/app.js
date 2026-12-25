@@ -607,6 +607,8 @@ async function init() {
   ModelRoles.bind();
   // 允许代码执行时默认开启工具，避免用户以为“改文件”能用却实际没开；用户仍可手动关闭。
   if (S.settings && S.settings.allowCodeExec !== false) $('#chipAgent').classList.add('on');
+  // “默认开启知识库”以前只存不用，开界面时要把知识库开关按设置摆好。
+  if (S.settings) $('#chipKb').classList.toggle('on', !!S.settings.useKb);
   fillSettings();
   refreshModels();
   ModelLibrary.bind();
