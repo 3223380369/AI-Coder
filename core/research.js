@@ -1023,5 +1023,6 @@ module.exports = {
   stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
   validateAnswer, appendLedger, blockingConflicts,
   registrable, sameSite, unverifiedLinks, sanitizeLinks, extractUrls,
-  capOf, capText,
+  capOf, capText, officialDocsItems,
 };
+
