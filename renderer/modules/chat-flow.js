@@ -321,11 +321,26 @@ function handleEvent(ev) {
       src.innerHTML = ev.sources.map((s, i) => `<div class="src"><b>[${i + 1}]</b> <a href="${esc(s.url)}" target="_blank">${esc(s.title)}</a> <span>${esc(s.url)}</span></div>`).join('');
       a.el.bub.appendChild(src);
     }
+    // 本轮联网台账：让“到底搜没搜、搜到几条”变成界面上看得见的事实，
+    // 不再只靠模型自己说“我查了最新资料”。
+    if (ev.searchMeta && Number(ev.searchMeta.calls) > 0 && !a.el.bub.querySelector('.search-meta')) {
+      const sm = ev.searchMeta;
+      const row = document.createElement('div');
+      row.className = 'search-meta' + (Number(sm.items) > 0 ? '' : ' bad');
+      const ch = Array.isArray(sm.channels) && sm.channels.length ? '（' + sm.channels.slice(0, 4).join('、') + '）' : '';
+      row.textContent = Number(sm.items) > 0
+        ? '🌐 本轮联网：发起 ' + sm.calls + ' 次检索，拿到 ' + sm.items + ' 条资料' + ch
+        : '🌐 本轮联网：发起 ' + sm.calls + ' 次检索，没有拿到可用资料';
+      a.el.bub.appendChild(row);
+      a.msg.searchMeta = sm;
+    }
     if (ev.validation && ev.sources && ev.sources.length) {
       const v = ev.validation;      const cls = v.ok ? (v.issues && v.issues.length ? 'warn' : '') : 'bad';
       const chip = document.createElement('div');
       chip.className = 'validation ' + cls;
-      chip.textContent = (v.ok ? '✓ 引用已核验' : '⚠ 引用需复核') + (v.issues && v.issues.length ? '：' + v.issues.slice(0, 3).join('；') : '');
+      // 这个标记只说明“编号没越界、链接指向本轮真抓到的页面、正文抓到了”，
+      // 不说明页面内容跟问题对口。以前写“引用已核验”容易让人以为内容也核过，改说清楚。
+      chip.textContent = (v.ok ? '✓ 编号与链接有效（内容是否对口请看上面来源标题）' : '⚠ 引用需复核') + (v.issues && v.issues.length ? '：' + v.issues.slice(0, 3).join('；') : '');
       a.el.bub.appendChild(chip);
     }
     // 本轮到底有没有真执行工具：模型自述的工具结果必须和真实执行对得上

@@ -41,6 +41,7 @@ const PROMPT_BASE = `
 本地项目任务只有用户明确要求时才放开对应能力：要图片/视频才用图片/视频工具，要最新资料/官方文档/开源实现才用 search_web、fetch_url 或 deep_research；纯项目扫描不要联网、不要生图、不要生视频。
 用户说“用你工具箱里的某个能力”时，必须直接调用那个工具本身；不要改用 code_task、run_command、run_code 或自己写脚本代跑。工具箱里确实没有这种能力时，才换别的方式，并说明原因。
 回答里写文件大小、行数或哈希时，只能引用工具结果中出现的真实值；没有工具结果就不要写数字，更不要根据内容长度估算。
+用户让你看截图、看图片里写了什么、图里是什么时，必须调用 image_understand 真看一遍，不能凭上下文猜；音乐、音频内容要判断曲风情绪时用 music_analyze，不能凭文件名猜。
 交付前自检对应工具：安卓安装包用 apk_verify 验签名与包内文件；电脑版程序用 app_verify 真启动、截窗口画面、发按键看有没有反应；网页效果用 web_render 截图、交互用 web_autotest。只凭“打包成功”不算验收通过，必须有工具返回的真实画面或结论。
 本轮只附上跟当前任务相关的工具细则。某件工具没看到细则时，按它自己的参数说明调用，不要因为没看到细则就换成别的工具代跑，也不要声称做不到。
 {"tool":"read_file","path":"相对路径"}
@@ -127,7 +128,8 @@ function buildToolPrompt(settings, query, history, content) {
 }
 
 const TOOL_ROUTES = [
-  { re: /图片|照片|头像|海报|插画|封面|logo|图标|banner|image|photo|poster|draw|绘画|(?<![动漫画版壁])画(?![布面质笔板廊像框])|绘制|作画|手绘|绘图|(?:生成|出|做|来)(?:一张|一幅|一个)?(?:图|图片|图像)/i, names: ['image_generate', 'image_edit'] },
+  { re: /图片|照片|头像|海报|插画|封面|logo|图标|banner|image|photo|poster|draw|绘画|(?<![动漫画版壁])画(?![布面质笔板廊像框])|绘制|作画|手绘|绘图|(?:生成|出|做|来)(?:一张|一幅|一个)?(?:图|图片|图像)/i, names: ['image_generate', 'image_edit', 'image_understand'] },
+  { re: /看图|识图|图里|图上是|截图里的?|这张图|那张图|图中的|图片内容|认字|取字|提取文字|ocr|界面截图|扫描件/i, names: ['image_understand', 'image_edit', 'file_info'] },
   { re: /视频|短片|剪辑|分镜|镜头|video|clip|storyboard/i, names: ['video_generate', 'video_edit', 'video_compose', 'media_probe'] },
   { re: /音频|语音|配音|朗读|播音|转码|转写|字幕|听写|audio|voice|speech|tts|asr|transcribe/i, names: ['audio_transcribe', 'tts_file', 'audio_edit', 'media_probe'] },
   { re: /音乐|歌曲|作曲|编曲|配乐|旋律|歌词|纯音乐|music|musicgen|ace[_-]?music|ace[_-]?step/i, names: ['music_generate', 'music_analyze', 'audio_edit', 'media_probe'] },

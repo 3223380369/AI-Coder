@@ -86,6 +86,12 @@ function queryTerms(q) {
 // 一条结果是不是跑题：标题/网址/摘要里要出现足够多的查询词。
 // 只命中一个很泛的词（比如“研究”）不能算相关——百度百科、热点新闻就是靠这种巧合混进来的。
 // 注意：搜索源会给中文词之间插空格（“人工 智能”“新 模型”），不还原就会把好结果判成跑题。
+// 这些词本身没有主题信息：任何领域的文章都可能出现“格式”“速度”“本地”“教程”。
+// 一条结果如果只命中这类词，就不算跟问题有关——否则问量化格式时会混进“CAD图纸用什么软件打开”。
+const COMMON_TERMS = new Set(['格式', '速度', '影响', '本地', '区别', '对比', '方法', '教程', '使用', '选择',
+  '价格', '功能', '介绍', '大全', '最新', '免费', '下载', '安装', '入门', '详解', '指南', '怎么', '什么',
+  '如何', '哪个', '哪些', '推荐', '一下', '需要', '可以', '支持', '问题', '原因', '解决']);
+
 function offTopic(it, q, need) {
   const terms = queryTerms(q);
   if (!terms.length) return false;
@@ -96,9 +102,30 @@ function offTopic(it, q, need) {
   // 阈值按查询词数分档：短查询（“科技新闻”“显卡价格”）本身就是泛词，要求命中两个词太严，
   // 会把“新浪科技”这种真的相关的门户判成跑题；长查询才要求命中两个以上。
   const threshold = Number(need) > 0 ? Number(need) : (terms.length >= 7 ? 2 : 1);
-  return hits.length < threshold;
+  if (hits.length < threshold) return true;
+  // 只靠“格式/速度/本地”这类空词凑够数量，仍然算跑题。
+  // 前提是问题里确实有带主题的词，否则提问本身就是泛词（“图片格式怎么转”），不能一刀切。
+  const hasSolidTerm = terms.some(t => !COMMON_TERMS.has(t));
+  const solid = hits.filter(t => !COMMON_TERMS.has(t));
+  if (hasSolidTerm && solid.length === 0) return true;
+  return false;
 }
 
+
+// 导航/入口页：标题是“某某入口/官网/登录/注册”，网址又只有根路径。
+// 这类页在搜索里常被当成“最新结果”，其实是产品首页，读了也没有任何资料。
+// 用户自己就在找官网/入口时不删，否则“豆包官网”会被清空。
+const NAV_TITLE = /(?:入口|登录|注册|官网|官方网站|网址|网址导航|导航|下载页|客户端)$/;
+function isNavPage(it, q) {
+  const title = String((it && it.title) || '').trim();
+  if (!NAV_TITLE.test(title)) return false;
+  if (/(官网|入口|登录|注册|下载|导航)/.test(String(q || ''))) return false;
+  try {
+    const p = new URL(String((it && it.url) || '')).pathname.replace(/\/+$/, '');
+    if (p && p !== '/index.html' && p !== '/index.htm' && p !== '/index.php') return false;
+  } catch (_) { return false; }
+  return true;
+}
 
 function decode(s) {
   return String(s || '')
@@ -276,5 +303,5 @@ function clipText(s, n) {
 module.exports = {
   queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, decode, stripHtml, extractText,
   canonicalUrl, cleanUrl, hostOf, isPrivateHost, searchUrl, bingHtmlUrl, normalizeQuery, clipText,
-  queryTerms, offTopic, noisyTitle, isChannelPage,
+  queryTerms, offTopic, noisyTitle, isChannelPage, isNavPage,
 };

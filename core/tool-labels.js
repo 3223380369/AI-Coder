@@ -52,6 +52,7 @@ const TOOL_LABELS = {
   skill_read: '读技能包',
   image_generate: '生成图片',
   image_edit: '改图片',
+  image_understand: '看图',
   video_generate: '生成视频',
   video_edit: '剪视频',
   video_compose: '合成视频',

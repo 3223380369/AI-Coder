@@ -25,7 +25,13 @@ module.exports = {
     if (!out.startsWith(ws)) return { ok: false, output: '输出必须在工作区内' };
     fs.mkdirSync(path.dirname(out), { recursive: true });
     const refAudio = String(args.voiceRef || '').trim() ? path.resolve(ws, String(args.voiceRef).trim()) : '';
-    const r = await media.tts(String(args.text || ''), out, { voice: args.voice, rate: Number(args.rate) || 1, voiceRef: refAudio, refText: args.referenceText, settings: ctx.settings });
+    let r;
+    // 空文本、超字数、引擎不可用这类都是常规失败，按 ok:false 返回，别让上层显示成“工具失败”。
+    try {
+      r = await media.tts(String(args.text || ''), out, { voice: args.voice, rate: Number(args.rate) || 1, voiceRef: refAudio, refText: args.referenceText, settings: ctx.settings });
+    } catch (e) {
+      return { ok: false, output: String((e && e.message) || e) };
+    }
     // 引擎统一输出 WAV，即使用户给的是 .mp3 这个名字，也要按真实产物统计大小。
     const real = (r && r.file) || out;
     const rel = path.relative(ws, real).replace(/\\/g, '/');

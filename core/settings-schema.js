@@ -295,10 +295,7 @@ const DEFAULTS = {
   codeTaskRepairAttempts: 2,
   systemPrompt: DEFAULT_SYSTEM,
   searchEngine: 'bing',
-  searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'],
-  // 百度走真渲染，单独一个开关：老配置里没有这一项时默认启用，
-  // 用户在设置页取消勾选后记成 false，不再自动补回来。
-  renderSearchBaidu: true,
+  searchSources: ['bing', 'so', 'csdn', 'juejin', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'],
   searxngUrl: '',
   rerankUrl: '',
   searchPages: 2,

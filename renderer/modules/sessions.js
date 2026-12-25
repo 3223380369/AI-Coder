@@ -41,11 +41,11 @@ async function loadSession(id) {
   let lastRole = '';
   for (const m of msgs) {
     if (m.role === 'system') continue;
-    const el = addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], toolAssert: m.toolAssert || null, noStore: true, historical: true, ts: m.ts });
+    const el = addMessage(m.role, m.text || m.content || '', { sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], toolAssert: m.toolAssert || null, searchMeta: m.searchMeta || null, noStore: true, historical: true, ts: m.ts });
     lastWrap = el.wrap;
     lastBody = el.body;
     lastRole = m.role;
-    S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], toolAssert: m.toolAssert || null, ts: m.ts });
+    S.messages.push({ role: m.role, text: m.text || m.content || '', sources: m.sources || [], kb: m.kb || [], tools: m.tools || [], toolAssert: m.toolAssert || null, searchMeta: m.searchMeta || null, ts: m.ts });
   }
   const first = msgs.find(m => m.role === 'user');
   $('#chatTitle').textContent = (first && (first.text || first.content) || '对话').slice(0, 48);

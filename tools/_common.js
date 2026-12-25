@@ -9,9 +9,16 @@ const text = require('../core/text');
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', '__pycache__', '.cache',
   '.next', '.nuxt', '.output', 'target', 'vendor', '.venv', 'venv', 'coverage', '.idea', '.gradle', '.mvn']);
 
-function inside(ws, p) {
+// 只做路径归属判断。opts.allowOutside=true 时，绝对路径且真实存在的文件可以当作“只读输入”使用，
+// 例如用户刚生成的图片在临时目录、桌面上的截图、下载文件夹里的音频；写和删仍然只能在工区里。
+function inside(ws, p, opts) {
+  const raw = String(p || '');
   const root = path.resolve(ws || '.');
-  const full = path.resolve(root, String(p || ''));
+  if (opts && opts.allowOutside && raw && path.isAbsolute(raw)) {
+    const abs = path.resolve(raw);
+    if (fs.existsSync(abs)) return abs;
+  }
+  const full = path.resolve(root, raw);
   if (full !== root && !full.startsWith(root + path.sep)) throw new Error('路径必须在工作区内：' + p);
   return full;
 }

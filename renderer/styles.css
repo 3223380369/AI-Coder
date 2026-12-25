@@ -744,6 +744,8 @@ html, body { font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei
 .validation.warn { background: #2a2416; color: #e3c67a; border-color: #534729; }
 .tool-assert { display: block; margin: 5px 0; padding: 5px 8px; border-radius: 5px; font-size: 11px; background: #16222b; color: #9fc6dd; border: 1px solid #27404f; }
 .tool-assert.bad { background: #2b1a1a; color: #ffb0b0; border-color: #5a2e33; font-weight: 600; }
+.search-meta { display: block; margin: 5px 0; padding: 4px 8px; border-radius: 5px; font-size: 11px; background: #14212a; color: #8fb8cf; border: 1px solid #263e4d; }
+.search-meta.bad { background: #2b1a1a; color: #ffb0b0; border-color: #5a2e33; }
 .usage-line { color: #6f7c92; font-size: 10.5px; margin-top: 4px; }
 .history-item .h-act { color: #7b879b; padding: 3px 6px; border-radius: 5px; font-size: 11px; }
 .history-item .h-act:hover { background: #20283a; color: #b9cef5; }

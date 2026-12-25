@@ -250,6 +250,16 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
         if (t && t.result && t.result.ok && Array.isArray(t.result.files) && t.result.files.length) renderToolMedia(bub, t.result.files, t.name);
       }
     }
+    if (role === 'assistant' && o.searchMeta && Number(o.searchMeta.calls) > 0) {
+      const sm = o.searchMeta;
+      const row = document.createElement('div');
+      row.className = 'search-meta' + (Number(sm.items) > 0 ? '' : ' bad');
+      const ch = Array.isArray(sm.channels) && sm.channels.length ? '（' + sm.channels.slice(0, 4).join('、') + '）' : '';
+      row.textContent = Number(sm.items) > 0
+        ? '🌐 本轮联网：发起 ' + sm.calls + ' 次检索，拿到 ' + sm.items + ' 条资料' + ch
+        : '🌐 本轮联网：发起 ' + sm.calls + ' 次检索，没有拿到可用资料';
+      bub.appendChild(row);
+    }
     if (role === 'assistant' && o.toolAssert && o.toolAssert.level && o.toolAssert.level !== 'none') {
       const ta = document.createElement('div');
       ta.className = 'tool-assert' + (o.toolAssert.level === 'warn' ? ' bad' : '');
@@ -280,7 +290,7 @@ function createChatRender({ $, esc, state, toast, speak, retryMessage, scrollBot
     wrap.appendChild(av);
     wrap.appendChild(bub);
     $('#messages').appendChild(wrap);
-    if (!o.noStore) state.messages.push({ role, text: String(text || ''), sources: o.sources || [], kb: o.kb || [], tools: o.tools || [], toolAssert: o.toolAssert || null, diagnosis: o.diagnosis || null, ts: ts || undefined });
+    if (!o.noStore) state.messages.push({ role, text: String(text || ''), sources: o.sources || [], kb: o.kb || [], tools: o.tools || [], toolAssert: o.toolAssert || null, searchMeta: o.searchMeta || null, diagnosis: o.diagnosis || null, ts: ts || undefined });
     scrollBottom();
     return { wrap, body, bub, ts };
   }

@@ -24,11 +24,20 @@ module.exports = {
   async run(args, ctx) {
     if (!media.ffmpegPath || !fs.existsSync(media.ffmpegPath)) return { ok: false, output: '内置 ffmpeg 不可用' };
     const ws = path.resolve(ctx.workspace || '.');
-    const out = inside(ws, args.out || 'out/video.mp4');
-    const imgs = (Array.isArray(args.images) ? args.images : [args.images]).filter(Boolean).map(p => inside(ws, p));
+    let out;
+    try { out = inside(ws, args.out || 'out/video.mp4'); }
+    catch (e) { return { ok: false, output: '输出路径必须在工作区内：' + String(args.out || '') }; }
+    let imgs;
+    // 素材图可以是电脑上任意位置的真实文件（只读），输出仍在工作区。
+    try { imgs = (Array.isArray(args.images) ? args.images : [args.images]).filter(Boolean).map(p => inside(ws, p, { allowOutside: true })); }
+    catch (e) { return { ok: false, output: '图片路径不对：' + String(e && e.message || e) }; }
     if (!imgs.length) return { ok: false, output: '至少给一张图片' };
     for (const f of imgs) if (!fs.existsSync(f)) return { ok: false, output: '图片不存在：' + f };
-    const audio = args.audio ? inside(ws, args.audio) : '';
+    let audio = '';
+    if (args.audio) {
+      try { audio = inside(ws, args.audio, { allowOutside: true }); }
+      catch (e) { return { ok: false, output: '音频路径不对：' + String(e && e.message || e) }; }
+    }
     if (audio && !fs.existsSync(audio)) return { ok: false, output: '音频不存在：' + audio };
     const settings = ctx.settings || {};
     const maxDur = Math.max(0, Number(settings.videoMaxDuration) || 0);

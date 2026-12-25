@@ -130,6 +130,37 @@ function checkCounts(text, evidence) {
 
 // 路径核对：正文里写出的绝对路径，磁盘上真的存在吗。（断言版见上方，旧的宽松版已移除）
 
+// 第四种自述：正文说“我查了最新资料/根据搜索结果”，但本轮其实没联网，或联网了一条没拿到。
+// 这是“偷懒不搜、拿旧知识冒充检索”的唯一可核对信号，必须和真实检索次数对账。
+// 只认第一人称自述和“结果显示”这类断言，避免把“讲讲检索功能怎么做”这种技术讨论误判。
+const SEARCH_CLAIM = /(?:我|本人|这边)(?:已经|刚|刚刚|也)?(?:联网)?(?:搜索|检索|上网查|查)(?:了|过)|(?:搜索|检索)结果(?:显示|表明|看|如下)|根据(?:最新|最新的)?(?:联网)?(?:搜索|检索)(?:结果|到的资料|到的情况)|网上(?:公开)?(?:资料|信息)(?:显示|表明)|联网(?:查询|检索|搜索)(?:到|了)/;
+// 讲工具本身、讲方法、讲原理的句子不算“我在搜”。
+const SEARCH_META = /(?:功能|接口|方式|方法|机制|能力|原理|代码|配置|实现|流程|策略|设计|参数|设置)/;
+const SEARCH_NEG = /(?:没有|没|未|无法|不能|不具备|不支持|查不到|搜不到|没查到)/;
+
+function mentionsSearch(text) {
+  const s = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  const m = SEARCH_CLAIM.exec(s);
+  if (!m) return false;
+  const sent = sentenceOf(s, m[0]);
+  if (SEARCH_META.test(sent)) return false;
+  // “我没有查到”“搜不到”是坦白，不是冒充。
+  if (SEARCH_NEG.test(sent)) return false;
+  return true;
+}
+
+// search: { calls, successCalls, items } —— 本轮真实检索次数与结果条数
+function checkSearchClaims(text, search) {
+  const s = search && typeof search === 'object' ? search : null;
+  if (!s) return '';
+  const calls = Number(s.calls) || 0;
+  const success = Number(s.successCalls) || 0;
+  if (!mentionsSearch(text)) return '';
+  if (calls === 0) return '正文说做了联网检索，但本轮一次检索都没发起，内容来自模型自身知识';
+  if (success === 0) return '正文说拿到了检索结果，但本轮 ' + calls + ' 次检索没有一条可用资料';
+  return '';
+}
+
 function analyze(opts) {
   const o = opts || {};
   const tools = Array.isArray(o.tools) ? o.tools : [];
@@ -147,11 +178,18 @@ function analyze(opts) {
   if (claim.missing.length) problems.push('正文提到 ' + claim.missing.length + ' 个本轮没查到的文件：' + claim.missing.slice(0, 5).join('、'));
   if (badPaths.length) problems.push('正文写了本机不存在的路径：' + badPaths.slice(0, 3).join('、'));
   if (badCounts.length) problems.push(badCounts.join('、'));
+  // 检索自述核对：说了“查过/搜过”就必须真有检索发生，且真拿到东西。
+  let searchBad = '';
+  try { searchBad = checkSearchClaims(text, o.search); } catch (_) { searchBad = ''; }
+  if (searchBad) problems.push(searchBad);
   if (problems.length) {
+    // 文件/路径类问题要引导去看磁盘；纯检索自述问题不该说“以磁盘为准”，那会答非所问。
+    const diskRelated = claim.missing.length || badPaths.length || badCounts.length;
+    const tail = diskRelated ? '。以磁盘上的真实内容为准。' : '。';
     return {
       level: 'warn', executed, failed, claimed: true,
       missing: claim.missing.slice(0, 5), badPaths, badCounts,
-      note: '⚠ ' + problems.join('；') + '。以磁盘上的真实内容为准。',
+      note: '⚠ ' + problems.join('；') + tail,
     };
   }
   if (executed > 0) {
@@ -172,4 +210,4 @@ function analyze(opts) {
   return { level: 'none', executed: 0, failed: 0, claimed: false, note: '' };
 }
 
-module.exports = { analyze, looksLikeToolOutput, claimsFileChange, checkFileClaims, checkCounts, checkPaths };
+module.exports = { analyze, looksLikeToolOutput, claimsFileChange, checkFileClaims, checkCounts, checkPaths, checkSearchClaims, mentionsSearch };

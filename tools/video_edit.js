@@ -24,14 +24,18 @@ module.exports = {
   async run(args, ctx) {
     if (!media.ffmpegPath || !fs.existsSync(media.ffmpegPath)) return { ok: false, output: '内置 ffmpeg 不可用' };
     const ws = path.resolve(ctx.workspace || '.');
-    const src = inside(ws, args.path || '');
-    try { fs.statSync(src); } catch (e) { return { ok: false, output: e.message }; }
+    let src;
+    try { src = inside(ws, args.path || '', { allowOutside: true }); }
+    catch (e) { return { ok: false, output: '视频路径不对：' + String(e && e.message || e) }; }
+    if (!fs.existsSync(src)) return { ok: false, output: '视频不存在：' + String(args.path || '') };
     const mode = String(args.mode || 'trim');
     const start = Math.max(0, Number(args.start) || 0);
     const end = Math.max(0, Number(args.end) || 0);
     const ext = path.extname(src);
     const defOut = mode === 'audio' ? 'out/audio.m4a' : mode === 'frame' ? 'out/frame.jpg' : 'out/video-' + mode + '.mp4';
-    const out = inside(ws, args.out || defOut);
+    let out;
+    try { out = inside(ws, args.out || defOut); }
+    catch (e) { return { ok: false, output: '输出路径必须在工作区内：' + String(args.out || '') }; }
     fs.mkdirSync(path.dirname(out), { recursive: true });
     let a = ['-hide_banner', '-nostdin', '-y'];
     if (mode === 'frame') a.push('-ss', String(Math.max(0, Number(args.time) || 0)), '-i', src, '-frames:v', '1', '-q:v', '2', out);

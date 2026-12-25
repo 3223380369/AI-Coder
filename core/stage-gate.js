@@ -10,6 +10,7 @@ const toolAssert = require('./tool-assert');
 const READ_TOOLS = new Set([
   'read_file', 'list_dir', 'glob_files', 'grep_files', 'file_info', 'code_outline',
   'project_index', 'document_extract', 'binary_inspect', 'media_probe', 'kb_search',
+  'image_understand', 'music_analyze',
 ]);
 const WRITE_TOOLS = new Set([
   'write_file', 'edit_file', 'multi_edit', 'code_task', 'apply_patch', 'move_file', 'delete_file',

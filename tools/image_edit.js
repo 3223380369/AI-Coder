@@ -26,9 +26,14 @@ module.exports = {
   async run(args, ctx) {
     if (!media.ffmpegPath || !fs.existsSync(media.ffmpegPath)) return { ok: false, output: '内置 ffmpeg 不可用' };
     const ws = path.resolve(ctx.workspace || '.');
-    const src = inside(ws, args.path || '');
-    const out = inside(ws, args.out || 'out/image.png');
-    try { fs.statSync(src); } catch (e) { return { ok: false, output: e.message }; }
+    // 源图允许工作区外的绝对路径（只读），输出仍然限定在工作区内。
+    let src;
+    try { src = inside(ws, args.path || '', { allowOutside: true }); }
+    catch (e) { return { ok: false, output: '源图路径不对：' + String(e && e.message || e) }; }
+    let out;
+    try { out = inside(ws, args.out || 'out/image.png'); }
+    catch (e) { return { ok: false, output: '输出路径必须在工作区内：' + String(args.out || '') }; }
+    try { fs.statSync(src); } catch (e) { return { ok: false, output: '图片不存在：' + String(args.path || '') }; }
     fs.mkdirSync(path.dirname(out), { recursive: true });
     const mode = String(args.mode || 'resize');
     const w = Math.max(0, Number(args.width) || 0);

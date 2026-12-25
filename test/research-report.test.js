@@ -31,6 +31,18 @@ function json(obj) { return JSON.stringify(obj); }
   assert.strictEqual(bad.ok, false, '越界本地引用必须失败');
   assert.ok(bad.issues.join('；').includes('不存在的本地证据编号'), bad.issues.join('；'));
 
+  // 资料块里给了“发布：2026-10-15”，模型照着写出来不算编造；它只写在 created 字段里，
+  // 校验时也必须认，否则会给用户看一条冤枉模型的红字（2026-12-25 真实发生过）。
+  const datedItems = [{ title: '量化格式怎么选', url: 'https://blog.csdn.net/x/1', snippet: '量化对比', text: '正文里没有写日期', createdAt: '2026-10-15', source: 'csdn' }];
+  const quoted = research.validateAnswer('这篇发布于 2026-10-15，讲的是量化格式 [1]。', datedItems, null, []);
+  assert.ok(!quoted.unsupported.length, '照抄资料块里的发布日期不该被判编造：' + quoted.unsupported.join('、'));
+  // 补零差异：资料里是 2025-08-20，回答写成“2025 年 8 月 20 日”，也必须认。
+  const padItems = [{ title: '量化原理', url: 'https://juejin.cn/post/1', snippet: '原理', text: '正文没有日期', createdAt: '2025-08-20', source: 'juejin' }];
+  const padded = research.validateAnswer('关于量化原理的资料发布于 2025 年 8 月 20 日 [1]。', padItems, null, []);
+  assert.ok(!padded.unsupported.length, '补零不同不该算编造：' + padded.unsupported.join('、'));
+  const invented = research.validateAnswer('这篇发布于 2025-8-20，讲的是量化格式 [1]。', datedItems, null, []);
+  assert.ok(invented.unsupported.includes('日期 2025-8-20'), '编出来的日期仍然要被抓到');
+
   // 链接真实性：答案里凭空拼出来的官网地址必须被点名，且能被清洗掉；本轮真抓到的同站链接放行。
   const webItems = [{ title: '阿里云显存估算', url: 'https://help.aliyun.com/zh/pai/estimation', snippet: '显存估算', text: '显存估算公式', source: 'api', score: 90 }];
   const fakeAns = '可参考 https://huggingface.co/tasks/model-memory-calculator 这个工具 [1]。';

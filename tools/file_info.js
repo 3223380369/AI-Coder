@@ -33,7 +33,9 @@ module.exports = {
     const rel = String(args.path || '');
     let full;
     try {
-      full = inside(ws, rel);
+      full = inside(ws, rel, { allowOutside: true });
+      // 不存在要直接说清楚，别把系统英文报错丢给模型和用户（模型看到 ENOENT 会当成程序坏了）。
+      if (!fs.existsSync(full)) return { ok: false, output: '路径不存在：' + rel + '。先用看目录确认它在不在、名字对不对。' };
       const st = fs.statSync(full);
       if (st.isDirectory()) {
         let n = 0;

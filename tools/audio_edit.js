@@ -29,14 +29,19 @@ module.exports = {
     if (!media.ffmpegPath || !fs.existsSync(media.ffmpegPath)) return { ok: false, output: '内置 ffmpeg 不可用' };
     const ws = path.resolve(ctx.workspace || '.');
     const mode = String(args.mode || 'convert');
-    const out = inside(ws, args.out || 'out/audio.m4a');
+    let out;
+    try { out = inside(ws, args.out || 'out/audio.m4a'); }
+    catch (e) { return { ok: false, output: '输出路径必须在工作区内：' + String(args.out || '') }; }
     fs.mkdirSync(path.dirname(out), { recursive: true });
     const bitrate = String(args.bitrate || '192k');
     const ext = path.extname(out).toLowerCase();
     const ac = codec(ext);
     let a;
     if (mode === 'merge') {
-      const files = (Array.isArray(args.paths) ? args.paths : []).map(p => inside(ws, p));
+      // 合并的素材允许工作区外的绝对路径（只读），输出仍限定在工作区。
+      let files;
+      try { files = (Array.isArray(args.paths) ? args.paths : []).map(p => inside(ws, p, { allowOutside: true })); }
+      catch (e) { return { ok: false, output: '素材路径不对：' + String(e && e.message || e) }; }
       if (files.length < 2) return { ok: false, output: 'merge 至少需要两段音频' };
       for (const f of files) if (!fs.existsSync(f)) return { ok: false, output: '音频不存在：' + f };
       const tmp = path.join(ws, 'tmp');
@@ -48,8 +53,10 @@ module.exports = {
       try { fs.unlinkSync(list); } catch (_) {}
       if (!r.ok || !fs.existsSync(out)) return { ok: false, output: '合并失败：' + (r.stderr || r.error || '').split(/\r?\n/).slice(-5).join(' | ') };
     } else {
-      const src = inside(ws, args.path || '');
-      try { fs.statSync(src); } catch (e) { return { ok: false, output: e.message }; }
+      let src;
+      try { src = inside(ws, args.path || '', { allowOutside: true }); }
+      catch (e) { return { ok: false, output: '音频路径不对：' + String(e && e.message || e) }; }
+      try { fs.statSync(src); } catch (e) { return { ok: false, output: '音频不存在：' + String(args.path || '') }; }
       a = ['-hide_banner', '-nostdin', '-y'];
       if (mode === 'trim') {
         const start = Math.max(0, Number(args.start) || 0);

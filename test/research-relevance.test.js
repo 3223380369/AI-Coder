@@ -50,4 +50,32 @@ assert.strictEqual(t.isThirdParty('https://blog.csdn.net/x/article/details/1'), 
 assert.strictEqual(t.isThirdParty('https://help.aliyun.com/zh/pai/getting-started/estimation'), false, '厂商官方帮助中心不能算第三方');
 assert.strictEqual(t.isThirdParty('https://nodejs.org/api/fs.html'), false, '官方项目文档不能算第三方');
 
+// 只靠“格式/速度/本地”这类空词凑够数量，也不能算相关。
+// 真实事故：问“本地大模型量化格式怎么选”，来源里混进“CAD图纸用什么软件打开？”。
+const qFormat = '本地大模型量化格式怎么选，对速度影响大吗';
+assert.strictEqual(
+  t.offTopic({ title: 'CAD图纸用什么软件打开？', url: 'https://example.com/cad', snippet: '支持多种格式，本地打开速度快' }, qFormat),
+  true, '只命中“格式/本地/速度”这类空词的结果要判跑题');
+assert.strictEqual(
+  t.offTopic({ title: '本地大模型量化格式怎么选：GGUF、EXL3、NVFP4对比与实战', url: 'https://example.com/q', snippet: '量化格式选型' }, qFormat),
+  false, '真正对口的量化文章不能跟着被误杀');
+assert.strictEqual(
+  t.offTopic({ title: '模型量化大揭秘：INT8、INT4量化对推理速度和精度的影响测试', url: 'https://example.com/m', snippet: '量化精度实测' }, qFormat),
+  false, '命中“模型/量化”主题词的结果要放行');
+// 问题本身就是泛词时不能一刀切，否则“图片格式怎么转”会一条都不剩。
+assert.strictEqual(
+  t.offTopic({ title: '图片格式怎么转换', url: 'https://example.com/img', snippet: '支持常见格式互转' }, '图片格式怎么转换'),
+  false, '提问本身只有泛词时不做空词剔除');
+
+// 产品首页冒充资料：标题是“某某入口”，网址只有根路径，读了也没有任何内容。
+assert.strictEqual(
+  t.isNavPage({ title: '豆包 - 字节跳动AI智能助手入口', url: 'https://www.doubao.com/' }, qFormat),
+  true, '根路径的“入口”页要判为导航页');
+assert.strictEqual(
+  t.isNavPage({ title: '豆包官网', url: 'https://www.doubao.com/' }, '豆包官网'),
+  false, '用户自己找官网时不能删');
+assert.strictEqual(
+  t.isNavPage({ title: '豆包入口 - 使用说明', url: 'https://www.doubao.com/docs/start' }, qFormat),
+  false, '有具体路径的说明页不是导航页');
+
 console.log('research relevance checks passed');

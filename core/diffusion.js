@@ -74,7 +74,10 @@ function status(settings = {}) {
     } catch (_) {}
   }
   const reason = !exe ? '未找到 sd.exe / sd-cli.exe（可把 stable-diffusion.cpp 运行时放进 runtime/sd，或在设置里指定目录）'
-    : !model ? '未选择本地扩散模型（.gguf / .safetensors）'
+    // 设置里填了路径但文件不在了，不能说成“没选模型”，否则用户会以为设置没生效、反复去选。
+    : !model ? (String(settings.imageLocalModel || '').trim()
+      ? '模型文件不存在或不可读：' + String(settings.imageLocalModel).trim()
+      : '未选择本地扩散模型（.gguf / .safetensors）')
       : family === 'z-image' && !llm ? 'Z-Image 需要文本编码器（Qwen3-4B-Instruct-2507 Q4_K_M.gguf）'
         : family === 'z-image' && !vae ? 'Z-Image 需要 VAE（ae.safetensors）'
           : '';

@@ -74,7 +74,12 @@ module.exports = function registerWorkspaceIpc({ ipcMain, store, dialog, getWin,
     catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('workspace:delete', (e, rel) => {
-    try { return { ok: true, path: store.deletePath(rel) }; }
+    // 删不存在的路径要如实说，不能返回成功：否则界面会显示“已删除”，实际什么都没发生。
+    try {
+      const p = store.safeJoin(store.workspace(), rel);
+      if (!fs.existsSync(p)) return { ok: false, error: '路径不存在：' + rel };
+      return { ok: true, path: store.deletePath(rel) };
+    }
     catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('workspace:set', async () => {

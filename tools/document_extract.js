@@ -234,7 +234,7 @@ module.exports = {
     if (!ws) return { ok: false, output: '没有工作区' };
     const rel = String(args.path || '');
     let full;
-    try { full = inside(ws, rel); } catch (e) { return { ok: false, output: e.message }; }
+    try { full = inside(ws, rel, { allowOutside: true }); } catch (e) { return { ok: false, output: e.message }; }
     let st;
     try { st = fs.statSync(full); } catch (_) { return { ok: false, output: '文件不存在：' + rel }; }
     if (!st.isFile()) return { ok: false, output: '不是文件：' + rel };

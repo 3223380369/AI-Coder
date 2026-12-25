@@ -50,11 +50,12 @@ module.exports = {
       const near = textMatch.suggestLines(text, oldText).join('\n');
       return { ok: false, output: '没有找到原文。请先用 read_file 确认空白、缩进和换行是否完全一致；不要用近似文本。' + (near ? '\n文件里最接近的几行（照抄这里的写法）：\n' + near : '') };
     }
+    // 试运行的意义就是先看清有几处匹配，所以不能因为“多处匹配”先被拒绝。
+    if (args.dry_run === true) {
+      return { ok: true, output: '试运行：匹配 ' + (loose ? 1 : hits) + ' 处' + (loose ? '（忽略空格与全半角差异后命中）' : '') + '，未写盘。' + (hits > 1 && args.replace_all !== true ? '要全部替换需显式设置 replace_all=true。' : '') };
+    }
     if (hits > 1 && args.replace_all !== true) {
       return { ok: false, output: '原文出现 ' + hits + ' 次。请补充上下文让它唯一，或显式设置 replace_all=true。' };
-    }
-    if (args.dry_run === true) {
-      return { ok: true, output: '试运行：匹配 ' + (loose ? 1 : hits) + ' 处' + (loose ? '（忽略空格与全半角差异后命中）' : '') + '，未写盘。' };
     }
     let next;
     let note = '';

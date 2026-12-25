@@ -264,12 +264,25 @@ module.exports = {
     const diffusionStatus = diffusion.status(settings);
     const useDiffusion = engine === 'local' || (engine === 'auto' && diffusionStatus.available);
     const useWebUI = !useDiffusion && (engine === 'auto' || engine === 'sdwebui') && /^https?:\/\//i.test(base);
-    const useFallback = !useDiffusion && !useWebUI && (engine === 'auto' || engine === 'pollinations') && settings.imageFallback !== false;
+    // 关键边界：用户已经在设置里指定了本地模型，但这会儿加载不了（文件被移走、路径写错、显存不够），
+    // 绝不能悄悄改成把提示词发到在线服务 —— 那是把“本地生成”偷换成“上传到网上”，用户完全不知情。
+    const wantedLocal = Boolean(String(settings.imageLocalModel || '').trim()) || engine === 'local';
+    const useFallback = !useDiffusion && !useWebUI && !wantedLocal && (engine === 'auto' || engine === 'pollinations') && settings.imageFallback !== false;
+    if (wantedLocal && !useDiffusion && !useWebUI) {
+      return {
+        ok: false,
+        output: '本地图片模型现在用不了：' + (diffusionStatus.reason || '原因未知') +
+          '\n这次没有改成在线生成，避免把你写的内容传到网上。修好模型路径、或在设置里换回离线可用模型后重试；确实要用在线生成，请在设置里把图片引擎改成在线并关掉本地模型。',
+      };
+    }
     if (!useDiffusion && !useWebUI && !useFallback) {
       return { ok: false, output: '未配置可用的图片生成引擎。请在「设置 → 专用模型」选择本地扩散模型、SD WebUI、Pollinations 或配置自己的图像 API。' };
     }
     const ws = path.resolve(ctx.workspace || '.');
-    const out = inside(ws, args.out || 'out/image.png');
+    let out;
+    // 输出路径写错要当成普通失败返回，不要让异常冒到上层显示成“工具失败”。
+    try { out = inside(ws, args.out || 'out/image.png'); }
+    catch (e) { return { ok: false, output: '输出路径必须在工作区内：' + String(args.out || '') }; }
     const maxSide = Math.max(0, Number(settings.imageMaxSide) || 0);
     const maxCount = Math.max(1, Number(settings.imageMaxCount) || 1);
     const maxSteps = Math.max(1, Number(settings.imageMaxSteps) || 1);

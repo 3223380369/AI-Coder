@@ -639,8 +639,35 @@ function registerChatIpc({
         parts.push(String(payload.text || ''));
         evidenceText = parts.join('\n').slice(0, 60000);
       } catch (_) {}
+      // 本轮到底联网没联网、发起几次、拿到几条：模型很会说“我查了最新资料”，
+      // 唯一能戳穿的就是这个计数。预取算一次，模型自己调“搜索网络”的每一次也算。
+      let searchMeta = null;
+      try {
+        let calls = 0;
+        let successCalls = 0;
+        if (researchResult) {
+          calls += 1;
+          if (sources.length) successCalls += 1;
+        }
+        for (const t of toolLog) {
+          const nm = String((t && (t.name || (t.tool && t.tool.name))) || '');
+          if (nm !== 'search_web' && nm !== '搜索网络') continue;
+          calls += 1;
+          const out = String((t && t.result && t.result.output) || '');
+          if (t && t.result && t.result.ok !== false && out && !/没有检索到结果/.test(out)) successCalls += 1;
+        }
+        const channels = [];
+        try {
+          const src = (researchResult && researchResult.ledger && researchResult.ledger.sources) || {};
+          for (const k of Object.keys(src)) {
+            const v = src[k] || {};
+            if (v.ok && Number(v.count) > 0) channels.push(k + '：' + Number(v.count) + ' 条');
+          }
+        } catch (_) {}
+        searchMeta = { calls, successCalls, items: sources.length, channels };
+      } catch (_) { searchMeta = null; }
       let assertInfo = null;
-      try { assertInfo = toolAssert.analyze({ text: r.answer, tools: toolLog, evidence: evidenceText }); } catch (_) { assertInfo = null; }
+      try { assertInfo = toolAssert.analyze({ text: r.answer, tools: toolLog, evidence: evidenceText, search: searchMeta }); } catch (_) { assertInfo = null; }
       // 正文提到本轮没查到的文件时，先把警示顶到回答最前面：编造不能藏在流畅的答复里。
       if (assertInfo && assertInfo.level === 'warn' && Array.isArray(assertInfo.missing) && assertInfo.missing.length) {
         r.answer = assertInfo.note + '\n\n' + String(r.answer || '');
@@ -671,6 +698,7 @@ function registerChatIpc({
         id, type: 'done', text: r.answer, sources, localSources, validation,
         ledger: researchResult ? researchResult.ledger : null, usage: r.usage, tools: r.toolList,
         toolAssert: assertInfo,
+        searchMeta,
         diagnosis,
         memory: r.memory || null,
         kb: kbRefs(kbHits),
@@ -682,7 +710,7 @@ function registerChatIpc({
           answer: r.answer, tools: r.toolList,
         }, null, 2));
       } catch (_) {}
-      return { id, text: r.answer, sources, validation, kb: kbRefs(kbHits), tools: r.toolList, memory: r.memory || null };
+      return { id, text: r.answer, sources, validation, kb: kbRefs(kbHits), tools: r.toolList, memory: r.memory || null, searchMeta, toolAssert: assertInfo };
     } catch (err) {
       const doneTools = toolLog
         .filter((x) => x && x.result && x.result.ok !== false && (x.name || (x.tool && x.tool.name)))

@@ -22,7 +22,7 @@ module.exports = {
     if (!ctx.workspace) return { ok: false, output: '没有工作区' };
     const rel = String(args.path || '');
     let full;
-    try { full = inside(ctx.workspace, rel); } catch (e) { return { ok: false, output: e.message }; }
+    try { full = inside(ctx.workspace, rel, { allowOutside: true }); } catch (e) { return { ok: false, output: e.message }; }
     if (!fs.existsSync(full)) return { ok: false, output: '文件不存在：' + rel };
     const settings = ctx.settings || {};
     const engine = String(settings.musicEngine || 'auto');

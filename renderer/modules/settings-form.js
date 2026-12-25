@@ -350,10 +350,11 @@ function fillSettings() {
   $('#setSemanticKey').value = s.semanticScholarApiKey || '';
   $('#setSearchRss').checked = s.searchRss !== false;
   $('#setBlacklist').value = (s.siteBlacklist || []).join('\n');
-  const sources = s.searchSources || ['baidu', 'bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
-  $('#srcBaidu').checked = s.renderSearchBaidu !== false;
+  const sources = s.searchSources || ['bing', 'so', 'csdn', 'juejin', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
   $('#srcBing').checked = sources.includes('bing');
   $('#srcSo').checked = sources.includes('so');
+  $('#srcCsdn').checked = sources.includes('csdn');
+  $('#srcJuejin').checked = sources.includes('juejin');
   $('#srcDdg').checked = sources.includes('ddg');
   $('#srcHn').checked = sources.includes('hn');
   $('#srcStack').checked = sources.includes('stackoverflow');
@@ -710,8 +711,7 @@ function collectSettings() {
     showThinking: $('#setShowThinking').checked,
     systemPrompt: $('#setSystem').value,
     searchEngine: $('#setEngine').value,
-    searchSources: ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'semantic', 'openalex', 'pubmed', 'searxng'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github', arxiv: 'Arxiv', semantic: 'Semantic', openalex: 'Openalex', pubmed: 'Pubmed', searxng: 'Searxng' })[k]).checked),
-    renderSearchBaidu: $('#srcBaidu').checked,
+    searchSources: ['bing', 'so', 'csdn', 'juejin', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'semantic', 'openalex', 'pubmed', 'searxng'].filter(k => $('#src' + ({ bing: 'Bing', so: 'So', csdn: 'Csdn', juejin: 'Juejin', ddg: 'Ddg', hn: 'Hn', stackoverflow: 'Stack', github: 'Github', arxiv: 'Arxiv', semantic: 'Semantic', openalex: 'Openalex', pubmed: 'Pubmed', searxng: 'Searxng' })[k]).checked),
     searchPages: Number($('#setSearchPages').value) || 2,
     searchMaxPages: Number($('#setSearchMaxPages').value) || 5,
     kbTopN: Math.max(0, Math.floor(Number($('#setKbTopN').value) || 0)),

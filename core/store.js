@@ -77,6 +77,18 @@ function getSettings() {
   if (raw.thinkingBudgetPreset === undefined) {
     merged.thinkingBudgetPreset = (raw.reasoningBudget !== undefined && Number(raw.reasoningBudget) !== -1) ? 'custom' : 'auto';
   }
+  // 新增 CSDN、掘金两个站内接口通道。老配置的 searchSources 里没有这两个键，
+  // 不迁移的话升级后这两条最稳的中文通道永远不启用。用独立标记只补一次，
+  // 之后用户在设置里取消勾选就尊重用户选择。
+  // 注意：必须把补好的列表一起写回文件，否则下次读到的还是旧列表（第一版就踩了这个坑）。
+  if (!s.sourcesMigrated && Array.isArray(merged.searchSources) && merged.searchSources.length) {
+    const list = merged.searchSources.slice();
+    for (const k of ['csdn', 'juejin']) if (!list.includes(k)) list.push(k);
+    merged.searchSources = list;
+    s.searchSources = list;
+    s.sourcesMigrated = 2;
+    writeJson(settingsPath(), s);
+  }
   return merged;
 }
 

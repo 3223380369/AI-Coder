@@ -528,8 +528,66 @@ async function searchPubmed(q, page, opts) {
   }).filter(x => x.title && x.url);
 }
 
-async function searchSearxng(q, page, opts) {
-  const base = String((opts.settings && opts.settings.searxngUrl) || '').trim();
+// 站内搜索接口：中文技术问题在通用搜索引擎被反爬挡住时，这两家仍然稳。
+// 实测（2026-12-25）：CSDN 接口 0.9 秒回 29 条、掘金接口 1.9 秒回 20 条，标题全对口；
+// 同一时刻必应静态页和 360 静态页都只给垃圾（剑桥词典、哈尔滨信息网）。
+// 它们是公开接口，不需要令牌，也不走网页渲染，属于最不容易坏的一条路。
+async function searchCsdn(q, page, opts) {
+  const p = Math.max(1, Number(page) || 1);
+  const url = `https://so.csdn.net/api/v3/search?q=${encodeURIComponent(q)}&t=blog&p=${p}`;
+  const raw = await opts.fetchText(url, 15000, { Accept: 'application/json' });
+  let data = null;
+  try { data = JSON.parse(raw); } catch (_) { throw new Error('CSDN 搜索返回不是 JSON'); }
+  const list = data.result_vos || data.data || [];
+  // 接口用 <em> 标出命中的词，直接 strip 会在词之间留下空格（“本地 大模型 量化 格式”），
+  // 先把这对标签摘掉再清洗。
+  const plain = (s) => stripHtml(String(s || '').replace(/<\/?em>/gi, ''));
+  return list.map((x, i) => {
+    const when = x.create_time_str || (x.create_time ? new Date(Number(x.create_time)).toISOString().slice(0, 10) : '');
+    return {
+      title: plain(x.title),
+      url: cleanUrl(String(x.url || '')),
+      snippet: plain(x.description || x.digest || '').slice(0, 300),
+      source: 'csdn',
+      rank: i + 1,
+      createdAt: when,
+      points: Number(x.diggcount || 0) || 0,
+    };
+  }).filter(x => x.title && /^https?:/i.test(x.url));
+}
+
+async function searchJuejin(q, page, opts) {
+  const p = Math.max(1, Number(page) || 1);
+  const cursor = (p - 1) * 20;
+  // 掘金是按词精确匹配，带“怎么选/如何/吗”这类疑问壳就一条都不给（实测整句 0 条，
+  // 去掉疑问词后 20 条）。所以先按原样搜，空了再摘掉疑问词搜一次。
+  const ask = (kw) => `https://api.juejin.cn/search_api/v1/search?query=${encodeURIComponent(kw)}&id_type=0&cursor=${cursor}&limit=20&search_type=0&sort_type=0`;
+  const plain = String(q || '').replace(/(?:怎么选|怎么办|怎么样|怎么|如何|为什么|是什么|有哪些|哪个|多少|是否|请问|吗|呢|呀)/g, ' ').replace(/\s+/g, ' ').trim();
+  const tries = plain && plain !== q ? [q, plain] : [q];
+  let data = null;
+  for (const kw of tries) {
+    const raw = await opts.fetchText(ask(kw), 18000, { Accept: 'application/json' });
+    let j = null;
+    try { j = JSON.parse(raw); } catch (_) { throw new Error('掘金搜索返回不是 JSON'); }
+    if ((j.data || []).length) { data = j; break; }
+    data = data || j;
+  }
+  return ((data && data.data) || []).map((x, i) => {
+    const info = (x && x.result_model && x.result_model.article_info) || {};
+    const id = info.article_id || info.articleId || '';
+    return {
+      title: stripHtml(info.title || ''),
+      url: id ? `https://juejin.cn/post/${id}` : '',
+      snippet: stripHtml(info.brief_content || info.briefContent || '').slice(0, 300),
+      source: 'juejin',
+      rank: i + 1,
+      createdAt: info.ctime ? new Date(Number(info.ctime) * 1000).toISOString().slice(0, 10) : '',
+      points: Number(info.digg_count || 0) || 0,
+    };
+  }).filter(x => x.title && /^https?:\/\//i.test(x.url));
+}
+
+async function searchSearxng(q, page, opts) {  const base = String((opts.settings && opts.settings.searxngUrl) || '').trim();
   if (!base) throw new Error('未配置 SearXNG 地址');
   const url = base.replace(/\/+$/, '') + '/search?q=' + encodeURIComponent(q) + '&format=json&pageno=' + Math.max(1, Number(page) || 1) + '&categories=general';
   const raw = await opts.fetchText(url, 20000, { Accept: 'application/json' });
@@ -539,33 +597,6 @@ async function searchSearxng(q, page, opts) {
     title: String(r.title || ''), url: String(r.url || ''), snippet: String(r.content || '').slice(0, 500),
     source: 'searxng', points: 0, createdAt: String(r.publishedDate || ''),
   }));
-}
-
-const { searchBaidu } = require('./browser-search');
-
-// 百度走真渲染，能听懂长句，所以以前直接把整句喂进去。问题是整句里夹着
-// 「请联网查一下」「回答时给出引用来源」这种指挥语时，百度会盯住「引用来源」搜，
-// 回来一整页讲 RAG 引用的文章。改成先用核心词搜，跑题再退到原句，最多两档，
-// 因为一次真渲染要四秒左右，档位多了用户就等着看转圈。
-async function searchBaiduSmart(q, page, opts) {
-  const cands = queryVariants(q);
-  if (!cands.length) return searchBaidu(q, page, opts);
-  let firstErr = null;
-  let fallback = null;
-  for (let i = 0; i < Math.min(2, cands.length); i++) {
-    try {
-      const list = await searchBaidu(cands[i], page, opts);
-      if (list && list.length) {
-        if (!fallback) fallback = list;
-        if (hasRelated(list, q)) return list;
-      }
-    } catch (e) {
-      if (!firstErr) firstErr = e;
-    }
-  }
-  if (fallback) return fallback;
-  if (firstErr) throw firstErr;
-  return [];
 }
 
 // 360 三种入口实测差别很大：电脑版静态页能抓但结果跑题，电脑版渲染页直接被判
@@ -598,9 +629,9 @@ async function searchSoSmart(q, page, opts) {
   return [];
 }
 
-// 百度走真渲染，不再做「查询压缩再搜」——它能听懂长句，压过反而丢信息。
-// 其余中文源继续用压缩策略：它们只认词，整句会跑偏。
-const SEARCHERS = { baidu: searchBaiduSmart, bing: withCnSimplify(searchBing), so: searchSoSmart, ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
+// 中文问句的中文源统一走压缩策略：搜索引擎只认词不认句，整句会跑偏。
+// so（360）在压缩之外还多一层：有渲染能力就先走手机版真渲染。
+const SEARCHERS = { bing: withCnSimplify(searchBing), so: searchSoSmart, csdn: withCnSimplify(searchCsdn), juejin: withCnSimplify(searchJuejin), ddg: searchDdg, searxng: searchSearxng, hn: searchHn, stackoverflow: searchStack, github: searchGithub, arxiv: searchArxiv, semantic: searchSemantic, openalex: searchOpenAlex, pubmed: searchPubmed };
 
 // 通道级冷却：某个源刚刚超时或被限流，同一轮不要拿它再试一遍。
 // ddg 在本机走不通时，每页要等 9 秒 ×2，3 页就是半分钟，用户只会觉得程序卡死。

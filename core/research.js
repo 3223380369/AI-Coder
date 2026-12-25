@@ -4,14 +4,14 @@ const { URL } = require('url');
 const fs = require('fs');
 const path = require('path');
 
-const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, normalizeQuery, searchUrl, clipText, queryTerms, offTopic, noisyTitle, isChannelPage } = require('./research-text');
+const { decode, stripHtml, extractText, canonicalUrl, cleanUrl, hostOf, isPrivateHost, queryEntities, hasPrimaryEntity, isContentFarm, isThirdParty, normalizeQuery, searchUrl, clipText, queryTerms, offTopic, noisyTitle, isChannelPage, isNavPage } = require('./research-text');
 const { searchSource } = require('./research-engines');
 const { financeItems, weatherItems } = require('./research-realtime');
 const { newsItems } = require('./research-news');
 const renderFetch = require('./render-fetch');
 const pageDate = require('./page-date');
 
-// 需要真浏览器才能跑的搜索源（百度）从这里拿渲染能力。
+// 需要真浏览器才能跑的搜索源（360 手机版）从这里拿渲染能力。
 // 由主进程在启动时注入一次；没有注入时（纯命令行测试、无窗口环境），
 // 这类源会自己报“当前环境没有提供”，不会假装成功。
 let RENDER_PAGE = null;
@@ -27,13 +27,14 @@ function rendererOf(opts) {
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const SOURCE_NAMES = {
-  bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo', searxng: 'SearXNG', baidu: '百度（真实渲染）',
+  bing: 'Bing', so: '360 搜索', ddg: 'DuckDuckGo', searxng: 'SearXNG',
+  csdn: 'CSDN', juejin: '掘金',
   hn: 'Hacker News', stackoverflow: 'Stack Overflow', github: 'GitHub',
   arxiv: 'arXiv', semantic: 'Semantic Scholar', pubmed: 'PubMed', openalex: 'OpenAlex',
   api: '实时数据接口',
 };
 const ALL_SOURCES = Object.keys(SOURCE_NAMES);
-const DEFAULT_SOURCES = ['bing', 'so', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
+const DEFAULT_SOURCES = ['bing', 'so', 'csdn', 'juejin', 'ddg', 'hn', 'stackoverflow', 'github', 'arxiv', 'openalex', 'pubmed'];
 
 // 研究环节的所有长度/条数上限都走设置：填 0 表示不限，交给上下文预算和模型自身结束条件决定。
 function capOf(settings, key) {
@@ -192,7 +193,7 @@ function scoreItem(it, rank, settings, q, rawQ) {
   const officialBoost = docsIntent && (it.source === 'official-docs' || (it.official && /^docs\./i.test(hostOf(it.url)))) ? 42 : 0;
   const farmPenalty = docsIntent && isContentFarm(it.url) ? 55 : 0;
   const entityPenalty = hasPrimaryEntity(it, q) ? 0 : 45;
-  return base + pointsBonus + projectBoost + nameHit + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - agePenalty + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty - brandHomepagePenalty(it, q);
+  return base + pointsBonus + projectBoost + nameHit + officialBoost + Math.max(0, 10 - rank) + (it.snippet ? 2 : 0) - agePenalty + relevanceBonus - irrelevantPenalty - farmPenalty - entityPenalty - brandHomepagePenalty(it, q) - (it && it.suspect ? 60 : 0);
 }
 
 // 问题里点名的仓库是不是这一条。用来把“真身仓库”顶到最前面。
@@ -516,14 +517,9 @@ async function collect(question, opts) {
   const searxngReady = sources.includes('searxng') && String(settings.searxngUrl || '').trim();
   if (!searxngReady) sources = sources.filter(s => s !== 'searxng');
   if (searxngReady) sources = sources.filter(s => !['bing', 'so', 'ddg'].includes(s));
-  // 百度是本版新增的中文主力通道：老用户的配置里没有这一项，按默认开关补上，
-  // 免得改了代码却只有新装的人能用。用户在设置里关掉（记成 false）就不再补。
-  // 注意要放在 SearXNG 判定之后：设置里勾着 SearXNG 却没填地址时，
-  // 它会被过滤掉，这时百度更应该补上，否则中文搜索就真没通道了。
-  if (!opts.financeOnly && settings.renderSearchBaidu !== false && rendererOf(opts)
-    && !searxngReady && !sources.includes('baidu')) {
-    sources = ['baidu'].concat(sources);
-  }
+  // 中文问句要有一条能真出结果的通道：设置里勾了 360 时，只要程序能开窗口渲染，
+  // 360 这条通道就自动走手机版真渲染（静态抓取对中文问句给不出对口结果）。
+  // 用户没勾 360 就不硬塞——这是用户自己的选择，不该被代码覆盖。
   const pages = Math.max(1, Number(opts.pages || settings.searchPages) || 2);
   const maxPages = Math.max(1, Number(opts.maxPages) || 6);
   // 预算 0 表示不限制（用户明确选“不截断”时不再兜底成固定值）；没传或负数才用默认。
@@ -605,6 +601,9 @@ async function collect(question, opts) {
   }
   // 通道级体检：某个通道返回的几乎全是无关内容（被反爬、被污染、检索词被曲解），
   // 那这一整批都不可信，整批弃用，免得把垃圾证据混进答案。
+  // 曾经试过“降级保留、标注待核对”，实测代价太大：问量化格式，来源里挂了一条
+  // 《电梯维护保养规则》，模型只能承认“检索到的资料是电梯和农业”，比说没查到更糟。
+  // 现在靠 CSDN / 掘金 两条站内接口兜底，弃用垃圾不会再导致整轮空手。
   try {
     const bySource = {};
     for (const it of gathered) { const k = String(it.source || '?'); (bySource[k] = bySource[k] || []).push(it); }
@@ -623,7 +622,7 @@ async function collect(question, opts) {
       if (off >= list.length) sick.push(k);
     }
     if (sick.length) {
-      ledger.issues.push('通道返回内容与问题无关，已整批弃用：' + sick.join('、'));
+      ledger.issues.push('通道回来的内容与问题对不上，已整批剔除：' + sick.join('、'));
       gathered = gathered.filter(it => !sick.includes(String(it.source || '?')));
     }
   } catch (_) {}
@@ -633,6 +632,29 @@ async function collect(question, opts) {
   // 跑题过滤：检索通道会混进跟问题毫无关系的站点（查显存估算却回卸载工具、甚至无关的长标题页面）。
   // 先按“命中两个词”严筛；严筛剩得太少就放宽到“命中一个词”，只剔除完全不沾边的结果，避免整轮空手。
   let pool = gathered.concat(officialDocs);
+  // 产品首页混进来源：标题写“某某入口/官网/登录”，网址只有根路径。这类页没有正文可引用。
+  try {
+    if (pool.length) {
+      const clean = pool.filter(it => !isNavPage(it, q));
+      if (clean.length < pool.length) {
+        ledger.issues.push('已剔除导航与入口页 ' + (pool.length - clean.length) + ' 条');
+        pool = clean;
+      }
+    }
+  } catch (_) {}
+  // 广告与黑产站：搜索页偶尔会把“机场推荐/加速器/博彩”这类推广塞进结果。
+  // 它们的标题往往也带“网络加速”“2026年”等词，靠相关度筛不掉，只能按词面挡。
+  // 用户自己在问这些词时不挡，否则会把正常问题（比如“VPN 怎么配”）也一起毙掉。
+  try {
+    const SPAM_RE = /机场推荐|机场节点|机场订阅|翻墙|科学上网|梯子|加速器|vpn|专线|博彩|时时彩|棋牌|荷官|包网|成人片|约炮/i;
+    if (!SPAM_RE.test(String(q || '')) && pool.length) {
+      const clean = pool.filter(it => !SPAM_RE.test(String((it && it.title) || '')));
+      if (clean.length < pool.length) {
+        ledger.issues.push('已剔除推广与黑产结果 ' + (pool.length - clean.length) + ' 条');
+        pool = clean;
+      }
+    }
+  } catch (_) {}
   try {
     if (pool.length >= 2) {
       const strict = pool.filter(it => (it && it.official) || !offTopic(it, q));
@@ -655,16 +677,22 @@ async function collect(question, opts) {
   // 抓取页数和最终入选条数是两件事：以前 finalItems 被 maxPages 截断，maxResults=10 也只能拿到 5 条。
   const maxResults = Math.max(1, Number(opts.maxResults) || Math.max(maxPages, Number(settings.searchMaxPages) || 8));
   // 内容农场降权不够：只要还有足够正规来源，就不让 CSDN/聚合站/问答站混进证据清单。
-  // 用户明确要搜某个站点时（如“CSDN 上的某篇文章”）保留，否则直接剔除。
+  // 用户明确要搜某个站点时（如“CSDN 上的某篇文章”）保留。
+  // 例外：CSDN / 掘金 是站内搜索接口直接给出的结果，它们的标题本来就是这一类；
+  // 一律当农场剔掉等于把这两条唯一稳定的中文通道废掉。保留但排在正规来源后面。
   const queryLower = q.toLowerCase();
-  const notFarm = it => !isContentFarm(it.url) || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
+  const notFarm = it => !isContentFarm(it.url) || it.source === 'csdn' || it.source === 'juejin' || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
   const cleanOfFarms = entityFiltered.filter(notFarm);
   // 官方/一手来源优先：只要筛选出非农场来源就只用它们；一条都没有时退回，
   // 但证据里会标“转述站，不是官网”，由模型如实说明，而不是假装找到官方。
   const wantsOfficial = /官网|官方|一手|第一手|原始资料|权威|official/i.test(q);
-  let rankedPool = cleanOfFarms.length
+  // 正规来源够两条就只用它们；不够两条时把社区文章补在后面，
+  // 免得“只有 CSDN 有答案”的技术问题被清成空手。
+  let rankedPool = cleanOfFarms.length >= 2
     ? cleanOfFarms
-    : (entityFiltered.length ? entityFiltered : scored);
+    : (entityFiltered.length
+      ? cleanOfFarms.concat(entityFiltered.filter(it => cleanOfFarms.indexOf(it) < 0))
+      : scored);
   if (wantsOfficial && rankedPool.length) {
     // 用户点名要官方出处：官网/一手站排前面，导购与资讯门户排后面，不能混着当官方。
     const officialish = rankedPool.filter(it => !isThirdParty(it.url));
@@ -924,7 +952,9 @@ function validateAnswer(answer, items, ledger, localItems) {
 
   // 事实型数字护栏：版本号和完整日期必须在抓到的资料正文里真实出现，避免模型凭记忆补年份/版本。
   // 数字比较前统一分隔符；不要求出现在被引用的第 n 条，但必须能在本轮证据中找到（网页 + 本地知识库）。
-  const evidence = (items || []).concat(local).map(it => [it.title, it.snippet, it.text, it.url].filter(Boolean).join(' ')).join('\n');
+  // createdAt 一定要算进证据：资料块里本来就写着“发布：2026-10-15”，
+  // 模型照抄这行不算编造；漏掉它就变成红字误报（2026-12-25 用户当场质疑过）。
+  const evidence = (items || []).concat(local).map(it => [it.title, it.snippet, it.text, it.url, it.createdAt].filter(Boolean).join(' ')).join('\n');
   const unsupported = [];
   // 只检查真正的“版本号”：带 v/V/版本 前缀，或至少三段数字（如 28.0.0）。
   // 同时剥掉 Markdown 标题行，避免章节编号“2.1 / 2.2”被误当成版本号，造成整篇回答被判失败。
@@ -955,6 +985,13 @@ function validateAnswer(answer, items, ledger, localItems) {
     const digits = d.replace(/-/g, '');
     const flat = evidence.replace(/[^0-9]/g, ' ');
     if (flat.includes(' ' + digits + ' ') || evidence.replace(/[^0-9]/g, '').includes(digits)) continue;
+    // 补零差异：回答里写“2025 年 8 月 20 日”，资料里写“2025-08-20”，上面几种写法都对不上，
+    // 会凭空给用户一条“这个日期没有依据”的红字。这里按年月日三段的数值再比一次。
+    const seg = d.split('-').map(Number);
+    if (seg.length === 3 && seg.every(n => Number.isFinite(n))) {
+      const re = new RegExp(seg[0] + '[^0-9]{0,3}0?' + seg[1] + '[^0-9]{0,3}0?' + seg[2] + '(?![0-9])');
+      if (re.test(evidence)) continue;
+    }
     unsupported.push('日期 ' + d);
   }
   if (unsupported.length) issues.push('证据未包含：' + unsupported.slice(0, 6).join('、'));
