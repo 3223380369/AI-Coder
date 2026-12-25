@@ -889,16 +889,20 @@ function validateAnswer(answer, items, ledger, localItems) {
     .filter(Boolean)
     .map(m => m[0].replace(/\.$/, ''))));
   for (const v of versions) {
+    // 本轮一点证据都没有（纯聊天/纯写作）时不做这个核对：拿“检索材料”去卡聊天里的版本号没有意义。
+    if (!evidence) break;
     if (!v || versions.length > 20) continue;
     if (evidence.includes(v) || evidence.includes('v' + v) || evidence.includes('V' + v)) continue;
     unsupported.push('版本 ' + v);
   }
-  const dates = Array.from(new Set((text.match(/(?:19|20)[0-9]{2}[-/.年][01]?[0-9][-/.月][0-3]?[0-9]日?/g) || [])
+  // 日期允许中间带空格（“2024 年 3 月 5 日”），否则中文写法会整段漏检，编造的日期就溜过去了。
+  const dates = Array.from(new Set((text.match(/(?:19|20)[0-9]{2}\s*[-/.年]\s*[01]?\d\s*[-/.月]\s*[0-3]?\d\s*日?/g) || [])
     .map(s => {
       const nums = s.match(/[0-9]+/g) || [];
       return nums.length >= 3 ? String(Number(nums[0])) + '-' + String(Number(nums[1])) + '-' + String(Number(nums[2])) : '';
     }).filter(Boolean)));
   for (const d of dates) {
+    if (!evidence) break;
     if (!d || dates.length > 20) continue;
     const variants = [d, d.replace(/-/g, '/'), d.replace(/-/g, '年').replace(/-([0-9]*)$/, '月$1日'), d.replace(/-/g, '月') + '日'];
     if (variants.some(x => evidence.includes(x))) continue;

@@ -50,7 +50,7 @@ function stripLinks(s) {
 
 // “如果有 build.gradle 就……”这类句子是在讲通用做法，不是在说本机真有这个文件。
 // 只看名字不看语境，会把假设、举例、建议全当成编造，反过来变成假警报。
-const HEDGE = /(?:例如|比如|譬如|假如|如果|若是|倘若|类似于|这类|这类文件|通常|一般情况|一般来说|常见|可能|也许|大概|大致|建议|应当|应该|可以考虑|需要检查|检查是否|确认是否|是否(?:有|存在)|有没有|或|以及|保存为|另存为|存成|写成|命名为|命名为|导出为|下载为|放到)/;
+const HEDGE = /(?:例如|比如|譬如|假如|如果|若是|倘若|类似于|这类|这类文件|通常|一般|大体|多数|常见|可能|也许|大概|大致|建议|应当|应该|可以考虑|需要检查|检查是否|确认是否|是否(?:有|存在)|有没有|或|以及|保存为|另存为|存成|写成|命名为|命名为|导出为|下载为|放到|放在)/;
 
 function sentenceOf(text, name) {
   const s = String(text || '');
@@ -83,6 +83,28 @@ function checkFileClaims(text, evidence) {
 }
 
 // 数量核对：预取拿到的是"文件（4 个）、子目录（18 个）"，正文却写成别数字，就是对不上。
+// 路径核对只认“断言”：说“已经写到 X”“X 存在于本机”“绝对路径是 X”才去磁盘上比对。
+// 讲做法、举例、写脚本时给的示例路径（D:\data\input.txt）本来就不该存在，去核对只会变成假警报。
+const CLAIM_PATH = /(?:已|已经)[^。\n]{0,14}?(?:存入|写入|写进|写回|保存|生成|创建|创建在|放在|放到|放于)|(?:存在于|位于本机|本机.{0,6}路径|你的电脑上|这台机器上|当前工作区.{0,4}(?:路径|目录)为|绝对路径(?:是|为))/;
+
+function checkPaths(text) {
+  const s = stripLinks(text);
+  // 代码块和行内代码里的路径是程序写法或示例，先整段剔掉再判断。
+  const plain = s.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  const found = Array.from(new Set((plain.match(/[A-Za-z]:\\[^\s，。；、）)】\]"'`]+/g) || [])))
+    .map(p => p.replace(/[.。,，;；:：)）】\]]+$/, ''))
+    .filter(p => p.length >= 5);
+  const bad = [];
+  for (const p of found) {
+    try { if (fs.existsSync(p)) continue; } catch (_) { bad.push(p); continue; }
+    // 句子本身没在断言“本机有这个路径”，就按举例/假设放过。
+    if (!CLAIM_PATH.test(sentenceOf(plain, p))) continue;
+    bad.push(p);
+    if (bad.length >= 5) break;
+  }
+  return bad;
+}
+
 function checkCounts(text, evidence) {
   const ev = String(evidence || '');
   if (!ev) return [];
@@ -106,19 +128,7 @@ function checkCounts(text, evidence) {
   return Array.from(new Set(bad)).slice(0, 4);
 }
 
-// 路径核对：正文里写出的绝对路径，磁盘上真的存在吗。
-function checkPaths(text) {
-  const s = stripLinks(text);
-  const found = Array.from(new Set((s.match(/[A-Za-z]:\\[^\s，。；、）)】\]"'`]+/g) || [])))
-    .map(p => p.replace(/[.。,，;；:：)）】\]]+$/, ''))
-    .filter(p => p.length >= 5);
-  const bad = [];
-  for (const p of found) {
-    try { if (!fs.existsSync(p)) bad.push(p); } catch (_) { bad.push(p); }
-    if (bad.length >= 5) break;
-  }
-  return bad;
-}
+// 路径核对：正文里写出的绝对路径，磁盘上真的存在吗。（断言版见上方，旧的宽松版已移除）
 
 function analyze(opts) {
   const o = opts || {};
