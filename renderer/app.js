@@ -260,6 +260,22 @@ const ChatFlow = createChatFlow({
 const { send, newChat, clearChat, renderWelcome, retryMessage, handleEvent, stopStreaming } = ChatFlow;
 api.on('chat:event', handleEvent);
 
+// 首次自动体检发现随程序的运行时缺件：当场说清楚缺什么、去哪补，别等用某个功能才莫名报错。
+// 只有“必需件”缺失才算故障要红字提醒；可选增强工具缺了不影响基本使用，用普通提示，免得用户以为程序坏了。
+api.on('env:need', info => {
+  const names = (info && Array.isArray(info.names) ? info.names : []).slice(0, 6);
+  if (!names.length) return;
+  const must = (info && Array.isArray(info.blocking) ? info.blocking : []);
+  const box = $('#envCheckBox');
+  if (must.length) {
+    toast('首次体检发现必需件缺失：' + must.join('、') + '。相关功能会报错，请到「设置 → 运行与执行 → 环境自检」点「一键补齐」。', true);
+    if (box) box.textContent = '× 首次体检发现必需件缺失：' + must.join('、') + '\n点上面的「立即自检」看每一项的影响和补法，再点「一键补齐」。';
+  } else {
+    toast('首次体检通过：核心运行时都在。另有 ' + names.length + ' 个可选增强工具没装（' + names.join('、') + '），不影响基本使用，需要就到「设置 → 环境自检」点一键补齐。');
+    if (box) box.textContent = '✓ 首次体检：核心运行时都在。可选增强工具缺 ' + names.length + ' 项：' + names.join('、') + '\n不影响基本使用；需要就点上面的「一键补齐」。';
+  }
+});
+
 // 设置表单集中在 settings-form.js：字段回填、保存收集、思考参数、图片尺寸联动。
 const SettingsForm = createSettingsForm({
   $, state: S,
@@ -270,6 +286,21 @@ const SettingsForm = createSettingsForm({
     refreshTools();
     EnginePanel.refresh();
     ModelRoles.refreshRoleMatrix(false);
+    // 上次自动体检如果有缺件，进设置页就能看到结论，不用再点一次。
+    const miss = (S.settings && Array.isArray(S.settings.envMissing)) ? S.settings.envMissing : [];
+    const mustMiss = (S.settings && Array.isArray(S.settings.envBlocking)) ? S.settings.envBlocking : [];
+    const box = $('#envCheckBox');
+    if (box && !String(box.textContent || '').trim() && (miss.length || mustMiss.length)) {
+      let when = '';
+      try { when = new Date(Number(S.settings.envCheckedAt) || 0).toLocaleString('zh-CN'); } catch (_) {}
+      if (mustMiss.length) {
+        box.textContent = '× 上次体检' + (when ? '（' + when + '）' : '') + '：必需件缺失 ' + mustMiss.length + ' 项：' + mustMiss.join('、')
+          + '\n点上面的「立即自检」看每一项的影响和补法，再点「一键补齐」。';
+      } else {
+        box.textContent = '✓ 上次体检' + (when ? '（' + when + '）' : '') + '：核心运行时都在，可选增强工具缺 ' + miss.length + ' 项：' + miss.join('、')
+          + '\n不影响基本使用；需要就点上面的「一键补齐」。';
+      }
+    }
   },
 });
 const { fillSettings, collectSettings, syncImageAutoSize, updateThinkingControls } = SettingsForm;

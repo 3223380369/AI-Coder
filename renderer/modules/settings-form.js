@@ -347,6 +347,7 @@ function fillSettings() {
   $('#setSearchMaxPages').value = s.searchMaxPages || 5;
   $('#setKbTopN').value = s.kbTopN == null ? 4 : s.kbTopN;
   $('#setKbMinScore').value = s.kbMinScore == null ? 0.3 : s.kbMinScore;
+  if ($('#setKbVecMinScore')) $('#setKbVecMinScore').value = s.kbVecMinScore == null ? 0.65 : s.kbVecMinScore;
   $('#setGithubToken').value = s.githubToken || '';
   $('#setSemanticKey').value = s.semanticScholarApiKey || '';
   $('#setSearchRss').checked = s.searchRss !== false;
@@ -718,6 +719,7 @@ function collectSettings() {
     searchMaxPages: Number($('#setSearchMaxPages').value) || 5,
     kbTopN: Math.max(0, Math.floor(Number($('#setKbTopN').value) || 0)),
     kbMinScore: (Number($('#setKbMinScore').value) >= 0 && $('#setKbMinScore').value !== '') ? Math.min(1, Number($('#setKbMinScore').value)) : 0.3,
+    kbVecMinScore: (Number($('#setKbVecMinScore').value) > 0) ? Math.min(0.99, Math.max(0.3, Number($('#setKbVecMinScore').value))) : 0.65,
     searchRss: $('#setSearchRss').checked,
     siteBlacklist: $('#setBlacklist').value.split(/[\n,，]+/).map(x => x.trim()).filter(Boolean),
     githubToken: $('#setGithubToken').value.trim(),

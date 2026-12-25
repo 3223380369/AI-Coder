@@ -179,7 +179,7 @@ function isLocalBase(base) {
   return /^(http:\/\/)?(127\.0\.0\.1|localhost|\[::1\])(?::|$)/i.test(s);
 }
 
-async function collectKbEvidence(question, subs, limit, base) {
+async function collectKbEvidence(question, subs, limit, base, vecFloor) {
   const hits = [];
   const seen = new Set();
   const queries = [question].concat((subs || []).map(s => s.question));
@@ -187,7 +187,7 @@ async function collectKbEvidence(question, subs, limit, base) {
     let list = [];
     // kb.search 是异步的：必须等结果，否则拿到的是 Promise，遍历时直接抛“list is not iterable”，整条研究链起不来。
     // base 以前传 null，等于只用关键词检索，语义召回全丢；现在传嵌入服务地址。
-    try { list = (await kb.search(q, base || null, limit)) || []; } catch (_) { list = []; }
+    try { list = (await kb.search(q, base || null, limit, undefined, vecFloor)) || []; } catch (_) { list = []; }
     if (!Array.isArray(list)) list = [];
     for (const h of list) {
       const key = String(h.doc && h.doc.id) + '#' + String(h.idx);
@@ -384,7 +384,7 @@ module.exports = {
     const kbLimit = Number.isFinite(kbLimitRaw) && kbLimitRaw > 0 ? kbLimitRaw : Math.max(3, plan.subquestions.length * 3);
     const kbItems = kbAllowed ? await collectKbEvidence(question, plan.subquestions, kbLimit, await (async () => {
       try { return typeof ctx.getEmbedBase === 'function' ? String((await ctx.getEmbedBase()) || '') : ''; } catch (_) { return ''; }
-    })()) : [];
+    })(), Number(settings.kbVecMinScore)) : [];
     if (kbAllowed) trace.push('本地知识库：' + (kbItems.length ? kbItems.length + ' 条命中（[L1]..）' : '无命中'));
     else trace.push('本地知识库：当前为远程模型，默认不发送本地资料，已跳过');
 

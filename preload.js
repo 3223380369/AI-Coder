@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   send: (channel, ...args) => ipcRenderer.send(channel, ...args),
   panelsSync: () => ipcRenderer.sendSync('ui:panelsSync'),
   on: (channel, cb) => {
-    const allowed = ['chat:event', 'model:status', 'media:progress', 'models:download', 'engine:packProgress', 'checkpoint:new', 'tools:changed', 'container:provisionLog', 'renderFetch:pullLog', 'env:report'];
+    const allowed = ['chat:event', 'model:status', 'media:progress', 'models:download', 'engine:packProgress', 'checkpoint:new', 'tools:changed', 'container:provisionLog', 'renderFetch:pullLog', 'env:report', 'env:need'];
     if (!allowed.includes(channel)) return () => {};
     const fn = (e, data) => {
       try {

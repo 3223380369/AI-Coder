@@ -419,10 +419,15 @@ function renderEnvReport(r) {
   if (!r || r.error) { box.textContent = '× 自检失败：' + ((r && r.error) || '未知原因'); return; }
   const lines = [];
   for (const it of r.items || []) {
-    const mark = it.ok === true ? '✓' : (it.ok === false ? '×' : '·');
+    // 带「说明」的是按需组件：缺了只影响那一项，不能说成“相关功能会报错”，那是吓人。
+    const optional = !!(it.extra && String(it.extra).trim());
+    const mark = it.ok === true ? '✓' : (it.ok === false ? (optional ? '·' : '×') : '·');
     let line = mark + ' ' + it.name + '（' + it.feature + '）';
-    if (it.ok === false) line += '\n    影响：这件东西用不上，相关功能会报错。怎么补：' + it.how;
-    else if (it.detail && it.detail !== '需要点「立即自检」才会真去探') line += '：' + String(it.detail).slice(0, 90);
+    if (it.ok === false) {
+      line += optional
+        ? '\n    状态：没装。只少这一项能力，其他功能不受影响。怎么补：' + it.how
+        : '\n    状态：缺失，这一项相关功能会报错。怎么补：' + it.how;
+    } else if (it.detail && it.detail !== '需要点「立即自检」才会真去探') line += '：' + String(it.detail).slice(0, 90);
     if (it.extra) line += '\n    说明：' + it.extra;
     lines.push(line);
   }

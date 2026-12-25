@@ -35,6 +35,6 @@ module.exports = function registerKbIpc({ ipcMain, kb, dialog, getWin, shell, fs
   ipcMain.handle('kb:search', async (e, q) => {
     const s = require('../../core/store').getSettings();
     const n = Number(s.kbTopN);
-    return kb.search(q, await getBase(), Number.isFinite(n) ? n : 5);
+    return kb.search(q, await getBase(), Number.isFinite(n) ? n : 5, Number(s.kbMinScore), Number(s.kbVecMinScore));
   });
 };

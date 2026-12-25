@@ -1294,6 +1294,34 @@ app.whenReady().then(async () => {
   setupResearchSession();
   registerIpc();
   createWindow();
+  // 第一次装好启动：自动体检一遍随程序带的运行时是否齐全。
+  // 以前要用户自己翻到设置里点「立即自检」，缺件时只会在用某个功能时才莫名报错。
+  setTimeout(async () => {
+    try {
+      const s0 = store.getSettings();
+      if (Number(s0.envCheckedAt) > 0) return;
+      const envCheck = require('./core/env-check');
+      const r = await envCheck.check(s0, { fast: true });
+      const miss = (r.items || []).filter(x => x.ok === false);
+      store.saveSettings({
+        envCheckedAt: Date.now(),
+        envMissing: miss.map(x => x.name),
+        envBlocking: (r.blocking || []),
+      });
+      if (miss.length) {
+        const win0 = BrowserWindow.getAllWindows()[0];
+        if (win0 && !win0.isDestroyed()) {
+          win0.webContents.send('env:need', {
+            count: miss.length,
+            names: miss.map(x => x.name),
+            blocking: (r.blocking || []).slice(0, 8),
+          });
+        }
+      }
+    } catch (e) {
+      console.error('[env-check] 首次体检失败', e && e.message);
+    }
+  }, 6000);
   if (process.env.AICODER_DEBUG === '1') startDebugServer();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

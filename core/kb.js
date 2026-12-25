@@ -165,12 +165,15 @@ function clearAll() {
   return docs.length;
 }
 
-async function search(query, base, topN, minScore) {
+async function search(query, base, topN, minScore, vecFloor) {
   const docs = loadDocs();
   const vecs = loadVecs();
   const floor = typeof minScore === 'number' && minScore >= 0 ? minScore : 0.3;
-  // 语义召回的单独门槛：余弦相似度 0.55 以上算相关，避免“什么都像”的弱匹配。
-  const VEC_FLOOR = 0.55;
+  // 语义召回的单独门槛：余弦相似度高于它才算相关。
+  // 0.55 太松：实测「火星殖民基地的氧气配额」这种完全跑题的句子也能拿到 0.57 命中，
+  // 模型随后就会拿一份毫不相干的资料硬答。默认收到 0.65，并允许在设置里调。
+  const nf = Number(vecFloor);
+  const VEC_FLOOR = Number.isFinite(nf) && nf > 0 ? nf : 0.65;
   let qv = null;
   if (base) {
     try {

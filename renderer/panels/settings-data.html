@@ -66,6 +66,7 @@
                 <div class="grid2">
                   <div class="row"><label>每轮注入条数</label><input id="setKbTopN" type="number" min="0" step="1" placeholder="0 = 不限，命中多少给多少" /></div>
                   <div class="row"><label>最低相关度</label><input id="setKbMinScore" type="number" min="0" max="1" step="0.05" placeholder="低于这个分就不引用，默认 0.3" /></div>
+                  <div class="row"><label>语义检索门槛</label><input id="setKbVecMinScore" type="number" min="0.3" max="0.99" step="0.01" placeholder="默认 0.65；调低更容易命中，调高更严格" /></div>
                 </div>
                 <div class="row actions kb-actions">
                   <button id="btnAddKbFile" class="small-btn">添加文件（可多选）</button>

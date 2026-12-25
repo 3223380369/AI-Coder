@@ -23,7 +23,8 @@ module.exports = {
       base = typeof ctx.getEmbedBase === 'function' ? String((await ctx.getEmbedBase()) || '') : '';
     } catch (_) { base = ''; }
     if (!base) base = String(ctx.base || '');
-    const hits = await kb.search(q, base, n, Number((ctx.settings || {}).kbMinScore));
+    const st = ctx.settings || {};
+    const hits = await kb.search(q, base, n, Number(st.kbMinScore), Number(st.kbVecMinScore));
     if (!hits.length) return { ok: true, output: '本地知识库没有命中。不要编造资料；可以提示用户先导入文件。' };
     return {
       ok: true,

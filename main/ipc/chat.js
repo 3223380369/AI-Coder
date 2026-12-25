@@ -201,7 +201,7 @@ function registerChatIpc({
         const kbN = Number(s.kbTopN);
         // 用嵌入服务的地址做语义召回；服务没起来就先懒启动一次，起不来再退回关键词。
         const kbBase = (typeof ensureEmbed === 'function') ? await ensureEmbed() : embedBase();
-        const hits = await kb.search(payload.text, kbBase, Number.isFinite(kbN) ? kbN : 4, Number(s.kbMinScore));
+        const hits = await kb.search(payload.text, kbBase, Number.isFinite(kbN) ? kbN : 4, Number(s.kbMinScore), Number(s.kbVecMinScore));
         kbHits = hits;
         if (hits.length) {
           extra += '\n\n[本地知识库]\n' + hits.map((h, i) => `[K${i + 1}] ${h.doc.title}${h.doc.source ? '（' + h.doc.source + '）' : ''}\n${h.text}`).join('\n\n')

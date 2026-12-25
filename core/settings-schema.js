@@ -332,6 +332,12 @@ const DEFAULTS = {
   backupWorkspaceCapMb: 0,
   codeMaxFiles: 500,
   codeIndexTimeoutSec: 30,
+  // 语义检索的相关度门槛：低于它就当没命中，避免拿跑题资料硬答。
+  kbVecMinScore: 0.65,
+  // 首次装好后的自动体检记录：什么时候查过、当时缺什么。程序靠它判断要不要再自动查一遍。
+  envCheckedAt: 0,
+  envMissing: [],
+  envBlocking: [],
   chatIdleTimeoutSec: 900,
   repoMapBudget: 0,
   multiEditMaxOps: 400,
