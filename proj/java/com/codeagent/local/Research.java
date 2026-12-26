@@ -432,7 +432,7 @@ public class Research {
         }
         // 第 3 轮：换引擎兜底（对应公开项目的多引擎聚合）
         if (urls.size() < 3 && rounds >= 3) {
-            String[] fallback = {"so360", "bing", "ddg"};
+            String[] fallback = {"bing", "hn", "so"};
             for (String e2 : fallback) {
                 if (e2.equals(engine)) continue;
                 if (log != null) log.append("第 3 轮：换引擎 ").append(e2).append("\n");
@@ -1236,7 +1236,7 @@ public class Research {
                         48, p.anchors, soft, log);
             }
             if (urls.size() == before && round >= 2) {
-                String[] fb = {"so360", "bing"};
+                String[] fb = {"bing", "hn"};
                 for (String e2 : fb) {
                     if (e2.equals(engine)) continue;
                     log.append("    本轮无新增，换引擎重试 ").append(e2).append("\n");

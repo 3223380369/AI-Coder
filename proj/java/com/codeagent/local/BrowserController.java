@@ -14,6 +14,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -154,8 +155,13 @@ public class BrowserController {
 
     private final WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    /** 抓取串行锁：内核同一时刻只能服务一个抓取请求，见 runAndExtract 注释。 */
+    private final Object fetchLock = new Object();
 
     private volatile BlockingQueue<String> pendingQ;
+    /** 请求序号 / 当前页面实际属于哪个请求：用来丢弃「上一个请求超时后才加载完」的页面。 */
+    private volatile int reqGen = 0;
+    private volatile int loadGen = 0;
     private volatile String pendingMode = "text";
     private volatile boolean delivered = false;
     private volatile PageListener pageListener;
@@ -173,12 +179,27 @@ public class BrowserController {
         s.setUseWideViewPort(true);
         s.setAllowFileAccess(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        // http 页里的 https 资源默认会被拦，很多老站点会白屏；这里默认放行（可在设置里关），
+        // 代价是页面能用明文子资源，所以设置页会把这条风险写清楚，而不是悄悄放开。
+        boolean mixed = true;
+        try {
+            android.content.Context cc = App.ctx();
+            if (cc != null) mixed = new Prefs(cc).b("web_mixed_content", true);
+        } catch (Throwable ignored) {
+        }
+        s.setMixedContentMode(mixed ? WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                : WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         if (android.os.Build.VERSION.SDK_INT >= 21) {
-            CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+            boolean tpc = true;
+            try {
+                android.content.Context cc = App.ctx();
+                if (cc != null) tpc = new Prefs(cc).b("web_third_party_cookie", true);
+            } catch (Throwable ignored) {
+            }
+            CookieManager.getInstance().setAcceptThirdPartyCookies(web, tpc);
         }
         web.setWebChromeClient(new WebChromeClient() {
             // 广告常用 window.open 弹新窗；这里一律拒绝
@@ -232,9 +253,12 @@ public class BrowserController {
                 PageListener l = pageListener;
                 if (l != null) l.onPageFinished(url, v.getTitle());
                 BlockingQueue<String> q = pendingQ;
-                if (q != null && !delivered) {
+                if (q != null && !delivered && loadGen == reqGen) {
                     delivered = true;
                     extract(q, pendingMode);
+                } else if (q != null && loadGen != reqGen) {
+                    App.append("debug_search.txt", "[浏览] 丢弃过期页面回调（请求 #" + reqGen
+                            + "，该页属于 #" + loadGen + "）：" + Util.truncate(url, 120));
                 }
             }
 
@@ -243,7 +267,7 @@ public class BrowserController {
                 PageListener l = pageListener;
                 if (l != null) l.onPageFinished(failingUrl, "加载失败：" + description);
                 BlockingQueue<String> q = pendingQ;
-                if (q != null && !delivered) {
+                if (q != null && !delivered && loadGen == reqGen) {
                     delivered = true;
                     q.offer("");
                 }
@@ -443,9 +467,15 @@ public class BrowserController {
 
     /** 结构化搜索结果：{标题, 链接, 摘要}。 */
     public List<String[]> searchItems(String query, String engine, int maxN) {
-        if ("github".equals(engine)) {
-            List<String[]> gi = githubItems(query, maxN);
-            if (!gi.isEmpty()) return gi;
+        // 这几条是「接口型」源：返回 JSON/XML，不是搜索结果页。
+        // 以前只有 github 走对了路，hn/so/searx/githubrel 会被塞进 WebView 当网页解析，
+        // 一条都解不出来，接着又退回必应 HTML 解析 —— 用户选了 HN 实际搜的是必应。
+        // 现在统一走各自的接口实现，普通搜索和深度研究是同一条解析路径。
+        if ("github".equals(engine) || "githubrel".equals(engine) || "searx".equals(engine)
+                || "hn".equals(engine) || "so".equals(engine)) {
+            List<String[]> api = httpSearchItems(query, engine, maxN);
+            if (!api.isEmpty()) return api;
+            App.append("debug_search.txt", "[搜索] " + engine + " 接口源无结果，回退网页解析");
         }
         String url = searchUrl(query, engine);
         String res = runAndExtract(url, "search", searchTimeoutMs);
@@ -456,7 +486,7 @@ public class BrowserController {
                 + "\n  webviewItems=" + items.size());
         if (items.isEmpty()) {
             try {
-                String html = Util.httpGet(url, null, 15000, 900000);
+                String html = Util.httpGetChecked(url, null, 15000, 900000);
                 items = parseHtmlResults(html);
                 App.append("debug_search.txt", "  httpFallbackHtmlLen=" + (html == null ? 0 : html.length())
                         + " httpItems=" + items.size());
@@ -485,7 +515,7 @@ public class BrowserController {
         String text = res == null ? "" : res.trim();
         if (text.length() < 200) {
             try {
-                String html = Util.httpGet(clean, null, fetchTimeoutMs, 1200000);
+                String html = Util.httpGetChecked(clean, null, fetchTimeoutMs, 1200000);
                 String t = Util.htmlToText(html);
                 if (t.length() > text.length()) text = t;
             } catch (Throwable ignored) {
@@ -505,7 +535,21 @@ public class BrowserController {
         }
         if (sep == 0) return false;
         if (s.contains("首页") || s.contains("导航") || s.contains("栏目") || s.contains("当前位置")) return true;
-        if (sep >= 3 && s.length() <= 45) return true;
+        if (sep >= 3 && s.length() <= 45) {
+            // 导航串的特征是「切成好几段、每段都很短」（首页 / 分类 / 正文）。
+            // 以前只看分隔符数量和总长，像 if (a/b/c) return x; 这种代码行、
+            // 以及含路径的短句都会被误当导航删掉。
+            String[] segs = s.split("[|>»/·›]+");
+            int nonEmpty = 0, total = 0;
+            for (String sg : segs) {
+                String t = sg.trim();
+                if (t.length() > 0) {
+                    nonEmpty++;
+                    total += t.length();
+                }
+            }
+            if (nonEmpty >= 3 && total / Math.max(1, nonEmpty) <= 12) return true;
+        }
         return s.matches("^[\\s\\d\\-—|>»/·]+$");
     }
 
@@ -523,6 +567,7 @@ public class BrowserController {
                 "免责条款", "版权归", "转载请注明", "本文来自", "投稿",
                 "上一篇", "下一篇", "返回顶部", "网站地图", "关于我们", "联系我们"};
         StringBuilder sb = new StringBuilder();
+        String lastKept = "";
         String[] lines = text.split("\n");
         for (String ln : lines) {
             String s = ln.trim();
@@ -540,12 +585,16 @@ public class BrowserController {
                 }
             }
             if (!drop && s.length() <= 80 && looksLikeNavLine(s)) drop = true;
-            if (!drop && sb.length() > 0) {
-                // 连续重复的行（标题在正文里被重复两三遍）只留一次
-                int tail = sb.lastIndexOf("\n");
-                if (tail >= 0 && sb.substring(tail + 1).equals(s)) drop = true;
+            if (!drop && s.equals(lastKept)) {
+                // 连续重复的行（标题在正文里被重复两三遍）只留一次。
+                // 以前每行都对整个累积串做一次 lastIndexOf + substring，页面一长就是平方级，
+                // 抓长文档时抽取会明显变慢；记一个「上一行保留了什么」就够了。
+                drop = true;
             }
-            if (!drop) sb.append(s).append('\n');
+            if (!drop) {
+                sb.append(s).append('\n');
+                lastKept = s;
+            }
         }
         return sb.toString();
     }
@@ -612,7 +661,7 @@ public class BrowserController {
         }
         String url = searchUrl(query, engine);
         try {
-            String html = Util.httpGet(url, null, 15000, 900000);
+            String html = Util.httpGetChecked(url, null, 15000, 900000);
             List<String[]> items = "bingrss".equals(engine) ? parseRssItems(html) : parseHtmlResults(html);
             // 记一下 DDG 这条线是不是通的：拿到页面就说明可达（哪怕是反爬页），超时才记不可达。
             // 研究流水线据此决定要不要每轮并发 DDG，避免在连不通的网络里白等超时。
@@ -646,8 +695,14 @@ public class BrowserController {
                 raw = hnItems(query, maxN);          // 返回 JSON，不能按网页正则解析
             } else if ("so".equals(engine)) {
                 raw = stackItems(query, maxN);
+            } else if ("github".equals(engine)) {
+                raw = githubItems(query, maxN);      // 自带 API，不走网页
+            } else if ("githubrel".equals(engine)) {
+                raw = githubReleaseItems(query, maxN);
+            } else if ("searx".equals(engine)) {
+                raw = searxItems(query, maxN);
             } else {
-                body = Util.httpGet(url, null, 15000, 900000);
+                body = Util.httpGetChecked(url, null, 15000, 900000);
                 raw = "bingrss".equals(engine) ? parseRssItems(body) : parseSearchHtml(body);
             }
             java.util.Set<String> seen = new java.util.HashSet<String>();
@@ -732,7 +787,7 @@ public class BrowserController {
      * 地址来自设置页（默认 http://127.0.0.1:8080），可以接自建实例或局域网设备；
      * 这条路不过 WebView，能并发，也不受「页面被拦」的影响。
      */
-    private List<String[]> searxItems(String query, int maxN) {
+    private static List<String[]> searxItems(String query, int maxN) {
         List<String[]> out = new ArrayList<String[]>();
         String base = "http://127.0.0.1:8080";
         try {
@@ -768,35 +823,9 @@ public class BrowserController {
         return out;
     }
 
-    /** GitHub 仓库搜索：直接走官方 API，结果比网页更干净。 */
-    private String apiSearchGithub(String query, int maxN) {        try {
-            HashMap<String, String> hdr = new HashMap<String, String>();
-            hdr.put("Accept", "application/vnd.github+json");
-            String body = Util.httpGet("https://api.github.com/search/repositories?q="
-                    + Util.urlEncode(query) + "&sort=stars&per_page=" + Math.min(maxN, 8),
-                    hdr, 15000, 600000);
-            JSONObject root = new JSONObject(body);
-            JSONArray items = root.optJSONArray("items");
-            StringBuilder sb = new StringBuilder("GitHub 仓库搜索「" + query + "」结果：\n");
-            int n = 0;
-            for (int i = 0; items != null && i < items.length() && n < maxN; i++) {
-                JSONObject it = items.getJSONObject(i);
-                n++;
-                sb.append(n).append(". ").append(it.optString("full_name"))
-                        .append("  ★").append(it.optInt("stargazers_count"))
-                        .append("  ").append(it.optString("language")).append("\n");
-                sb.append("   ").append(it.optString("html_url")).append("\n");
-                String d = it.optString("description");
-                if (d.length() > 0) sb.append("   ").append(Util.truncate(d, 200)).append("\n");
-            }
-            return n == 0 ? "（GitHub 没有匹配的仓库）" : sb.toString();
-        } catch (Throwable t) {
-            return "（GitHub API 查询失败：" + t.getMessage() + "）";
-        }
-    }
 
     /** GitHub 仓库搜索：直接走官方 API，结构化返回 {标题, 链接, 摘要}。 */
-    private List<String[]> githubItems(String query, int maxN) {
+    private static List<String[]> githubItems(String query, int maxN) {
         List<String[]> out = new ArrayList<String[]>();
         try {
             HashMap<String, String> hdr = new HashMap<String, String>();
@@ -822,23 +851,35 @@ public class BrowserController {
      * GitHub 一手源：先用仓库搜索锁定项目，再读它自己的 releases。
      * 版本号、发布日期这类问题的答案就写在 release 的 tag / published_at 里，比任何二手文章都硬。
      */
-    private List<String[]> githubReleaseItems(String query, int maxN) {
+    private static List<String[]> githubReleaseItems(String query, int maxN) {
         List<String[]> out = new ArrayList<String[]>();
         HashMap<String, String> hdr = new HashMap<String, String>();
         hdr.put("Accept", "application/vnd.github+json");
         String repo = null;
+        boolean official = false;
         try {
             String body = Util.httpGet("https://api.github.com/search/repositories?q="
                     + Util.urlEncode(query) + "&sort=stars&per_page=5", hdr, 15000, 600000);
             JSONArray items = new JSONObject(body).optJSONArray("items");
+            String qtok = query == null ? "" : query.toLowerCase(Locale.US).trim();
             for (int i = 0; items != null && i < items.length(); i++) {
                 JSONObject it = items.getJSONObject(i);
                 String full = it.optString("full_name");
                 int stars = it.optInt("stargazers_count");
                 boolean archived = it.optBoolean("archived");
-                // 至少 200 星、非归档，才不会把某个玩具仓库当成官方项目
+                String homepage = it.optString("homepage", "").toLowerCase(Locale.US);
+                JSONObject owner = it.optJSONObject("owner");
+                String login = owner == null ? "" : owner.optString("login", "").toLowerCase(Locale.US);
+                String otype = owner == null ? "" : owner.optString("type", "");
+                // 至少 200 星、非归档；再看归属：组织/用户名就是这个词，或主页域名含这个词。
+                // 只按星数挑，会把「某个人整理的同名仓库」当成官方发布页。
                 if (full.length() > 0 && !archived && stars >= 200) {
                     repo = full;
+                    String art = full.indexOf('/') > 0 ? full.substring(0, full.indexOf('/')).toLowerCase(Locale.US) : "";
+                    boolean nameHit = qtok.length() > 0 && full.toLowerCase(Locale.US).contains(qtok);
+                    boolean ownerHit = qtok.length() > 0 && (login.equals(qtok) || art.equals(qtok));
+                    boolean homeHit = qtok.length() > 0 && homepage.contains(qtok);
+                    official = "Organization".equalsIgnoreCase(otype) && nameHit && (ownerHit || homeHit);
                     break;
                 }
             }
@@ -858,10 +899,12 @@ public class BrowserController {
                 if (pub.length() > 10) pub = pub.substring(0, 10);
                 String url = r.optString("html_url");
                 String bodyText = Util.htmlToText(r.optString("body")).replace("\n", " ").trim();
-                out.add(new String[]{repo + " " + (name.length() > 0 ? name : tag) + "（" + pub + "）",
+                out.add(new String[]{repo + " " + (name.length() > 0 ? name : tag) + "（" + pub + "）"
+                        + (official ? "" : "（未验证为官方仓库）"),
                         url, Util.truncate(bodyText, 500)});
             }
-            App.append("debug_search.txt", "[githubrel] repo=" + repo + " releases=" + out.size());
+            App.append("debug_search.txt", "[githubrel] repo=" + repo + " official=" + official
+                    + " releases=" + out.size());
         } catch (Throwable t) {
             App.append("debug_search.txt", "[githubrel] releases 读取失败 " + t);
         }
@@ -869,30 +912,52 @@ public class BrowserController {
     }
 
     private String runAndExtract(String url, String mode, long timeoutMs) {
-        final BlockingQueue<String> q = new ArrayBlockingQueue<>(1);
-        pendingMode = mode;
-        delivered = false;
-        pendingQ = q;
-        notifyBusy(true, url);
-        ui.post(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    web.stopLoading();
-                    web.loadUrl(url);
-                } catch (Throwable t) {
-                    q.offer("");
+        // 浏览器内核只有一个实例，「等待结果的队列」和「取哪种内容」都是共用字段。
+        // 研究流水线与文档抓取、工具里的抓网页可能同时发起，谁后写谁就把前一个顶掉，
+        // 表现为「抓 A 页面却拿回 B 页面的正文」。这里串行化：后来的排队，不乱序。
+        synchronized (fetchLock) {
+            final BlockingQueue<String> q = new ArrayBlockingQueue<>(1);
+            final int my = ++reqGen;
+            pendingMode = mode;
+            delivered = false;
+            pendingQ = q;
+            notifyBusy(true, url);
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        web.stopLoading();
+                        loadGen = my;
+                        web.loadUrl(url);
+                    } catch (Throwable t) {
+                        q.offer("");
+                    }
                 }
+            });
+            try {
+                String r = q.poll(timeoutMs, TimeUnit.MILLISECONDS);
+                if (r == null) {
+                    // 超时不能只是「不等了」：页面还在加载，它的完成回调会落到下一个请求头上，
+                    // 变成「抓 B 却拿到 A 的正文」。这里停掉加载并作废这一代请求。
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                web.stopLoading();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                    App.append("debug_search.txt", "[浏览] 超时 " + timeoutMs + "ms，已停止加载："
+                            + Util.truncate(url, 140));
+                }
+                return r == null ? "" : r;
+            } catch (Throwable t) {
+                return "";
+            } finally {
+                if (reqGen == my) pendingQ = null;
+                notifyBusy(false, url);
             }
-        });
-        try {
-            String r = q.poll(timeoutMs, TimeUnit.MILLISECONDS);
-            return r == null ? "" : r;
-        } catch (Throwable t) {
-            return "";
-        } finally {
-            pendingQ = null;
-            notifyBusy(false, url);
         }
     }
 
@@ -1092,7 +1157,13 @@ public class BrowserController {
             }
         }
         if (s.startsWith("//")) return "https:" + s;
-        if (s.startsWith("/")) return "https://lite.duckduckgo.com" + s;
+        if (s.startsWith("/")) {
+            // 只有从 DuckDuckGo 结果页解析出来的相对链接才补 DDG 域名。
+            // 以前不分来源一律补，百度/搜狗结果里的 /link?url=... 会被拼成 duckduckgo 的地址，
+            // 抓回来的是错误页面（甚至是 DDG 的搜索页），证据直接跑偏。
+            // 现在返回空串，由调用方按「无效链接」丢弃——宁可少一条，也不要一条错的。
+            return "";
+        }
         return s;
     }
 

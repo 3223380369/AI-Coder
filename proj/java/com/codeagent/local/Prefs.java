@@ -136,7 +136,11 @@ public class Prefs {
     }
 
     public String engineName() {
-        return str(K_ENGINE, "bing");
+        String e = str(K_ENGINE, "bing");
+        // 老版本把 360 设成过默认引擎；360 现在对程序请求一律回验证码页，
+        // 老用户升上来如果还留着这个值，联网检索会一路空转，这里直接改回必应。
+        if (e == null || e.length() == 0 || "so360".equals(e)) return "bing";
+        return e;
     }
 
     public int maxResults() {

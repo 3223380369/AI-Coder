@@ -97,13 +97,6 @@ public class SettingsWebPage {
                 refreshEngine();
             }
         }));
-        engRow.addView(ui.button("360 搜索", new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                prefs.setStr(Prefs.K_ENGINE, "so360");
-                refreshEngine();
-            }
-        }));
         engRow.addView(ui.button("DuckDuckGo", new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -146,6 +139,9 @@ public class SettingsWebPage {
             }
         }));
         body.addView(engRow3);
+        body.addView(ui.hint("上面这几个是程序真会去用的渠道，点一下「一键检测」它会给每个引擎真发一次请求，"
+                + "通不通、几条、多少毫秒都列出来。360 搜索对程序请求一律回验证码页、一条都解析不出来，已下线；"
+                + "DuckDuckGo 要能连外网才有结果；SearXNG 得先在下面填自己的实例地址，填 127.0.0.1 只在你电脑上跑着实例时才有效。"));
         searxEt = ui.fieldGroup(body, "SearXNG 地址（自建或局域网都行，如 http://127.0.0.1:8080）",
                 prefs.str("searx_base", "http://127.0.0.1:8080"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);

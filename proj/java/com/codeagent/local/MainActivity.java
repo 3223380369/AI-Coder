@@ -5,12 +5,16 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.pdf.PdfRenderer;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -43,14 +47,29 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     private static final int REQ_DOCS = 2006;
     private static final int REQ_SUB = 2007;
     private String pendingSubRole = "";
-    private HttpServer httpApi;
-    private boolean httpLanBound = false;
-    private final Object httpLock = new Object();
     /** true 表示当前模型是「为 API 加载的」：空闲时可以卸，不影响 App 内对话的下一次加载。 */
     private volatile boolean httpLoadedOnly = false;
     private static final int REQ_MIC = 3001;
     private static final int REQ_BK_EXPORT = 3101;
     private static final int REQ_BK_IMPORT = 3102;
+    /** 相册选图（选完直接当附件进对话）。 */
+    private static final int REQ_GALLERY = 3103;
+    /** 拍照（输出写进本应用自己的缓存文件，再由附件链路读进来）。 */
+    private static final int REQ_CAMERA = 3104;
+    /** 拍照取字入库：拍完不走对话，直接取字落成文档再重建索引。 */
+    private static final int REQ_CAM_INGEST = 3105;
+    private static final int REQ_CAM_PERM = 3002;
+    /**
+     * 通知权限单独一个号。以前它和相机权限共用 3002：安卓 13 以上首次启动同意通知后，
+     * 回调会被当成「相机权限给了」直接去开相机，属于必须修掉的串号问题。
+     */
+    private static final int REQ_NOTIF_PERM = 3003;
+    /** 拍照待写入的目标 Uri，相机回传结果后按它读图。 */
+    private Uri pendingCameraUri;
+    /** 免按键语音：一直在听，说完自动断句、自动发问、念完自动再听。 */
+    private volatile boolean handsFree = false;
+    /** 正在等模型回答的那一轮，回答完才允许重新开听，避免边说话边把答案盖掉。 */
+    private volatile boolean handsFreeWaiting = false;
 
     private Prefs prefs;
     private LlmEngine engine;
@@ -71,6 +90,8 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     private final WhisperEngine asr = new WhisperEngine();
     private Tts tts;
     private String asrLoadedPath = "";
+    /** 全双工监听：朗读时也开着麦，用户开口就打断朗读。 */
+    private Duplex duplex;
 
     private FrameLayout content;
     private TextView statusView;
@@ -85,6 +106,176 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     private int lastSavedCount = -1;
     /** 只有用户主动点「新建」时才允许把空历史写回 chat.json。 */
     private boolean forceSaveEmpty = false;
+
+    /** 会话界面（列表 / 切换 / 新建 / 删除）。逻辑在 SessionUi，这里只做转发与状态接线。 */
+    private SessionUi sessionUi;
+
+    /** 本机接口服务。逻辑在 LocalApi，这里只做状态接线。 */
+    private LocalApi localApi;
+
+    private LocalApi localApi() {
+        if (localApi == null) {
+            localApi = new LocalApi(this, new LocalApi.Host() {
+                @Override
+                public Agent agent() {
+                    return agent;
+                }
+
+                @Override
+                public LlmEngine engine() {
+                    return engine;
+                }
+
+                @Override
+                public Prefs prefs() {
+                    return prefs;
+                }
+
+                @Override
+                public String loadedPath() {
+                    return loadedPath;
+                }
+
+                @Override
+                public void loadedPath(String p) {
+                    loadedPath = p;
+                }
+
+                @Override
+                public boolean httpLoadedOnly() {
+                    return httpLoadedOnly;
+                }
+
+                @Override
+                public void httpLoadedOnly(boolean b) {
+                    httpLoadedOnly = b;
+                }
+
+                @Override
+                public void setHttpStatus(String s) {
+                    if (settings != null) settings.setHttpStatus(s);
+                }
+
+                @Override
+                public void statusChanged() {
+                    updateStatus();
+                }
+            });
+        }
+        return localApi;
+    }
+
+    /** 日志与数据清理。逻辑在 DataOps，这里只做转发。 */
+    private DataOps dataOps;
+
+    private DataOps dataOps() {
+        if (dataOps == null) {
+            dataOps = new DataOps(this, new DataOps.Host() {
+                @Override
+                public File filesDir() {
+                    return getFilesDir();
+                }
+
+                @Override
+                public Workspace ws() {
+                    return ws;
+                }
+
+                @Override
+                public EditorView editor() {
+                    return editor;
+                }
+
+                @Override
+                public ChatView chat() {
+                    return chat;
+                }
+
+                @Override
+                public Agent agent() {
+                    return agent;
+                }
+
+                @Override
+                public SessionStore sessions() {
+                    return sessions;
+                }
+
+                @Override
+                public String currentId() {
+                    return sessionId;
+                }
+
+                @Override
+                public void useId(String id) {
+                    sessionId = id;
+                }
+
+                @Override
+                public void saveChat() {
+                    MainActivity.this.saveChat();
+                }
+
+                @Override
+                public void forceEmpty(boolean on) {
+                    forceSaveEmpty = on;
+                }
+
+                @Override
+                public void toast(String s) {
+                    Toast.makeText(MainActivity.this, s, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        return dataOps;
+    }
+
+    private SessionUi sessionsUi() {
+        if (sessionUi == null) {
+            sessionUi = new SessionUi(this, new SessionUi.Host() {
+                @Override
+                public SessionStore store() {
+                    return sessions;
+                }
+
+                @Override
+                public Agent agent() {
+                    return agent;
+                }
+
+                @Override
+                public ChatView chat() {
+                    return chat;
+                }
+
+                @Override
+                public String currentId() {
+                    return sessionId;
+                }
+
+                @Override
+                public void useId(String id) {
+                    sessionId = id;
+                }
+
+                @Override
+                public boolean forceEmpty() {
+                    return forceSaveEmpty;
+                }
+
+                @Override
+                public void forceEmpty(boolean on) {
+                    forceSaveEmpty = on;
+                }
+
+                @Override
+                public void toast(String s) {
+                    Toast.makeText(MainActivity.this, s, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        return sessionUi;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -101,7 +292,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             try {
-                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 3002);
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERM);
             } catch (Throwable ignored) {
             }
         }
@@ -110,7 +301,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         // 百度/搜狗移动页已判定不可用（解析 0 条），旧配置自动迁到 360，避免开局空搜
         String oldEngine = prefs.engineName();
         if ("baidu".equals(oldEngine) || "sogou".equals(oldEngine)) {
-            prefs.setStr(Prefs.K_ENGINE, "so360");
+            prefs.setStr(Prefs.K_ENGINE, "bing");
             App.append("debug_pipeline.txt", "[搜索] 旧引擎 " + oldEngine + " 已迁到 so360");
         }
         // 代理先于一切网络动作生效（Clash 本地口就是 127.0.0.1:7890）
@@ -170,6 +361,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         App.boot("http ok");
 
         recorder = new Recorder();
+        duplex = new Duplex();
         tts = new Tts(this, new Tts.State() {
             @Override
             public void onTtsReady(boolean ok, String engineInfo) {
@@ -177,6 +369,21 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             }
         });
         tts.setRate(prefs.ttsRate());
+        tts.setMaxChars(prefs.ttsMaxChars());
+        // 一段话念完就接着听：免按键对话的闭环靠这一下接上
+        tts.setOnDone(new Tts.OnDone() {
+            @Override
+            public void onSpeakDone() {
+                // 念完了，先把全双工监听收掉，再开下一轮，免得两条采集中间抢麦克风
+                if (duplex != null) duplex.stop();
+                // 这一轮是被用户打断的：录音已经在跑了，别再开一轮
+                if (bargeInHappened) {
+                    bargeInHappened = false;
+                    return;
+                }
+                if (handsFree) beginHandsFreeRound();
+            }
+        });
 
         agent.setListener(chat);
         chat.setStatusListener(new ChatView.StatusListener() {
@@ -264,6 +471,92 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 chat.errorText("警告：当前设备的 CPU 架构不在打包范围内（仅提供 arm64-v8a），本地推理不可用。");
             }
         }
+        // 从别的应用「分享」进来：开机即接住（点通知栏以外的入口也会走到这里）
+        handleShareIntent(getIntent());
+        handleWidgetIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShareIntent(intent);
+        handleWidgetIntent(intent);
+    }
+
+    /**
+     * 桌面小组件和早报通知点进来的入口。
+     * focus = 直接聚焦输入框；brief = 用设置里的主题跑一遍早报。没设置 extra 就只进对话。
+     */
+    private void handleWidgetIntent(Intent it) {
+        if (it == null) return;
+        String what = it.getStringExtra("widget");
+        if (what == null || what.length() == 0) return;
+        switchTab(0);
+        if ("focus".equals(what)) {
+            it.removeExtra("widget");
+            try {
+                chat.input().requestFocus();
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        if ("brief".equals(what)) {
+            it.removeExtra("widget");
+            String topic = prefs.str(WidgetBrief.K_TOPIC, "").trim();
+            if (topic.length() == 0) topic = "今天值得关注的科技与 AI 消息";
+            String q = "帮我做一个今日早报，主题：" + topic
+                    + "。要求：该联网就去查最新的（每条关键结论带上来源），查不到就直说没查到、不要编；"
+                    + "然后输出三部分——一、最值得看的 3—5 条，每条一句话说清是什么、为什么重要；"
+                    + "二、对我可能的影响或可动手的事；三、明天要跟进的。";
+            chat.prefill(q);
+            chat.submit();
+        }
+    }
+
+    /**
+     * 接住别的应用分享过来的东西：文字填进输入框，图片/文件当附件挂上（音视频照样走本地转写与抽帧）。
+     * 一次分享多张时只接第一张，并把「一共几项、这次接了哪一项」说清楚，不假装全接了。
+     */
+    private void handleShareIntent(Intent it) {
+        if (it == null) return;
+        String action = it.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        switchTab(0);
+        CharSequence cs = null;
+        try {
+            cs = it.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        } catch (Throwable ignored) {
+        }
+        String text = cs == null ? "" : cs.toString();
+        Uri stream = null;
+        int count = 0;
+        try {
+            if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+                java.util.ArrayList<Uri> arr = it.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (arr != null) {
+                    count = arr.size();
+                    if (!arr.isEmpty()) stream = arr.get(0);
+                }
+            } else {
+                stream = it.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (stream != null) count = 1;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (stream != null) {
+            attachFile(stream);
+            chat.note(count > 1
+                    ? "📥 收到分享的 " + count + " 项内容，这次先接第一条；其余可以再从相册或文件里选。"
+                    : "📥 收到分享内容，正在读取…");
+            return;
+        }
+        if (text.trim().length() > 0) {
+            chat.prefill(text.trim());
+            chat.note("📥 已把分享来的文字填进对话框，确认后发送");
+            return;
+        }
+        Toast.makeText(this, "这条分享里没有可用的文字或文件", Toast.LENGTH_SHORT).show();
     }
 
     /**
@@ -278,6 +571,11 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             @Override
             public void run() {
                 try {
+                    // 免按键兜底：回答报错或朗读没走完时，别把耳朵一直关着
+                    if (handsFree && handsFreeWaiting && agent != null && !agent.isBusy()
+                            && !chat.isRecording() && (tts == null || !tts.isSpeaking())) {
+                        beginHandsFreeRound();
+                    }
                     // 会话落盘：以前只在 onPause 写，用户强行划掉 App 就丢历史。
                     // 这里盯住 message 数量的变化，一有新增就写一次（原子写 + 备份）。
                     int n = agent.history().size();
@@ -298,7 +596,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                                 && !httpLoadedOnly) { // 为 API 加载的那份交给 HTTP 看门狗，避免两处抢着卸
                             int min = Math.max(1, Math.min(60, prefs.i("idle_min", 5)));
                             long idle = System.currentTimeMillis() - lastInferAt;
-                            if (idle > min * 60000L) {
+                            if (idle > min * 60000L && !engineInUse()) {
                                 engine.unload();
                                 loadedPath = "";
                                 updateStatus();
@@ -353,15 +651,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     }
 
     private String shortHost(String url) {
-        if (url == null || url.length() == 0) return "网页";
-        try {
-            String s = url.replaceFirst("^https?://", "");
-            int cut = s.indexOf('/');
-            if (cut > 0) s = s.substring(0, cut);
-            return s;
-        } catch (Throwable t) {
-            return "网页";
-        }
+        return Util.siteOf(url);
     }
 
     /** 把未捕获异常写到外部私有目录，方便复查（真机 logcat 常被厂商屏蔽）。 */
@@ -371,8 +661,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             @Override
             public void uncaughtException(Thread t, Throwable e) {
                 try {
-                    File dir = getExternalFilesDir(null);
-                    if (dir == null) dir = getFilesDir();
+                    // 必须和「日志与自检」页读的是同一个文件：那边读 files/crash.txt，
+                    // 以前这里写到外置私有目录（Android/data/...），两边对不上，崩溃了点进去是空的。
+                    File dir = getFilesDir();
                     File f = new File(dir, "crash.txt");
                     java.io.PrintWriter pw = new java.io.PrintWriter(new FileOutputStream(f, true));
                     pw.println("=== " + new java.util.Date() + " thread=" + t.getName());
@@ -459,11 +750,11 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         String p = prefs.modelPath();
         if (p == null || p.length() == 0) return "未配置模型";
         String n = new File(p).getName();
-        if (n.toLowerCase().endsWith(".gguf")) n = n.substring(0, n.length() - 5);
+        if (n.toLowerCase(java.util.Locale.US).endsWith(".gguf")) n = n.substring(0, n.length() - 5);
         if (n.length() > 20) n = n.substring(0, 20) + "…";
         if (agent != null && agent.isBusy()) return "🧠 " + n + " · 推理中…";
         if (engine.isLoaded()) {
-            String s = "🧠 " + n + " · 已就绪 · ctx " + prefs.i(Prefs.K_CTX, 16384)
+            String s = "🧠 " + n + " · 已就绪 · ctx " + prefs.i(Prefs.K_CTX, Prefs.DEF_CTX)
                     + " · " + prefs.i(Prefs.K_THREADS, 6) + " 线程";
             return Util.proxyOn() ? s + " · 代理" : s;
         }
@@ -513,6 +804,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
 
     // -------------------------------------------------------- SettingsView.Host
 
+    /** 申请相机权限时先记下「拍完要走哪条路」：拍照问图，还是拍照取字存进知识库。 */
+    private int pendingCamCode = REQ_CAMERA;
+
     /** 让系统文件选择器一打开就落在「下载」目录：模型、mmproj、附件基本都在那儿。 */
     private static final String DOWNLOAD_URI =
             "content://com.android.externalstorage.documents/document/primary%3ADownload";
@@ -545,9 +839,176 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         startPicker(REQ_MMPROJ, null);
     }
 
+    /** 对话页输入框旁那个「译」：转给本地翻译，结果回填输入框，发不发由用户决定。 */
+    @Override
+    public void translate(String text) {
+        translateInput(text);
+    }
+
+    /** 从相册选一张图：13 以上用系统相册选择器（快、不用给整盘权限），老系统退回文件选择器。 */
+    @Override
+    public void pickGallery() {
+        try {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 33) {
+                i = new Intent("android.provider.action.PICK_IMAGES");
+                i.setType("image/*");
+            } else {
+                i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("image/*");
+            }
+            startActivityForResult(i, REQ_GALLERY);
+        } catch (Throwable t) {
+            // 机型上没有这个相册选择器就用通用选择器顶上，不让按钮点了没反应
+            startPicker(REQ_GALLERY, new String[]{"image/*"});
+        }
+    }
+
+    /** 拍照问图：先要相机权限，拍完把相册里那张原图直接挂成附件。 */
+    @Override
+    public void pickCamera() {
+        // 记住这条路的用途：授权回调里不能一律当成「拍照问图」，
+        // 否则第一次点「取字入库」的人授权完会被带到另一条路上。
+        pendingCamCode = REQ_CAMERA;
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAM_PERM);
+            return;
+        }
+        startCamera(REQ_CAMERA);
+    }
+
+    /** 拍照取字入库：同一套相机链路，只是拍完的用途不同（取字 → 存文档 → 重建索引）。 */
+    @Override
+    public void ingestPhoto() {
+        pendingCamCode = REQ_CAM_INGEST;
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAM_PERM);
+            return;
+        }
+        startCamera(REQ_CAM_INGEST);
+    }
+
+    private void startCamera(int code) {
+        try {
+            File dir = new File(getCacheDir(), "attach");
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, "cam" + System.currentTimeMillis() + ".jpg");
+            pendingCameraUri = ShareFileProvider.uriFor(f);
+            Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            i.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, pendingCameraUri);
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, code);
+        } catch (Throwable t) {
+            Toast.makeText(this, "打不开相机：" + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     @Override
     public void pickGgufFile() {
         startPicker(REQ_GGUF, null);
+    }
+
+    /**
+     * 拍照取字入库：把照片交给视觉模型抄字，落成一篇文档进 docs，然后重建知识库索引。
+     * 全程在本机；模型不是多模态、或没挂视觉投影器时，直接说明原因，不做假成功。
+     */
+    private void ingestPhoto(final Uri uri) {
+        final String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",
+                java.util.Locale.CHINA).format(new java.util.Date());
+        chat.note("📷 正在取字入库（用视觉模型抄字，可能要几十秒）…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String err = "";
+                String text = "";
+                File img = new File(new File(getCacheDir(), "attach"),
+                        "ingest" + System.currentTimeMillis() + ".jpg");
+                try {
+                    File parent = img.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    InputStream in = getContentResolver().openInputStream(uri);
+                    if (in == null) throw new IllegalStateException("读不到这张照片");
+                    OutputStream out = new FileOutputStream(img);
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    out.close();
+                    in.close();
+                    String ask = "把这张图里的文字完整抄下来，保持原来的顺序和分段。"
+                            + "图里没有文字就写一句话说明这张图拍的是什么。不要总结，不要加解释。\n"
+                            + "输出格式必须严格照做：\n"
+                            + "第一行只写 OCR_OK（如果你确实看清了这张图并抄出了内容）\n"
+                            + "或者第一行只写 NO_IMAGE（如果你没收到图片、或者看不清）\n"
+                            + "第二行开始才是抄出来的文字。\n"
+                            + "绝对不能在没有看到图的情况下凭空猜图里写了什么。";
+                    text = agent.quickAnswer(ask, img.getAbsolutePath(), 1200);
+                    if (text.trim().length() == 0) {
+                        err = agent.lastQuickError().length() > 0
+                                ? agent.lastQuickError() : "模型没有输出内容";
+                    } else if (text.contains("看不到这张图") || text.contains("无法看到")
+                            || text.contains("NO_IMAGE")) {
+                        // 模型其实没看到图：这时候存进知识库就是把编的内容当资料，必须拦下
+                        err = "模型说它看不到这张图";
+                        text = "";
+                    } else if (text.indexOf("OCR_OK") < 0) {
+                        // 没按约定标 OCR_OK：说明它没真在抄字（多半是凭提示编），一律不入库
+                        err = "模型没有按取字格式返回（缺 OCR_OK 标记），这次不入库，避免把编的内容当资料";
+                        text = "";
+                    } else {
+                        int at0 = text.indexOf("OCR_OK");
+                        text = text.substring(at0 + "OCR_OK".length()).trim();
+                        if (text.length() == 0) {
+                            err = "模型标了 OCR_OK 但没抄出任何文字";
+                        }
+                    }
+                } catch (Throwable t) {
+                    err = String.valueOf(t.getMessage());
+                }
+                final String errF = err;
+                final String textF = text;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (errF.length() > 0) {
+                            chat.note("📷 取字失败：" + errF
+                                    + "（要能看图：主模型需为多模态，并在设置里选好视觉投影器）");
+                            return;
+                        }
+                        File docs = new File(getFilesDir(), "docs");
+                        if (!docs.exists()) docs.mkdirs();
+                        File out = new File(docs, "拍照取字_" + stamp + ".md");
+                        String body = "# 拍照取字 " + stamp + "\n\n" + textF + "\n";
+                        try {
+                            Util.writeText(out, body);
+                        } catch (Throwable t) {
+                            chat.note("📷 取到字了，但写文件失败：" + t.getMessage());
+                            return;
+                        }
+                        chat.note("📷 已存成文档：" + out.getName() + " · " + textF.length()
+                                + " 字，正在重建索引…");
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final KnowledgeBase.Result r = KnowledgeBase.build(MainActivity.this, null);
+                                final String msg = r.ok
+                                        ? "📚 索引已更新：" + r.msg
+                                        : "📚 文档已存好，但索引没建成：" + r.msg;
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        chat.note(msg);
+                                        if (settings != null) settings.refreshKb();
+                                    }
+                                });
+                            }
+                        }, "kb-rebuild").start();
+                    }
+                });
+            }
+        }, "photo-ingest").start();
     }
 
     @Override
@@ -583,66 +1044,18 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
      * 成功后直接填好对应角色路径——不再让人手抄一长串路径。
      */
     private void importSubModel(final Uri uri, final String role) {
-        final TextView msg = new TextView(this);
-        msg.setText("正在导入 " + role + " 模型…\n" + fileNameOf(uri));
-        msg.setTextColor(getResources().getColor(R.color.text));
-        msg.setTextSize(13f);
-        msg.setPadding(Util.dp(this, 20), Util.dp(this, 16), Util.dp(this, 20), Util.dp(this, 16));
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("导入子智能体模型")
-                .setView(msg)
-                .setCancelable(false)
-                .create();
-        dlg.show();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String err = "";
-                File dest = null;
-                try {
-                    String name = fileNameOf(uri);
-                    if (!name.toLowerCase(java.util.Locale.US).endsWith(".gguf")) name = name + ".gguf";
-                    File dir = new File(getFilesDir(), "models");
-                    if (!dir.exists()) dir.mkdirs();
-                    dest = new File(dir, Util.safeName(name));
-                    InputStream in = getContentResolver().openInputStream(uri);
-                    OutputStream out = new FileOutputStream(dest);
-                    byte[] buf = new byte[65536];
-                    int n;
-                    long done = 0;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        done += n;
-                    }
-                    out.close();
-                    in.close();
-                    if (done < 1024 * 1024) err = "文件太小，可能选错了";
-                    else if (!Gguf.isGguf(dest)) err = "这不是 GGUF 模型文件：" + Gguf.rejectReason(dest);
-                } catch (Throwable t) {
-                    err = String.valueOf(t.getMessage());
-                }
-                final String errf = err;
-                final File destf = dest;
-                runOnUiThread(new Runnable() {
+        ModelImport.copy(this, uri, "导入子智能体模型",
+                "正在导入 " + role + " 模型…\n" + fileNameOf(uri),
+                ".gguf", true, 1024 * 1024, false, new ModelImport.Done() {
                     @Override
-                    public void run() {
-                        try {
-                            dlg.dismiss();
-                        } catch (Throwable ignored) {
-                        }
-                        if (errf.length() > 0 || destf == null) {
-                            Toast.makeText(MainActivity.this, "导入失败：" + errf, Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        prefs.setStr("sub_" + role + "_path", destf.getAbsolutePath());
-                        if (settings != null) settings.setSubPath(role, destf.getAbsolutePath());
+                    public void onReady(File d, String warning) {
+                        prefs.setStr("sub_" + role + "_path", d.getAbsolutePath());
+                        if (settings != null) settings.setSubPath(role, d.getAbsolutePath());
                         Toast.makeText(MainActivity.this,
-                                role + " 已导入：" + destf.getName() + "（" + Util.humanSize(destf.length()) + "）",
+                                role + " 已导入：" + d.getName() + "（" + Util.humanSize(d.length()) + "）",
                                 Toast.LENGTH_LONG).show();
                     }
                 });
-            }
-        }, "sub-import").start();
     }
 
     @Override
@@ -663,88 +1076,95 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }).start();
     }
 
+    /**
+     * 现在是不是还有人在用这份模型：对话主循环、本地接口请求、快答、纪要。
+     * 下载完成要换模型时必须先问这一句——以前直接 engine.unload()，
+     * 正在跑的接口请求/研究任务会被抽掉底座，表现成「答案突然断了」。
+     */
+    private boolean engineInUse() {
+        try {
+            if (agent != null && agent.isBusy()) return true;
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (LocalApi.busy()) return true;
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (localApi != null && localApi.serverBusy()) return true;
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** 忙就等一会儿再切，最多等约 5 分钟；等不到就如实告诉用户，不硬抢。 */
+    private void applyWhenIdle(final Runnable job, final int triesLeft) {
+        if (!engineInUse()) {
+            job.run();
+            return;
+        }
+        if (triesLeft <= 0) {
+            Toast.makeText(this, "还有任务在跑，新模型已下载好，等任务结束后再切换",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        getWindow().getDecorView().postDelayed(new Runnable() {
+            public void run() {
+                applyWhenIdle(job, triesLeft - 1);
+            }
+        }, 3000);
+    }
+
     @Override
     public void downloadModel(final String url, final String fileName) {
-        final File dir = new File(getFilesDir(), "models");
-        if (!dir.exists()) dir.mkdirs();
-        final File dest = new File(dir, fileName);
-        final TextView msg = new TextView(this);
-        msg.setTextColor(getResources().getColor(R.color.text));
-        msg.setTextSize(13f);
-        msg.setPadding(Util.dp(this, 20), Util.dp(this, 16), Util.dp(this, 20), Util.dp(this, 16));
-        msg.setText("准备下载…\n" + fileName);
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("下载模型")
-                .setView(msg)
-                .setCancelable(false)
-                .setNegativeButton("后台继续", null)
-                .create();
-        dlg.show();
-
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                boolean ok = false;
-                String err = "";
-                File tmp = new File(dir, fileName + ".part");
-                try {
-                    Util.download(url, tmp, new Util.Progress() {
-                        @Override
-                        public void onProgress(final long done, final long total) {
-                            runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    String pct = total > 0 ? (done * 100 / total) + "%" : "";
-                                    msg.setText(pct + "  " + Util.humanSize(done)
-                                            + (total > 0 ? " / " + Util.humanSize(total) : "")
-                                            + "\n" + fileName);
-                                }
-                            });
-                        }
-                    });
-                    if (tmp.length() < 1024 * 1024) {
-                        err = "文件过小，可能下载失败";
-                    } else if (!Gguf.isGguf(tmp)) {
-                        // 镜像站偶尔会给个 HTML 错误页 / 半截文件；名字对了但头不对，不能直接设为模型
-                        err = "文件头不是 GGUF（可能被镜像站替换或截断）";
-                    } else if (!tmp.renameTo(dest)) {
-                        err = "无法保存到目标路径";
-                    } else {
-                        ok = true;
-                    }
-                    if (!ok && tmp.exists()) tmp.delete();
-                } catch (Throwable t) {
-                    err = String.valueOf(t.getMessage());
-                }
-                final boolean okf = ok;
-                final String errf = err;
-                runOnUiThread(new Runnable() {
+        ModelDownload.start(this, url, null, fileName, 1024 * 1024, true, "下载模型",
+                "准备下载…\n" + fileName, null, new ModelDownload.Done() {
                     @Override
-                    public void run() {
-                        try {
-                            dlg.dismiss();
-                        } catch (Throwable ignored) {
-                        }
-                        if (okf) {
-                            engine.unload();
-                            loadedPath = "";
-                            prefs.setStr(Prefs.K_MODEL_PATH, dest.getAbsolutePath());
-                            prefs.setStr(Prefs.K_MODE, "local");
-                            settings.rebuildInfo();
-                            updateStatus();
-                            Toast.makeText(MainActivity.this, "模型已就绪，回到对话页开始使用",
-                                    Toast.LENGTH_LONG).show();
-                        } else {
-                            Toast.makeText(MainActivity.this, "下载失败：" + errf, Toast.LENGTH_LONG).show();
-                        }
+                    public void onReady(File d) {
+                        applyWhenIdle(new Runnable() {
+                            public void run() {
+                                engine.unload();
+                                loadedPath = "";
+                                prefs.setStr(Prefs.K_MODEL_PATH, d.getAbsolutePath());
+                                prefs.setStr(Prefs.K_MODE, "local");
+                                settings.rebuildInfo();
+                                updateStatus();
+                                Toast.makeText(MainActivity.this, "模型已就绪，回到对话页开始使用",
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        }, 100);
                     }
                 });
-            }
-        }, "model-download").start();
+    }
+
+    /**
+     * 补模型专用：只下载，不把下载结果设成主模型。
+     * 投影器、whisper、向量、出图模型都是「配角」，以前共用一个入口，下个 whisper 就把主模型顶成了 .bin。
+     */
+    @Override
+    public void downloadExtra(final String url, final String fileName) {
+        boolean gguf = fileName.toLowerCase(java.util.Locale.US).endsWith(".gguf");
+        ModelDownload.start(this, url, null, fileName, 1024 * 1024, gguf, "下载模型文件",
+                "准备下载…\n" + fileName, null, new ModelDownload.Done() {
+                    @Override
+                    public void onReady(File d) {
+                        Toast.makeText(MainActivity.this,
+                                fileName + " 已下到 models/。它没有顶掉你现在的主模型，"
+                                        + "要去「模型与推理 / 语音 / 出图」对应位置选它",
+                                Toast.LENGTH_LONG).show();
+                        if (settings != null) settings.refreshModels();
+                    }
+                });
     }
 
     @Override
     public void unloadModel() {
+        // 有接口请求/对话正在用这份权重时不要硬卸：一卸，正在生成的那次就断在半截
+        if (engineInUse()) {
+            Toast.makeText(this, "还有任务在跑（对话/接口），跑完再卸载；已跳过这次卸载",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         engine.unload();
         loadedPath = "";
         updateStatus();
@@ -754,121 +1174,19 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
 
     /** 按设置启停本地 API；端口改了就地重启，不留旧监听。 */
     private void syncHttpServer() {
-        try {
-            boolean on = prefs.b("http_on", false);
-            int port = prefs.i("http_port", 11434);
-            if (!on) {
-                if (httpApi != null) {
-                    httpApi.stop();
-                    httpApi = null;
-                }
-                if (settings != null) settings.setHttpStatus("已关闭");
-                return;
-            }
-            boolean lan = prefs.b("http_lan", false);
-            if (httpApi == null || !httpApi.isRunning() || httpApi.port() != port || httpLanBound != lan) {
-                if (httpApi != null) httpApi.stop();
-                httpApi = new HttpServer(this, new HttpServer.Llm() {
-                    @Override
-                    public String modelName() {
-                        String p = prefs.modelPath();
-                        if (p == null || p.length() == 0) return "";
-                        return new File(p).getName().replace(".gguf", "");
-                    }
-
-                    @Override
-                    public String chat(String sys, String user, int maxTok) throws Exception {
-                        return httpChat(sys, user, maxTok);
-                    }
-
-                    @Override
-                    public boolean idleUnload() {
-                        return httpIdleUnload();
-                    }
-                });
-                boolean noToken = prefs.str("http_token", "").length() == 0;
-                boolean ok = httpApi.start(port, lan);
-                httpLanBound = lan;
-                if (settings != null) {
-                    settings.setHttpStatus(ok ? "运行中 · " + (lan ? "0.0.0.0" : "127.0.0.1") + ":" + port
-                            + (lan && noToken ? " · ⚠ 未设 token，同网段可直连" : "")
-                            : "启动失败（端口被占？看 files/debug_http.txt）");
-                }
-            } else if (settings != null) {
-                settings.setHttpStatus("运行中 · " + (lan ? "0.0.0.0" : "127.0.0.1") + ":" + port
-                        + (lan && prefs.str("http_token", "").length() == 0 ? " · ⚠ 未设 token" : ""));
-            }
-        } catch (Throwable t) {
-            App.append("debug_http.txt", "[HTTP] 启停异常 " + t);
-        }
+        localApi().sync();
     }
 
-    /** API 请求的推理入口：和 App 内对话共用一份已加载模型，避免两份权重抢内存。 */
-    private String httpChat(String sys, String user, int maxTok) throws Exception {
-        if (agent != null && agent.isBusy()) {
-            throw new HttpServer.ApiError("BUSY", 503, "App 内正在对话，稍后再试");
-        }
-        synchronized (httpLock) {
-            String path = prefs.modelPath();
-            if (path == null || path.length() == 0 || !new File(path).exists()) {
-                throw new HttpServer.ApiError("NO_MODEL", 404, "没有选中的模型文件");
-            }
-            if (!engine.isLoaded() || !path.equals(loadedPath)) {
-                engine.unload();
-                loadedPath = "";
-                long needMb = Math.max(300, new File(path).length() / (1024 * 1024)
-                        + (long) prefs.i(Prefs.K_CTX, 16384) / 1024 * 24);
-                if (new DeviceProfile(this).availMb < needMb) {
-                    throw new HttpServer.ApiError("OOM", 507,
-                            "可用内存 " + new DeviceProfile(this).availMb + "MB，装不下约 " + needMb + "MB（权重+KV）");
-                }
-                if (!engine.load(path, prefs.i(Prefs.K_CTX, 16384), prefs.i(Prefs.K_THREADS, 6))) {
-                    throw new HttpServer.ApiError("LOAD_FAIL", 500, "模型加载失败：" + engine.getLastError());
-                }
-                loadedPath = path;
-                httpLoadedOnly = true;
-            }
-            String[] roles = {"system", "user"};
-            String[] contents = {sys == null ? "你是一个本地助手，回答简洁准确。" : sys, user};
-            String prompt = engine.formatChat(roles, contents, true);
-            int mt = Math.max(16, maxTok);
-            engine.start(prompt, null, mt, prefs.f(Prefs.K_TEMP, 0.7f), prefs.f(Prefs.K_TOPP, 0.9f), 20,
-                    prefs.f(Prefs.K_REPEAT, 1.1f), prefs.i(Prefs.K_SEED, 42));
-            int capMs = new Tuning(prefs, new DeviceProfile(this)).genTimeoutMs();
-            long deadline = capMs <= 0 ? Long.MAX_VALUE : System.currentTimeMillis() + capMs;
-            while (engine.isRunning() && System.currentTimeMillis() < deadline) {
-                try {
-                    Thread.sleep(120);
-                } catch (InterruptedException ignored) {
-                }
-            }
-            String out = engine.poll();
-            if (engine.isRunning()) engine.cancel();
-            return out == null ? "" : out;
-        }
-    }
 
-    /** 空闲看门狗回调：只卸「为 API 加载」的那一份，App 内刚用过的不动。 */
-    private boolean httpIdleUnload() {
-        if (!httpLoadedOnly) return false;
-        if (agent != null && agent.isBusy()) return false;
-        synchronized (httpLock) {
-            if (!httpLoadedOnly || !engine.isLoaded()) return false;
-            String name = loadedPath;
-            engine.unload();
-            loadedPath = "";
-            httpLoadedOnly = false;
-            App.append("debug_http.txt", "[HTTP] 空闲卸载：" + name);
-            if (settings != null) settings.setHttpStatus("运行中 · 模型已空闲卸载（下次请求自动重载）");
-            updateStatus();
-            return true;
-        }
-    }
 
     @Override
     public void onSaved() {
-        String p = prefs.modelPath();
-        if (engine.isLoaded() && p != null && !p.equals(loadedPath)) {
+        // 设置里能影响引擎的远不止模型路径：上下文长度、线程数、GPU 层数、采样默认值都算。
+        // 只比路径会让旧参数继续跑（改了像没改），所以这里统一按新设置重新加载。
+        if (engine.isRunning()) {
+            Toast.makeText(this, "设置已保存。当前有回答在生成，模型参数要等这次生成结束、下一条消息才完全生效",
+                    Toast.LENGTH_LONG).show();
+        } else if (engine.isLoaded()) {
             engine.unload();
             loadedPath = "";
         }
@@ -893,19 +1211,43 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             return;
         }
         if (requestCode == REQ_BK_EXPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            final String r = Backup.exportZip(this, data.getData());
-            App.append("debug_backup.txt", "[备份] 导出：" + r.replace("\n", " | "));
-            Toast.makeText(this, r.length() > 220 ? r.substring(0, 220) + "…" : r, Toast.LENGTH_LONG).show();
+            // 导出要读几十兆、压缩、写 zip，放在主线程就是几秒白屏甚至 ANR
+            final Uri out = data.getData();
+            Toast.makeText(this, "正在打包备份，别退出…", Toast.LENGTH_SHORT).show();
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String r = Backup.exportZip(MainActivity.this, out);
+                    App.append("debug_backup.txt", "[备份] 导出：" + r.replace("\n", " | "));
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            Toast.makeText(MainActivity.this, r.length() > 220 ? r.substring(0, 220) + "…" : r,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }, "backup-export").start();
             return;
         }
         if (requestCode == REQ_BK_IMPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            final String r = Backup.importZip(this, data.getData());
-            App.append("debug_backup.txt", "[备份] 导入：" + r.replace("\n", " | "));
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("恢复结果")
-                    .setMessage(r)
-                    .setPositiveButton("知道了", null)
-                    .show();
+            final Uri in = data.getData();
+            Toast.makeText(this, "正在恢复备份，别退出…", Toast.LENGTH_SHORT).show();
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String r = Backup.importZip(MainActivity.this, in);
+                    App.append("debug_backup.txt", "[备份] 导入：" + r.replace("\n", " | "));
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            new android.app.AlertDialog.Builder(MainActivity.this)
+                                    .setTitle("恢复结果")
+                                    .setMessage(r)
+                                    .setPositiveButton("知道了", null)
+                                    .show();
+                        }
+                    });
+                }
+            }, "backup-import").start();
             return;
         }
         if (requestCode == REQ_SUB && resultCode == RESULT_OK && data != null) {
@@ -928,6 +1270,25 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             if (u != null) importAudioMmproj(u);
             return;
         }
+        if (requestCode == REQ_GALLERY && resultCode == RESULT_OK && data != null) {
+            Uri u = data.getData();
+            if (u != null) attachFile(u);
+            return;
+        }
+        if (requestCode == REQ_CAMERA) {
+            Uri u = pendingCameraUri;
+            pendingCameraUri = null;
+            if (resultCode != RESULT_OK || u == null) return;
+            attachFile(u);
+            return;
+        }
+        if (requestCode == REQ_CAM_INGEST) {
+            Uri u = pendingCameraUri;
+            pendingCameraUri = null;
+            if (resultCode != RESULT_OK || u == null) return;
+            ingestPhoto(u);
+            return;
+        }
         if (requestCode == REQ_ATTACH && resultCode == RESULT_OK && data != null) {
             Uri u = data.getData();
             if (u != null) attachFile(u);
@@ -936,71 +1297,32 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         if (requestCode == REQ_GGUF && resultCode == RESULT_OK && data != null) {
             final Uri uri = data.getData();
             if (uri == null) return;
-            final TextView msg = new TextView(this);
-            msg.setText("正在导入模型文件…");
-            msg.setTextColor(getResources().getColor(R.color.text));
-            msg.setPadding(Util.dp(this, 20), Util.dp(this, 16), Util.dp(this, 20), Util.dp(this, 16));
-            final AlertDialog dlg = new AlertDialog.Builder(this)
-                    .setTitle("导入 GGUF")
-                    .setView(msg)
-                    .setCancelable(false)
-                    .create();
-            dlg.show();
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    String err = "";
-                    File dest = null;
-                    try {
-                        String name = fileNameOf(uri);
-                        if (!name.toLowerCase().endsWith(".gguf")) name = name + ".gguf";
-                        File dir = new File(getFilesDir(), "models");
-                        if (!dir.exists()) dir.mkdirs();
-                        dest = new File(dir, Util.safeName(name));
-                        InputStream in = getContentResolver().openInputStream(uri);
-                        OutputStream out = new FileOutputStream(dest);
-                        byte[] buf = new byte[65536];
-                        int n;
-                        long done = 0;
-                        while ((n = in.read(buf)) > 0) {
-                            out.write(buf, 0, n);
-                            done += n;
-                        }
-                        out.close();
-                        in.close();
-                        if (done < 1024 * 1024) err = "文件太小，可能选错了";
-                        else if (!Gguf.isGguf(dest)) err = "这不是 GGUF 模型文件：" + Gguf.rejectReason(dest);
-                    } catch (Throwable t) {
-                        err = String.valueOf(t.getMessage());
-                    }
-                    final String errf = err;
-                    final File destf = dest;
-                    runOnUiThread(new Runnable() {
+            // 这里以前是自己写的一套复制：直接 new FileOutputStream(目标) 覆盖同名文件。
+            // 当用户选的就是 Download/gguf 里已有的那份模型时，源和目标其实是同一个文件，
+            // 一开流就把源文件截成 0 字节，随后「文件太小」判定失败、再把目标删掉——
+            // 表面上只是「导入失败」，实际是把用户原来的模型删了。
+            // 现在统一走 ModelImport：先写临时文件、同名不覆盖、失败只清自己那份。
+            ModelImport.copy(this, uri, "导入 GGUF", "正在导入模型文件…", ".gguf", true,
+                    1024 * 1024, false, new ModelImport.Done() {
                         @Override
-                        public void run() {
-                            try {
-                                dlg.dismiss();
-                            } catch (Throwable ignored) {
-                            }
-                            if (errf.length() > 0 || destf == null) {
-                                if (destf != null && errf.startsWith("这不是 GGUF")) {
-                                    try { destf.delete(); } catch (Throwable ignored) { }
+                        public void onReady(final java.io.File d, String warning) {
+                            final String w = warning == null ? "" : warning;
+                            applyWhenIdle(new Runnable() {
+                                public void run() {
+                                    engine.unload();
+                                    loadedPath = "";
+                                    prefs.setStr(Prefs.K_MODEL_PATH, d.getAbsolutePath());
+                                    prefs.setStr(Prefs.K_MODE, "local");
+                                    settings.rebuildInfo();
+                                    settings.refreshModels();
+                                    updateStatus();
+                                    Toast.makeText(MainActivity.this,
+                                            w.length() > 0 ? w : "已导入 " + d.getName(),
+                                            Toast.LENGTH_LONG).show();
                                 }
-                                Toast.makeText(MainActivity.this, "导入失败：" + errf, Toast.LENGTH_LONG).show();
-                                return;
-                            }
-                            engine.unload();
-                            loadedPath = "";
-                            prefs.setStr(Prefs.K_MODEL_PATH, destf.getAbsolutePath());
-                            prefs.setStr(Prefs.K_MODE, "local");
-                            settings.rebuildInfo();
-                            settings.refreshModels();
-                            updateStatus();
-                            Toast.makeText(MainActivity.this, "已导入 " + destf.getName(), Toast.LENGTH_LONG).show();
+                            }, 100);
                         }
                     });
-                }
-            }, "model-import").start();
         }
     }
 
@@ -1015,86 +1337,32 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     }
 
     private void importProjector(final Uri uri, final boolean forAudio) {
-        final TextView msg = new TextView(this);
-        msg.setText(forAudio ? "正在导入音频投影器…" : "正在导入视觉投影器…");
-        msg.setTextColor(getResources().getColor(R.color.text));
-        msg.setPadding(Util.dp(this, 20), Util.dp(this, 16), Util.dp(this, 20), Util.dp(this, 16));
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle(forAudio ? "导入音频 mmproj" : "导入 mmproj").setView(msg).setCancelable(false).create();
-        dlg.show();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String err = "";
-                File dest = null;
-                try {
-                    String name = fileNameOf(uri);
-                    if (!name.toLowerCase().endsWith(".gguf")) name = name + ".gguf";
-                    File dir = new File(getFilesDir(), "models");
-                    if (!dir.exists()) dir.mkdirs();
-                    dest = new File(dir, Util.safeName(name));
-                    InputStream in = getContentResolver().openInputStream(uri);
-                    OutputStream out = new FileOutputStream(dest);
-                    byte[] buf = new byte[65536];
-                    int n;
-                    long done = 0;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        done += n;
-                    }
-                    out.close();
-                    in.close();
-                    if (done < 4 * 1024 * 1024) err = "文件只有 " + Util.humanSize(done)
-                            + "，mmproj 一般 400M~1.5G，可能选错了";
-                } catch (Throwable t) {
-                    err = String.valueOf(t.getMessage());
-                }
-                final String errf = err;
-                final File destf = dest;
-                runOnUiThread(new Runnable() {
+        ModelImport.copy(this, uri, forAudio ? "导入音频 mmproj" : "导入 mmproj",
+                forAudio ? "正在导入音频投影器…" : "正在导入视觉投影器…",
+                ".gguf", true, 4L * 1024 * 1024, true, new ModelImport.Done() {
                     @Override
-                    public void run() {
-                        try {
-                            dlg.dismiss();
-                        } catch (Throwable ignored) {
-                        }
-                        // 只认真 GGUF：改后缀的 APK/压缩包一律不收，否则挂载时报错还看不出原因
-                        if (destf != null && !Gguf.isGguf(destf)) {
-                            String why = Gguf.rejectReason(destf);
-                            try { destf.delete(); } catch (Throwable ignored) { }
-                            Toast.makeText(MainActivity.this,
-                                    "这不是 GGUF 模型文件：" + why
-                                            + "\n（已删除刚复制的那份，原文件没动）", Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        if (errf.length() > 0 && destf == null) {
-                            Toast.makeText(MainActivity.this, "导入失败：" + errf, Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        if (destf != null) {
-                            if (forAudio) {
-                                prefs.setStr(Prefs.K_AUDIO_MMPROJ, destf.getAbsolutePath());
-                            } else {
-                                prefs.setStr(Prefs.K_MMPROJ, destf.getAbsolutePath());
-                                prefs.setB(Prefs.K_VISION, true);
-                            }
-                            // 换投影器必须重挂：旧 mctx 还指向上一个文件
-                            engine.unload();
-                            loadedPath = "";
-                            settings.rebuildInfo();
-                            updateStatus();
-                        }
-                        if (errf.length() > 0) {
-                            Toast.makeText(MainActivity.this, errf, Toast.LENGTH_LONG).show();
+                    public void onReady(File d, String warning) {
+                        if (forAudio) {
+                            prefs.setStr(Prefs.K_AUDIO_MMPROJ, d.getAbsolutePath());
                         } else {
-                            Toast.makeText(MainActivity.this, forAudio
-                                    ? "已导入音频投影器，发带音频的消息会重新加载并挂上"
-                                    : "已导入 mmproj，发一句话会重新加载并挂上", Toast.LENGTH_LONG).show();
+                            prefs.setStr(Prefs.K_MMPROJ, d.getAbsolutePath());
+                            prefs.setB(Prefs.K_VISION, true);
                         }
+                        // 换投影器必须重挂：旧 mctx 还指向上一个文件。忙的时候等任务跑完再重挂。
+                        applyWhenIdle(new Runnable() {
+                            public void run() {
+                                engine.unload();
+                                loadedPath = "";
+                                settings.rebuildInfo();
+                                updateStatus();
+                                Toast.makeText(MainActivity.this, warning.length() > 0 ? warning
+                                : (forAudio ? "已导入音频投影器，发带音频的消息会重新加载并挂上"
+                                            : "已导入 mmproj，发一句话会重新加载并挂上"),
+                                Toast.LENGTH_LONG).show();
+                            }
+                        }, 100);
                     }
                 });
-            }
-        }, "mmproj-import").start();
     }
 
     @Override
@@ -1105,93 +1373,46 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     /** 下载 Omni 音频投影器：ModelScope 直链，支持 Range 多线程，进度可看，下完自动选中。 */
     @Override
     public void downloadAudioMmproj() {
-        final String url = "https://modelscope.cn/api/v1/models/ggml-org/Qwen2.5-Omni-3B-GGUF/repo"
+        String url = "https://modelscope.cn/api/v1/models/ggml-org/Qwen2.5-Omni-3B-GGUF/repo"
                 + "?Revision=master&FilePath=mmproj-Qwen2.5-Omni-3B-Q8_0.gguf";
-        final String fileName = "mmproj-Qwen2.5-Omni-3B-Q8_0.gguf";
-        final File dir = new File(getFilesDir(), "models");
-        if (!dir.exists()) dir.mkdirs();
-        final File dest = new File(dir, fileName);
+        String fileName = "mmproj-Qwen2.5-Omni-3B-Q8_0.gguf";
+        File dir = ModelDir.dir(MainActivity.this);
+        File dest = new File(dir, fileName);
         if (dest.exists() && dest.length() > 100L * 1024 * 1024) {
             prefs.setStr(Prefs.K_AUDIO_MMPROJ, dest.getAbsolutePath());
             settings.refreshAudioInfo();
             Toast.makeText(this, "音频投影器已在本地，直接选中", Toast.LENGTH_SHORT).show();
             return;
         }
-        final TextView msg = new TextView(this);
-        msg.setTextColor(getResources().getColor(R.color.text));
-        msg.setTextSize(13f);
-        msg.setPadding(Util.dp(this, 20), Util.dp(this, 16), Util.dp(this, 20), Util.dp(this, 16));
-        msg.setText("准备下载…\n" + fileName + "（约 1.5GB）");
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("下载音频投影器").setView(msg).setCancelable(false)
-                .setNegativeButton("后台继续", null).create();
-        dlg.show();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                boolean ok = false;
-                String err = "";
-                File tmp = new File(dir, fileName + ".part");
-                try {
-                    Util.download(url, tmp, new Util.Progress() {
-                        @Override
-                        public void onProgress(final long done, final long total) {
-                            final String t = "下载中 " + Util.humanSize(done)
-                                    + (total > 0 ? " / " + Util.humanSize(total) : "");
-                            runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    msg.setText(t);
-                                }
-                            });
-                        }
-                    });
-                    if (tmp.length() > 100L * 1024 * 1024) {
-                        if (!Gguf.isGguf(tmp)) {
-                            err = "文件头不是 GGUF，投影器不可用";
-                        } else {
-                            if (dest.exists()) dest.delete();
-                            if (tmp.renameTo(dest)) ok = true;
-                            else err = "改名失败";
-                        }
-                    } else {
-                        err = "下载不完整（" + Util.humanSize(tmp.length()) + "）";
-                    }
-                    if (!ok && tmp.exists()) tmp.delete();
-                } catch (Throwable t) {
-                    err = String.valueOf(t.getMessage());
-                }
-                final boolean okf = ok;
-                final String errf = err;
-                runOnUiThread(new Runnable() {
+        ModelDownload.start(this, url, null, fileName, 100L * 1024 * 1024, true, "下载音频投影器",
+                "准备下载…\n" + fileName + "（约 1.5GB）", null, new ModelDownload.Done() {
                     @Override
-                    public void run() {
-                        try {
-                            dlg.dismiss();
-                        } catch (Throwable ignored) {
-                        }
-                        if (!okf) {
-                            Toast.makeText(MainActivity.this, "下载失败：" + errf, Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        prefs.setStr(Prefs.K_AUDIO_MMPROJ, dest.getAbsolutePath());
-                        engine.unload();
-                        loadedPath = "";
-                        settings.rebuildInfo();
-                        Toast.makeText(MainActivity.this, "音频投影器已就绪，勾上「音频直接喂给模型」即可", Toast.LENGTH_LONG).show();
+                    public void onReady(final File d) {
+                        applyWhenIdle(new Runnable() {
+                            public void run() {
+                                prefs.setStr(Prefs.K_AUDIO_MMPROJ, d.getAbsolutePath());
+                                engine.unload();
+                                loadedPath = "";
+                                settings.rebuildInfo();
+                                Toast.makeText(MainActivity.this, "音频投影器已就绪，勾上「音频直接喂给模型」即可",
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        }, 100);
                     }
                 });
-            }
-        }, "audio-mmproj-dl").start();
     }
 
     // ------------------------------------------------------------- 音频：录音 → 本地转写 → 进对话
 
-    /** 🎤：没在录就开始，正在录就停下并转写。 */
+    /** 🎤：没在录就开始，正在录就停下并转写；设置里开了「免按键对话」时，点一下进入连续对话。 */
     @Override
     public void micToggle() {
+        if (handsFree) {
+            exitHandsFree();
+            return;
+        }
         if (chat.isRecording()) {
-            stopAndTranscribe();
+            stopAndTranscribe(false);
             return;
         }
         if (!prefs.asrOn()) {
@@ -1208,6 +1429,44 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
             return;
         }
+        if (prefs.voiceHandsFree()) enterHandsFree();
+        else startRecording();
+    }
+
+    /** 进入免按键对话：一直听，说完自动发，答案念完自动接着听。 */
+    private void enterHandsFree() {
+        handsFree = true;
+        handsFreeWaiting = false;
+        chat.setHandsFree(true);
+        chat.note("🎧 免按键对话已开：直接说话，停下来就会自动发出去；答案会念给你听，念完继续听。"
+                + "再点一下麦克风退出。");
+        beginHandsFreeRound();
+    }
+
+    /** 退出免按键对话：手上这段照常收下并转写，不再自动开下一轮。 */
+    private void exitHandsFree() {
+        handsFree = false;
+        handsFreeWaiting = false;
+        chat.setHandsFree(false);
+        if (duplex != null) duplex.stop();
+        if (tts != null && tts.isSpeaking()) tts.stop();
+        if (chat.isRecording()) {
+            stopAndTranscribe(false);
+            return;
+        }
+        chat.note("🎧 免按键对话已关");
+    }
+
+    /** 开一轮「听」：正在回答或正在念就先等一下，别把自己的声音录进去。 */
+    private void beginHandsFreeRound() {
+        if (!handsFree) return;
+        if (chat.isRecording()) return;
+        if (agent != null && agent.isBusy()) {
+            handsFreeWaiting = true;
+            return;
+        }
+        if (tts != null && tts.isSpeaking()) return;
+        handsFreeWaiting = false;
         startRecording();
     }
 
@@ -1218,17 +1477,49 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             boolean ok = results != null && results.length > 0
                     && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             if (ok) {
-                startRecording();
+                if (handsFree) beginHandsFreeRound();
+                else startRecording();
             } else {
                 Toast.makeText(this, "没有麦克风权限，录不了音", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (code == REQ_CAM_PERM) {
+            boolean ok = results != null && results.length > 0
+                    && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (ok) startCamera(pendingCamCode);
+            else Toast.makeText(this, "没有相机权限，拍不了；可以改用相册选图", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (code == REQ_NOTIF_PERM) {
+            boolean ok = results != null && results.length > 0
+                    && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (!ok) {
+                // 不给也能用，只是任务完成提醒、每日早报弹不出来，得说清楚，别让用户以为坏了
+                Toast.makeText(this, "没给通知权限：应用照常能用，只是完成提醒和每日早报不会弹出来",
+                        Toast.LENGTH_LONG).show();
             }
         }
     }
 
     private void startRecording() {
+        // 录音前必须先把全双工监听关掉：两条链路抢同一个麦克风，谁先占谁成功，另一条直接失败
+        if (duplex != null) duplex.stop();
         File dir = new File(getCacheDir(), "attach");
         if (!dir.exists()) dir.mkdirs();
         File f = new File(dir, "rec" + System.currentTimeMillis() + ".wav");
+        // 免按键模式才装自动断句：普通模式仍是「再点一下结束」，不然说话稍一停顿就被切断
+        if (handsFree) {
+            recorder.setSilenceRule(prefs.voiceSilenceMs(), prefs.voiceThreshold(), new Runnable() {
+                @Override
+                public void run() {
+                    if (!chat.isRecording()) return;
+                    stopAndTranscribe(true);
+                }
+            });
+        } else {
+            recorder.setSilenceRule(0, prefs.voiceThreshold(), null);
+        }
         boolean ok = recorder.start(f, 180, new Recorder.Level() {
             @Override
             public void onLevel(final float rms, final int seconds) {
@@ -1237,6 +1528,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         });
         if (!ok) {
             Toast.makeText(this, "录音失败：" + recorder.lastError(), Toast.LENGTH_LONG).show();
+            if (handsFree) exitHandsFree();
             return;
         }
         chat.setMicState(true, 0, 0);
@@ -1247,20 +1539,36 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 ensureAsr();
             }
         }, "asr-warm").start();
-        Toast.makeText(this, "开始录音，再点 🎤 结束并本地转写（最长 3 分钟）", Toast.LENGTH_SHORT).show();
+        if (handsFree) {
+            Toast.makeText(this, "在听…说完停一下就自动发出去", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "开始录音，再点 🎤 结束并本地转写（最长 3 分钟）", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    /** 停录音 → 16k 单声道 → whisper → 写进输入框（用户可改再发）。 */
-    private void stopAndTranscribe() {
+    /** 停录音 → 16k 单声道 → whisper → 写进输入框（用户可改再发）。autoSend=true 时转写完直接发出去。 */
+    private void stopAndTranscribe(final boolean autoSend) {
         final File f = recorder.file();
         final int secs = recorder.seconds();
+        final boolean voiced = recorder.hadVoice();
         recorder.stop();
         chat.setMicState(false, 0, 0);
         if (f == null || !f.exists() || f.length() < 44 + 16000) {
-            Toast.makeText(this, "这段太短（不到 0.5 秒），没送进识别", Toast.LENGTH_SHORT).show();
+            if (autoSend) {
+                // 免按键模式下「没说话」不是错误，安静地再听一轮
+                chat.note("🎧 这一段没听到人声，继续听…");
+                beginHandsFreeRound();
+            } else {
+                Toast.makeText(this, "这段太短（不到 0.5 秒），没送进识别", Toast.LENGTH_SHORT).show();
+            }
             return;
         }
-        Toast.makeText(this, "录音结束（" + secs + "s），正在本地转写…", Toast.LENGTH_SHORT).show();
+        if (autoSend && !voiced) {
+            chat.note("🎧 这一段只有环境噪音，没送去识别");
+            beginHandsFreeRound();
+            return;
+        }
+        if (!autoSend) Toast.makeText(this, "录音结束（" + secs + "s），正在本地转写…", Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1284,21 +1592,57 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 final String tt = text, ee = errText;
                 final long ms = System.currentTimeMillis() - t0;
                 App.append("debug_audio.txt", "[录音] " + secs + "s → " + (tt.length() > 0 ? tt : "（空）")
-                        + " · " + ms + "ms · err=" + ee);
+                        + " · " + ms + "ms · err=" + ee + (autoSend ? " · 免按键" : ""));
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        final boolean wantNative = prefs.audioNative();
+                        final boolean canNative = wantNative && engine.hasAudio();
                         if (tt.trim().length() == 0) {
-                            Toast.makeText(MainActivity.this, "没识别出文字：" + ee, Toast.LENGTH_LONG).show();
+                            // 原生音频开着时，转写空不影响模型自己听：原始录音照样挂上去
+                            if (canNative) {
+                                chat.attachAudio("录音.wav", "", f.getAbsolutePath());
+                                chat.note("🎤 本地没转出文字，但原生音频是开的：原始录音已挂上，让模型自己听。");
+                                if (autoSend) chat.submit();
+                                return;
+                            }
+                            if (autoSend) {
+                                chat.note("🎧 没听清（" + (ee.length() > 0 ? ee : "空结果") + "），继续听…");
+                                beginHandsFreeRound();
+                            } else {
+                                Toast.makeText(MainActivity.this, "没识别出文字：" + ee, Toast.LENGTH_LONG).show();
+                            }
                             return;
                         }
-                        if (prefs.audioNative() && engine.hasAudio()) {
+                        // 留一份给「出纪要」用：不管后面是挂成原生音频给模型听，还是填进输入框，
+                        // 这段转写都得落盘。以前只在填输入框那条路上写，开了原生音频再点「出纪要」
+                        // 拿到的会是上一段录音的旧文本。
+                        try {
+                            File nd = new File(getFilesDir(), "notes");
+                            if (!nd.exists()) nd.mkdirs();
+                            Util.writeText(new File(nd, "last_transcript.txt"), tt);
+                        } catch (Throwable ignored) {
+                        }
+                        if (canNative) {
                             // 模型自己会听：把录音挂成音频附件，发送时音频直接进模型（转写只作参考）
                             chat.attachAudio("录音.wav", tt, f.getAbsolutePath());
                             chat.note("🎤 录音已挂上（模型原生音频），转写参考：" + tt);
-                        } else {
-                            chat.prefill(tt);
-                            chat.note("🎤 已本地转写（" + (ms / 1000.0) + "s，模型 " + asr.threads() + " 线程）：" + tt);
+                            if (autoSend) chat.submit();
+                            return;
+                        }
+                        if (wantNative) {
+                            // 设置里要原生音频但这一轮挂不上，必须说清楚，别让人以为模型真听到了
+                            String why = engine.getLastError();
+                            chat.note("🎧 原生音频没挂上：音频投影器没就绪"
+                                    + (why == null || why.length() == 0 ? "" : "（" + why + "）")
+                                    + "。这段按文字转写继续。");
+                        }
+                        chat.prefill(tt);
+                        chat.note("🎤 已本地转写（" + (ms / 1000.0) + "s，模型 " + asr.threads() + " 线程）：" + tt);
+                        if (autoSend) {
+                            // 免按键：转写完直接发，用户不用再点发送
+                            handsFreeWaiting = true;
+                            chat.submit();
                         }
                     }
                 });
@@ -1322,7 +1666,11 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
 
     /** 在 files/models 里找 whisper 模型：统一用 Prefs.scanWhisper，别在两处各写一套。 */
     private String findAsrModel() {
-        return Prefs.scanWhisper(new File(getFilesDir(), "models"));
+        for (File d : ModelDir.all(MainActivity.this)) {
+            String p = Prefs.scanWhisper(d);
+            if (p != null && p.length() > 0) return p;
+        }
+        return "";
     }
 
     /** 页面懒加载时也要拿到真实监听状态，不能只显示“读取中…”。 */
@@ -1334,152 +1682,314 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     /** 在 App 内看日志：读文件尾部（最多 60K 字符），弹窗可滚动、可一键复制。 */
     @Override
     public void showLog(String name) {
-        final File f = new File(getFilesDir(), name);
-        String text;
-        if (!f.exists() || f.length() == 0) {
-            text = "（还没有内容：" + name + "）\n\n发一条消息或运行自检命令后这里就会有记录。";
-        } else {
-            try {
-                java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r");
-                long keep = 60L * 1024;
-                long start = Math.max(0, raf.length() - keep);
-                raf.seek(start);
-                byte[] b = new byte[(int) (raf.length() - start)];
-                raf.readFully(b);
-                raf.close();
-                text = new String(b, "UTF-8");
-                if (start > 0) text = "…（只显示最后 60K）\n" + text;
-            } catch (Throwable t) {
-                text = "读取失败：" + t;
-            }
-        }
-        final String shown = text;
-        TextView tv = new TextView(this);
-        tv.setText(shown);
-        tv.setTextSize(11f);
-        tv.setTextColor(getResources().getColor(R.color.text));
-        tv.setPadding(Util.dp(this, 14), Util.dp(this, 10), Util.dp(this, 14), Util.dp(this, 10));
-        ScrollView sv = new ScrollView(this);
-        sv.addView(tv);
-        new AlertDialog.Builder(this)
-                .setTitle(name + " · " + Util.humanSize(f.length()))
-                .setView(sv)
-                .setPositiveButton("关闭", null)
-                .setNeutralButton("复制全部", new AlertDialog.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                                getSystemService(CLIPBOARD_SERVICE);
-                        if (cm != null) cm.setPrimaryClip(
-                                android.content.ClipData.newPlainText(name, shown));
-                        Toast.makeText(MainActivity.this, "已复制，可粘贴到任何地方", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .show();
+        dataOps().showLog(name);
     }
 
     @Override
     public void clearLogs() {
-        String[] names = {"debug_pipeline.txt", "debug_search.txt", "debug_evidence.txt",
-                "debug_audio.txt", "debug_video.txt", "debug_http.txt", "debug_backup.txt",
-                "debug_kb.txt", "debug_dedup.txt", "debug_ledger.txt", "debug_guard.txt",
-                "debug_selfcheck.txt", "boot.txt", "crash.txt", "netdiag.txt"};
-        int n = 0;
-        for (String s : names) {
-            File f = new File(getFilesDir(), s);
-            if (f.exists() && f.delete()) n++;
-        }
-        Toast.makeText(this, "已清空 " + n + " 个日志文件", Toast.LENGTH_SHORT).show();
+        dataOps().clearLogs();
     }
 
     /** 只清对话：界面 + 内存历史 + chat.json。模型、设置、工作区都不动。 */
     @Override
     public void clearChatHistory() {
-        chat.clear();
-        agent.clearHistory();
-        forceSaveEmpty = true;
-        saveChat();
-        forceSaveEmpty = false;
-        chat.note("已清空当前对话");
-        Toast.makeText(this, "当前对话已清空（其他历史会话保留）", Toast.LENGTH_SHORT).show();
+        dataOps().clearChatHistory();
     }
 
     /** 清空工作区里的文件（README 会在下次进入工作区时自动重建）。 */
     @Override
     public void clearWorkspace() {
-        int n = 0;
-        File[] fs = ws.dir().listFiles();
-        if (fs != null) {
-            for (File f : fs) {
-                if (f.isDirectory()) {
-                    deleteTree(f);
-                    n++;
-                } else if (f.delete()) {
-                    n++;
-                }
-            }
-        }
-        editor.refreshFilesOnly();
-        Toast.makeText(this, "工作区已清空（" + n + " 项）", Toast.LENGTH_SHORT).show();
+        dataOps().clearWorkspace();
     }
 
-    private void deleteTree(File f) {
-        File[] fs = f.listFiles();
-        if (fs != null) for (File c : fs) deleteTree(c);
-        f.delete();
-    }
 
-    /** 一键清空历史信息：对话 + 日志 + 工作区，模型与设置保留。 */
+    /** 一键清空历史信息：全部对话会话（含回收站副本） + 日志 + 工作区，模型与设置保留。 */
     @Override
     public void factoryReset() {
-        chat.clear();
-        agent.clearHistory();
-        saveChat();
-        File chatJson = new File(getFilesDir(), "chat.json");
-        if (chatJson.exists()) chatJson.delete();
-        clearLogs();
-        clearWorkspace();
-        editor.refreshFilesOnly();
-        chat.note("🧹 已清空历史信息：对话 / 日志 / 工作区（模型与设置保留）");
+        dataOps().factoryReset();
     }
 
     @Override
     public String dataSummary() {
-        long logs = 0;
-        String[] names = {"debug_pipeline.txt", "debug_search.txt", "debug_evidence.txt",
-                "debug_audio.txt", "debug_video.txt", "debug_http.txt", "debug_backup.txt",
-                "debug_kb.txt", "debug_dedup.txt", "debug_ledger.txt", "debug_guard.txt",
-                "debug_selfcheck.txt", "boot.txt", "crash.txt", "netdiag.txt"};
-        for (String s : names) {
-            File f = new File(getFilesDir(), s);
-            if (f.exists()) logs += f.length();
-        }
-        int files = ws.names().length;
-        return "对话 " + agent.history().size() + " 条 · 日志 " + Util.humanSize(logs)
-                + " · 工作区 " + files + " 个文件";
+        return dataOps().summary();
     }
 
     @Override
     public void speakAnswer(String text) {
-        if (!prefs.ttsOn()) return;
+        // 回答已经落地：免按键模式解除「等回答」状态，接着该念就念、该继续听就继续听
+        handsFreeWaiting = false;
+        if (!prefs.ttsOn()) {
+            if (handsFree) beginHandsFreeRound();
+            return;
+        }
         if (tts == null || !tts.isReady()) {
             App.append("debug_audio.txt", "[TTS] 未就绪 · " + (tts == null ? "null" : tts.info()));
+            if (handsFree) beginHandsFreeRound();
             return;
         }
         tts.setRate(prefs.ttsRate());
+        tts.setMaxChars(prefs.ttsMaxChars());
         boolean spoke = tts.speak(text);
         App.append("debug_audio.txt", "[TTS] speak=" + spoke + " · " + tts.info() + " · rate=" + prefs.ttsRate());
-        if (spoke) chat.note("🔊 正在朗读本次回答");
+        if (spoke) {
+            chat.note("🔊 正在朗读本次回答");
+            startDuplexListening();
+        } else if (handsFree) beginHandsFreeRound();
+    }
+
+    /** 开口打断的标记：朗读是被用户打断的，onDone 里就不要再自动开下一轮（已经在录了）。 */
+    private volatile boolean bargeInHappened = false;
+
+    /**
+     * 朗读期间开全双工监听：用户一开口就停下朗读、直接开始录他这句。
+     * 只在免按键模式、设置里开着「说话可打断」、且朗读真的在念时才开。
+     */
+    private void startDuplexListening() {
+        if (duplex == null || !handsFree || !prefs.duplexOn()) return;
+        if (!tts.isSpeaking()) return;
+        bargeInHappened = false;
+        boolean ok = duplex.start(this, prefs.voiceThreshold(), prefs.duplexTriggerMs(),
+                prefs.duplexBurst(), new Duplex.BargeIn() {
+                    @Override
+                    public void onBargeIn() {
+                        bargeInHappened = true;
+                        try {
+                            if (duplex != null) duplex.stop();
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            if (tts != null) tts.stop();
+                        } catch (Throwable ignored) {
+                        }
+                        if (!handsFree) return;
+                        handsFreeWaiting = false;
+                        chat.note("✋ 听到你开口，朗读已停下，直接说");
+                        if (!chat.isRecording()) startRecording();
+                    }
+                });
+        if (!ok) {
+            chat.note("全双工没开起来（" + duplex.lastError() + "），这一轮仍是念完再听");
+            App.append("debug_audio.txt", "[全双工] 开启失败：" + duplex.lastError());
+        }
     }
 
     @Override
     public void stopSpeak() {
+        if (duplex != null) duplex.stop();
         if (tts != null && tts.isSpeaking()) tts.stop();
+    }
+
+    /**
+     * 「停止」按钮：以前只停主生成，联网研究的抓页线程、正在念的语音、前台服务都还在跑，
+     * 用户看到界面上写着停止、后台还在联网，等于没停。现在一次全停。
+     */
+    @Override
+    public void stopEverything() {
+        try {
+            if (agent != null) agent.stop();
+        } catch (Throwable ignored) {
+        }
+        try {
+            Research.cancel();
+        } catch (Throwable ignored) {
+        }
+        stopSpeak();
+        try {
+            if (chat != null && chat.isRecording()) stopAndTranscribe(false);
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (TaskService.isRunning()) TaskService.stop(this);
+        } catch (Throwable ignored) {
+        }
+        App.append("debug_pipeline.txt", "[停止] 已停：生成 / 联网研究 / 朗读 / 录音 / 前台服务");
     }
 
     @Override
     public void pickAsrModel() {
         startPicker(REQ_ASR, new String[]{"application/octet-stream", "*/*"});
+    }
+
+    /**
+     * 出纪要：把最近一段录音的转写拿来做三件事——分段摘要、待办清单、关键结论，
+     * 落成一篇文档进工作区。全程本地，录音和文字都不出手机。
+     */
+    @Override
+    public void makeDigest() {
+        File f = new File(new File(getFilesDir(), "notes"), "last_transcript.txt");
+        if (!f.exists() || f.length() < 40) {
+            chat.note("📝 还没有可用的录音转写：先用 🎤 录一段（或把音频当附件发进来），再来出纪要");
+            return;
+        }
+        chat.note("📝 正在整理纪要（本地模型，长录音要多等一会儿）…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String src = "";
+                try {
+                    src = Util.readText(f);
+                } catch (Throwable ignored) {
+                }
+                if (src.trim().length() == 0) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            chat.note("📝 转写文件是空的，先重新录一段");
+                        }
+                    });
+                    return;
+                }
+                // 太长就分段摘要，再汇总：小模型一次吃不下整场会议
+                String material = src;
+                boolean cut = src.length() > 24000;
+                if (material.length() > 6000) {
+                    StringBuilder sb = new StringBuilder();
+                    int step = 4000;
+                    int part = 0;
+                    for (int i = 0; i < material.length() && part < 6; i += step, part++) {
+                        String seg = material.substring(i, Math.min(material.length(), i + step));
+                        String one = agent.quickAnswer("下面是录音转写的一段。用三句话概括这段说了什么，"
+                                + "只写内容，不要评价：\n" + seg, null, 400);
+                        if (one.length() > 0) sb.append("第").append(part + 1).append("段：").append(one).append("\n");
+                    }
+                    material = sb.length() > 0 ? sb.toString() : material.substring(0, 6000);
+                }
+                if (cut) {
+                    material = material + "\n（说明：转写太长，这里只处理了前面约 2.4 万字）\n";
+                }
+                String ask = "下面是会议/课堂录音的转写（或分段摘要）。请输出三部分，用中文：\n"
+                        + "一、要点：按时间顺序列 5–10 条，每条一行；\n"
+                        + "二、待办：谁要做什么、什么时候，做成勾选清单；没有明确待办就写「本次没有明确待办」；\n"
+                        + "三、结论：2–4 句话。\n"
+                        + "只依据材料，材料没说的不要编。\n\n材料：\n" + material;
+                String out = agent.quickAnswer(ask, null, 1600);
+                final String err = agent.lastQuickError();
+                final String res = out;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (res.trim().length() == 0) {
+                            chat.note("📝 纪要没做出来：" + (err.length() > 0 ? err : "模型没有输出"));
+                            return;
+                        }
+                        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",
+                                java.util.Locale.CHINA).format(new java.util.Date());
+                        String name = "纪要_" + stamp + ".md";
+                        File out = new File(ws.dir(), name);
+                        try {
+                            Util.writeText(out, "# 录音纪要 " + stamp + "\n\n" + res + "\n");
+                        } catch (Throwable t) {
+                            chat.note("📝 纪要生成了，但写文件失败：" + t.getMessage());
+                            return;
+                        }
+                        chat.note("📝 纪要已存成工作区文件：" + name + "（" + res.length() + " 字）");
+                        editor.refreshFilesOnly();
+                    }
+                });
+            }
+        }, "digest").start();
+    }
+
+    /** 本地翻译：中文多的译成英文，其余译成中文，结果填回输入框让用户自己确认。 */
+    public void translateInput(final String text) {
+        if (text == null || text.trim().length() == 0) {
+            chat.note("🌐 输入框是空的：先写要翻译的话，再点译");
+            return;
+        }
+        final String t = text.trim();
+        final boolean toEn = countCjk(t) >= t.length() / 4;
+        chat.note("🌐 正在本地翻译成" + (toEn ? "英文" : "中文") + "…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String ask = "把下面这段文字翻译成" + (toEn ? "英文" : "简体中文")
+                        + "。只输出译文，不要解释，不要加引号，保留原有的换行：\n" + t;
+                final String out = agent.quickAnswer(ask, null, 1200);
+                final String err = agent.lastQuickError();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (out.trim().length() == 0) {
+                            chat.note("🌐 翻译没做成：" + (err.length() > 0 ? err : "模型没有输出"));
+                            return;
+                        }
+                        chat.prefill(out.trim());
+                        chat.note("🌐 译文已填进输入框，确认后再发");
+                    }
+                });
+            }
+        }, "translate").start();
+    }
+
+    private static int countCjk(String s) {
+        return Util.countCjk(s);
+    }
+
+    /** 本机在局域网里的地址：拿不到就退回回环地址，并在卡上说明。 */
+    private String lanIp() {
+        return Util.lanIp();
+    }
+
+    /** 连接卡：把地址、端口、令牌、怎么用写在一起，复制给别的设备就能照做。 */
+    @Override
+    public String httpCard() {
+        return LocalApi.card(prefs);
+    }
+
+    /** 通知使用权有没有给（这条只能用户自己在系统设置里开，App 没法弹窗要）。 */
+    @Override
+    public boolean notifyAccess() {
+        try {
+            String flat = android.provider.Settings.Secure.getString(getContentResolver(),
+                    "enabled_notification_listeners");
+            return flat != null && flat.contains(getPackageName());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 把最近收集到的通知做成摘要与待办。没授权、没通知都直接说清楚，不编。 */
+    @Override
+    public void digestNotifications() {
+        if (!notifyAccess()) {
+            chat.note("🔔 还没给通知使用权：设置 → 音频与附件 → 通知摘要 → 去授权页。"
+                    + "不给也能用，只是没有通知可读。");
+            return;
+        }
+        final File f = new File(getFilesDir(), "notify.txt");
+        if (!f.exists() || f.length() < 20) {
+            chat.note("🔔 还没有收到通知。授权之后新来的通知会记在本机，过一会儿再来。");
+            return;
+        }
+        chat.note("🔔 正在把最近的通知整理成摘要…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String src = "";
+                try {
+                    src = Util.readText(f);
+                } catch (Throwable ignored) {
+                }
+                if (src.length() > 6000) src = src.substring(src.length() - 6000);
+                String ask = "下面是手机最近收到的通知（每行：时间 \t 应用 \t 标题 \t 正文）。请用中文输出三部分：\n"
+                        + "一、值得处理的：合并同一件事的重复通知，列 5 条以内，每条写「谁发的 + 什么事 + 要不要动手」；\n"
+                        + "二、待办清单：需要你亲自做的，做成勾选清单；没有就写「没有明确待办」；\n"
+                        + "三、可以不看的：广告、营销、重复提醒，一句话带过。\n"
+                        + "只依据通知内容，不要补没写的信息。\n\n" + src;
+                final String out = agent.quickAnswer(ask, null, 1200);
+                final String err = agent.lastQuickError();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (out.trim().length() == 0) {
+                            chat.note("🔔 摘要没做出来：" + (err.length() > 0 ? err : "模型没有输出"));
+                            return;
+                        }
+                        chat.note("🔔 通知摘要（只在本机处理）：\n\n" + out.trim());
+                    }
+                });
+            }
+        }, "notify-digest").start();
     }
 
     /** 选本地文档（可多选）导入 files/docs，随后可去「知识库」重建索引。 */
@@ -1549,11 +2059,11 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     /** 下载推荐语音模型：直接进 files/models，下完自动选中，不用再手动挑文件。 */
     @Override
     public void downloadAsrModel() {
-        final String url = "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
-        final String fileName = "ggml-small-q5_1.bin";
-        final File dir = new File(getFilesDir(), "models");
-        if (!dir.exists()) dir.mkdirs();
-        final File dest = new File(dir, fileName);
+        String fileName = "ggml-small-q5_1.bin";
+        String url = "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/" + fileName;
+        String altUrl = "https://huggingface.co/ggml-org/whisper.cpp/resolve/main/" + fileName;
+        File dir = ModelDir.dir(MainActivity.this);
+        File dest = new File(dir, fileName);
         if (dest.exists() && dest.length() > 20L * 1024 * 1024) {
             prefs.setStr(Prefs.K_ASR_MODEL, dest.getAbsolutePath());
             prefs.setB(Prefs.K_ASR_ON, true);
@@ -1561,156 +2071,39 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             Toast.makeText(this, "语音模型已在本地，直接启用", Toast.LENGTH_SHORT).show();
             return;
         }
-        final TextView msg = new TextView(this);
-        msg.setTextColor(getResources().getColor(R.color.text));
-        msg.setTextSize(13f);
-        msg.setPadding(Util.dp(this, 20), Util.dp(this, 16), Util.dp(this, 20), Util.dp(this, 16));
-        msg.setText("准备下载…\n" + fileName + "（约 190MB）");
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("下载语音模型").setView(msg).setCancelable(false)
-                .setNegativeButton("后台继续", null).create();
-        dlg.show();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                boolean ok = false;
-                String err = "";
-                File tmp = new File(dir, fileName + ".part");
-                try {
-                    Util.download(url, tmp, new Util.Progress() {
-                        @Override
-                        public void onProgress(final long done, final long total) {
-                            runOnUiThread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    String pct = total > 0 ? (done * 100 / total) + "%" : "";
-                                    msg.setText(pct + "  " + Util.humanSize(done)
-                                            + (total > 0 ? " / " + Util.humanSize(total) : "") + "\n" + fileName);
-                                }
-                            });
-                        }
-                    });
-                } catch (Throwable t) {
-                    err = String.valueOf(t.getMessage());
-                }
-                // 镜像站被限流/超时：换官方源再试一次，别让“下载推荐”因为一个域名挂掉就彻底不可用
-                if (tmp.length() < 20L * 1024 * 1024) {
-                    if (tmp.exists()) tmp.delete();
-                    try {
-                        final String alt = "https://huggingface.co/ggml-org/whisper.cpp/resolve/main/" + fileName;
-                        err = "";
-                        Util.download(alt, tmp, new Util.Progress() {
-                            @Override
-                            public void onProgress(final long done, final long total) {
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        String pct = total > 0 ? (done * 100 / total) + "%" : "";
-                                        msg.setText("备用源 " + pct + "  " + Util.humanSize(done) + "\n" + fileName);
-                                    }
-                                });
-                            }
-                        });
-                    } catch (Throwable t) {
-                        err = String.valueOf(t.getMessage());
-                    }
-                }
-                try {
-                    if (tmp.length() < 20L * 1024 * 1024) {
-                        err = "文件过小（" + Util.humanSize(tmp.length()) + "），可能被拦截；"
-                                + "也可以手动把 ggml-small-q5_1.bin 放进 Download 目录后用「选择 whisper 模型」导入";
-                    } else if (!tmp.renameTo(dest)) {
-                        err = "无法保存到目标路径";
-                    } else {
-                        ok = true;
-                    }
-                } catch (Throwable t) {
-                    err = String.valueOf(t.getMessage());
-                }
-                final boolean okf = ok;
-                final String errf = err;
-                runOnUiThread(new Runnable() {
+        ModelDownload.start(this, url, altUrl, fileName, 20L * 1024 * 1024, false, "下载语音模型",
+                "准备下载…\n" + fileName + "（约 190MB）",
+                "也可以手动把 " + fileName + " 放进 Download 目录后用「选择 whisper 模型」导入",
+                new ModelDownload.Done() {
                     @Override
-                    public void run() {
-                        try {
-                            dlg.dismiss();
-                        } catch (Throwable ignored) {
-                        }
-                        if (okf) {
-                            prefs.setStr(Prefs.K_ASR_MODEL, dest.getAbsolutePath());
-                            prefs.setB(Prefs.K_ASR_ON, true);
-                            asr.unload();
-                            asrLoadedPath = "";
-                            settings.refreshAudioInfo();
-                            Toast.makeText(MainActivity.this,
-                                    "语音模型已就位（" + Util.humanSize(dest.length()) + "），🎤 可直接用", Toast.LENGTH_LONG).show();
-                        } else {
-                            Toast.makeText(MainActivity.this, "下载失败：" + errf, Toast.LENGTH_LONG).show();
-                        }
+                    public void onReady(File d) {
+                        prefs.setStr(Prefs.K_ASR_MODEL, d.getAbsolutePath());
+                        prefs.setB(Prefs.K_ASR_ON, true);
+                        asr.unload();
+                        asrLoadedPath = "";
+                        settings.refreshAudioInfo();
+                        Toast.makeText(MainActivity.this,
+                                "语音模型已就位（" + Util.humanSize(d.length()) + "），🎤 可直接用",
+                                Toast.LENGTH_LONG).show();
                     }
                 });
-            }
-        }, "asr-download").start();
     }
 
     /** 导入 whisper ggml 模型（.bin），落到 files/models，路径稳定。 */
     private void importAsrModel(final Uri uri) {
-        final TextView msg = new TextView(this);
-        msg.setText("正在导入语音模型…");
-        msg.setTextColor(getResources().getColor(R.color.text));
-        msg.setPadding(Util.dp(this, 20), Util.dp(this, 16), Util.dp(this, 20), Util.dp(this, 16));
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("导入 whisper 模型").setView(msg).setCancelable(false).create();
-        dlg.show();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String err = "";
-                File dest = null;
-                try {
-                    String name = fileNameOf(uri);
-                    if (!name.toLowerCase().endsWith(".bin")) name = name + ".bin";
-                    File dir = new File(getFilesDir(), "models");
-                    if (!dir.exists()) dir.mkdirs();
-                    dest = new File(dir, Util.safeName(name));
-                    InputStream in = getContentResolver().openInputStream(uri);
-                    OutputStream out = new FileOutputStream(dest);
-                    byte[] buf = new byte[65536];
-                    int n;
-                    long done = 0;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        done += n;
-                    }
-                    out.close();
-                    in.close();
-                    if (done < 20 * 1024 * 1024) err = "只有 " + Util.humanSize(done) + "，whisper 模型一般 30M~1.5G，可能选错";
-                } catch (Throwable t) {
-                    err = String.valueOf(t.getMessage());
-                }
-                final String errf = err;
-                final File destf = dest;
-                runOnUiThread(new Runnable() {
+        ModelImport.copy(this, uri, "导入 whisper 模型", "正在导入语音模型…",
+                ".bin", false, 20L * 1024 * 1024, false, new ModelImport.Done() {
                     @Override
-                    public void run() {
-                        try {
-                            dlg.dismiss();
-                        } catch (Throwable ignored) {
-                        }
-                        if (destf != null && errf.length() == 0) {
-                            prefs.setStr(Prefs.K_ASR_MODEL, destf.getAbsolutePath());
-                            prefs.setB(Prefs.K_ASR_ON, true);
-                            asr.unload();
-                            asrLoadedPath = "";
-                            settings.refreshAudioInfo();
-                            Toast.makeText(MainActivity.this, "已导入语音模型 " + destf.getName(), Toast.LENGTH_LONG).show();
-                        } else {
-                            Toast.makeText(MainActivity.this, "导入失败：" + errf, Toast.LENGTH_LONG).show();
-                        }
+                    public void onReady(File d, String warning) {
+                        prefs.setStr(Prefs.K_ASR_MODEL, d.getAbsolutePath());
+                        prefs.setB(Prefs.K_ASR_ON, true);
+                        asr.unload();
+                        asrLoadedPath = "";
+                        settings.refreshAudioInfo();
+                        Toast.makeText(MainActivity.this, "已导入语音模型 " + d.getName(),
+                                Toast.LENGTH_LONG).show();
                     }
                 });
-            }
-        }, "asr-import").start();
     }
 
     @Override
@@ -1730,37 +2123,91 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
      * 1280 长边对 3B 视觉模型识别文字/界面截图够用。失败返回 false，调用方退回原样拷贝。
      */
     private boolean saveScaled(Uri uri, File dest) {
+        return Util.saveScaled(this, uri, dest);
+    }
+
+    /**
+     * PDF 附件：Manifest 里声明了收 application/pdf，以前代码只认图片/视频/音频/文本，
+     * PDF 全被当成"认不出类型"拒掉——分享一个 PDF 过来直接报错。这里用系统 PdfRenderer
+     * 把前几页渲成一张竖着拼起来的长图，交给视觉模型看图作答（不做文本层解析，
+     * 扫描件和文字版 PDF 走的是同一条路）。
+     *
+     * @param info 出参：info[0]=总页数，info[1]=真正渲进来的页数
+     */
+    private boolean renderPdfToStrip(Uri uri, File dest, int[] info) {
+        ParcelFileDescriptor pfd = null;
+        PdfRenderer r = null;
+        FileOutputStream fo = null;
         try {
-            BitmapFactory.Options b = new BitmapFactory.Options();
-            b.inJustDecodeBounds = true;
-            InputStream in = getContentResolver().openInputStream(uri);
-            BitmapFactory.decodeStream(in, null, b);
-            in.close();
-            if (b.outWidth <= 0 || b.outHeight <= 0) return false;
-            int longSide = Math.max(b.outWidth, b.outHeight);
-            int sample = 1;
-            while (longSide / sample > 2048) sample *= 2;
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inSampleSize = sample;
-            in = getContentResolver().openInputStream(uri);
-            Bitmap bm = BitmapFactory.decodeStream(in, null, o);
-            in.close();
-            if (bm == null) return false;
-            int w = bm.getWidth(), h = bm.getHeight();
-            float k = Math.min(1f, 1280f / Math.max(w, h));
-            Bitmap scaled = bm;
-            if (k < 1f) {
-                scaled = Bitmap.createScaledBitmap(bm, Math.max(1, (int) (w * k)),
-                        Math.max(1, (int) (h * k)), true);
-                if (scaled != bm) bm.recycle();
+            pfd = getContentResolver().openFileDescriptor(uri, "r");
+            if (pfd == null) return false;
+            r = new PdfRenderer(pfd);
+            int total = r.getPageCount();
+            info[0] = total;
+            if (total <= 0) return false;
+            final int W = 1000;
+            final int MAX_H = 5000;
+            Bitmap strip = Bitmap.createBitmap(W, MAX_H, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(strip);
+            cv.drawColor(Color.WHITE);
+            Paint pt = new Paint();
+            pt.setFilterBitmap(true);
+            android.graphics.Rect src = new android.graphics.Rect();
+            android.graphics.Rect dst = new android.graphics.Rect();
+            int used = 0;
+            int done = 0;
+            for (int i = 0; i < total && i < 6; i++) {
+                PdfRenderer.Page pg = r.openPage(i);
+                try {
+                    int pw = pg.getWidth();
+                    int ph = pg.getHeight();
+                    if (pw <= 0 || ph <= 0) continue;
+                    int sh = (int) Math.round((double) ph * W / pw);
+                    if (used + sh > MAX_H) break;
+                    Bitmap one = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
+                    pg.render(one, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    src.set(0, 0, pw, ph);
+                    dst.set(0, used, W, used + sh);
+                    cv.drawBitmap(one, src, dst, pt);
+                    one.recycle();
+                    // 页与页之间画一条灰线，免得模型把两页内容连成一句
+                    pt.setColor(Color.LTGRAY);
+                    pt.setStrokeWidth(3);
+                    cv.drawLine(0, used + sh - 1, W, used + sh - 1, pt);
+                    used += sh;
+                    done++;
+                } finally {
+                    pg.close();
+                }
             }
-            FileOutputStream fo = new FileOutputStream(dest);
-            scaled.compress(Bitmap.CompressFormat.JPEG, 90, fo);
-            fo.close();
-            if (scaled != bm) scaled.recycle();
+            if (done == 0) {
+                strip.recycle();
+                return false;
+            }
+            info[1] = done;
+            Bitmap out = Bitmap.createBitmap(strip, 0, 0, W, Math.max(1, used));
+            strip.recycle();
+            fo = new FileOutputStream(dest);
+            out.compress(Bitmap.CompressFormat.JPEG, 82, fo);
+            fo.flush();
+            out.recycle();
             return dest.length() > 0;
         } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[附件] PDF 渲染失败：" + t);
             return false;
+        } finally {
+            try {
+                if (fo != null) fo.close();
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (r != null) r.close();
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (pfd != null) pfd.close();
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -1769,14 +2216,19 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             Toast.makeText(this, "本地附件已关闭（设置 → 附件与隐私 → 允许把本地文件送进模型）", Toast.LENGTH_LONG).show();
             return;
         }
+        final String name = fileNameOf(uri);
         final String mime;
         String m = "";
         try {
-            m = String.valueOf(getContentResolver().getType(uri));
+            m = getContentResolver().getType(uri);
         } catch (Throwable ignored) {
         }
+        if (m == null || m.length() == 0 || "null".equals(m)) {
+            // 有些来源（第三方文件管理器、聊天软件导出的文件）根本不报类型，
+            // 以前 String.valueOf(null) 得到字符串 "null"，图片就掉进文本分支被当 UTF-8 读成乱码。
+            m = guessMime(name);
+        }
         mime = m;
-        final String name = fileNameOf(uri);
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1786,6 +2238,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 String voice = null;
                 String audioPath = null;
                 String videoPath = null;
+                String pdfNote = null;
                 try {
                     if (mime.startsWith("image/")) {
                         String ext = ".jpg";
@@ -1794,9 +2247,18 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                         else if (mime.contains("gif")) ext = ".gif";
                         File dir = new File(getCacheDir(), "attach");
                         if (!dir.exists()) dir.mkdirs();
-                        // 清掉上一张，避免缓存越攒越大
+                        // 只清上一张图，别把已经挂上的视频/音频一起删了
+                        // （以前是清空整个 attach 目录，先挂视频再选图，视频就没了）
                         File[] old = dir.listFiles();
-                        if (old != null) for (File o : old) o.delete();
+                        if (old != null) {
+                            for (File o : old) {
+                                String on = o.getName().toLowerCase(java.util.Locale.US);
+                                if (on.startsWith("img") && (on.endsWith(".jpg") || on.endsWith(".jpeg")
+                                        || on.endsWith(".png") || on.endsWith(".webp") || on.endsWith(".gif"))) {
+                                    o.delete();
+                                }
+                            }
+                        }
                         // 先尝试“解码 + 缩到长边 1280 + JPEG”，纯 CPU 视觉编码对像素很敏感，缩图能省一大截时间
                         File dest = new File(dir, "img" + System.currentTimeMillis() + ext);
                         boolean ok = saveScaled(uri, dest);
@@ -1845,12 +2307,31 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                             voice = asr.transcribe(r.pcm16k, "auto".equalsIgnoreCase(lang) ? "" : lang,
                                     false, new Tuning(MainActivity.this).asrThreads());
                             if (r.note.length() > 0) App.append("debug_audio.txt", "[音频] " + r.note);
+                            // 音频附件同样算“最近一段录音”：出纪要读的就是这个文件，
+                            // 以前只有按下麦克风录的那条路会写，附件转写完点出纪要会说“还没有转写”。
+                            if (voice != null && voice.trim().length() > 0) {
+                                try {
+                                    File nd = new File(getFilesDir(), "notes");
+                                    if (!nd.exists()) nd.mkdirs();
+                                    Util.writeText(new File(nd, "last_transcript.txt"), voice);
+                                } catch (Throwable ignored) {
+                                }
+                            }
                             // 留一份原文件：模型支持原生音频理解时要直接喂音频，而不是文字
                             try {
                                 File dir = new File(getCacheDir(), "attach");
                                 if (!dir.exists()) dir.mkdirs();
                                 String ln = name.toLowerCase(java.util.Locale.US);
-                                String ext = ln.contains(".") ? ln.substring(ln.lastIndexOf('.')) : ".m4a";
+                                // 扩展名优先看真实类型，不能只靠文件名：文件名可能是用户随便起的，
+                                // 甚至根本没有扩展名，退回错的扩展名会让后面按格式判断的环节走岔。
+                                String ext = ".m4a";
+                                if (mime.contains("mpeg") || mime.contains("mp3")) ext = ".mp3";
+                                else if (mime.contains("wav")) ext = ".wav";
+                                else if (mime.contains("ogg") || mime.contains("opus")) ext = ".ogg";
+                                else if (mime.contains("flac")) ext = ".flac";
+                                else if (mime.contains("aac")) ext = ".aac";
+                                else if (mime.contains("amr")) ext = ".amr";
+                                else if (ln.lastIndexOf('.') > 0) ext = ln.substring(ln.lastIndexOf('.'));
                                 File d = new File(dir, "audio" + System.currentTimeMillis() + ext);
                                 InputStream in = getContentResolver().openInputStream(uri);
                                 OutputStream out = new FileOutputStream(d);
@@ -1867,7 +2348,23 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                                 err = "没识别出文字：" + asr.lastError();
                             }
                         }
-                    } else {
+                    } else if (mime.contains("pdf")) {
+                        File dir = new File(getCacheDir(), "attach");
+                        if (!dir.exists()) dir.mkdirs();
+                        File dest = new File(dir, "pdf" + System.currentTimeMillis() + ".jpg");
+                        int[] info = new int[2];
+                        if (!renderPdfToStrip(uri, dest, info)) {
+                            err = "这个 PDF 读不出来（可能加密、损坏，或没有可显示的页面）";
+                        } else {
+                            imgPath = dest.getAbsolutePath();
+                            int total = info[0];
+                            int done = info[1];
+                            pdfNote = (done >= total)
+                                    ? "📄 PDF 共 " + total + " 页，已整份渲染成一张长图交给视觉模型"
+                                    : "📄 PDF 共 " + total + " 页，这次只渲了前 " + done + " 页（再多会糊得看不清），要后面的页请分段发";
+                        }
+                    } else if (mime.startsWith("text/") || mime.contains("json")
+                            || mime.contains("xml") || mime.contains("javascript")) {
                         InputStream in = getContentResolver().openInputStream(uri);
                         java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
                         byte[] buf = new byte[65536];
@@ -1883,6 +2380,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                             text = text.substring(0, 120000) + "\n…（已截断，原文件更大）";
                         }
                         if (text.trim().length() == 0) err = "这个文件读不出文本";
+                    } else {
+                        // 类型认不出的二进制文件：明确拒绝，不要当文本硬读成乱码
+                        err = "认不出这个文件的类型（" + mime + "），没法当文本或图片处理";
                     }
                 } catch (Throwable t) {
                     err = String.valueOf(t.getMessage());
@@ -1893,6 +2393,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 final String voicef = voice;
                 final String audiof = audioPath;
                 final String videof = videoPath;
+                final String pdfNotef = pdfNote;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
@@ -1902,6 +2403,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                         }
                         if (imgf != null) {
                             chat.attachImage(imgf, name);
+                            if (pdfNotef != null) chat.note(pdfNotef);
                             if (!engine.hasVision()) {
                                 Toast.makeText(MainActivity.this,
                                         "图片已挂上，但视觉还没就绪（设置页选 mmproj 并开开关）", Toast.LENGTH_LONG).show();
@@ -1922,233 +2424,92 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }, "attach-read").start();
     }
 
+    /** 按扩展名猜类型：对方不给 MIME 时的兜底，认不出返回二进制。 */
+    private static String guessMime(String name) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.US);
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".gif")) return "image/gif";
+        if (n.endsWith(".mp4")) return "video/mp4";
+        if (n.endsWith(".webm")) return "video/webm";
+        if (n.endsWith(".mkv")) return "video/x-matroska";
+        if (n.endsWith(".3gp")) return "video/3gpp";
+        if (n.endsWith(".wav")) return "audio/wav";
+        if (n.endsWith(".mp3")) return "audio/mpeg";
+        if (n.endsWith(".m4a")) return "audio/mp4";
+        if (n.endsWith(".ogg") || n.endsWith(".opus")) return "audio/ogg";
+        if (n.endsWith(".flac")) return "audio/flac";
+        if (n.endsWith(".aac")) return "audio/aac";
+        if (n.endsWith(".amr")) return "audio/amr";
+        if (n.endsWith(".pdf")) return "application/pdf";
+        String[] texts = {".txt", ".md", ".json", ".csv", ".java", ".py", ".js", ".ts", ".xml",
+                ".html", ".htm", ".css", ".yaml", ".yml", ".log", ".kt", ".c", ".h", ".cpp", ".sh",
+                ".ini", ".conf", ".sql", ".gradle", ".properties"};
+        for (String t : texts) if (n.endsWith(t)) return "text/plain";
+        return "application/octet-stream";
+    }
+
     private String fileNameOf(Uri uri) {
-        String name = "model.gguf";
-        try {
-            android.database.Cursor c = getContentResolver().query(uri, null, null, null, null);
-            if (c != null) {
-                int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                if (c.moveToFirst() && idx >= 0) name = c.getString(idx);
-                c.close();
-            }
-        } catch (Throwable ignored) {
-        }
-        return name == null ? "model.gguf" : name;
+        return Util.fileNameOf(this, uri);
     }
 
     // ------------------------------------------------------------- 会话持久化
 
     private void restoreChat() {
-        JSONArray arr = sessions.load(sessionId);
-        if (arr.length() == 0) {
-            // 极少数情况（迁移失败/手动删了 sessions）：退回老 chat.json，别让用户看到空对话
-            try {
-                File f = new File(getFilesDir(), "chat.json");
-                File bak = new File(getFilesDir(), "chat.json.bak");
-                if (!f.exists() && bak.exists()) f = bak;
-                if (f.exists()) {
-                    String s = Util.readText(f);
-                    arr = new JSONArray(s.trim().length() == 0 ? "[]" : s);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (arr.length() == 0) return;
-        agent.restore(arr);
-        chat.restore(agent.history());
-        App.append("debug_pipeline.txt", "[会话] 恢复会话 " + sessionId + "：" + arr.length() + " 条");
+        sessionsUi().restore();
     }
 
-    /** 当前会话保存到自己的文件，同时同步一份 chat.json（备份/别处兼容用）。 */
     private void saveChat() {
-        try {
-            File f = new File(getFilesDir(), "chat.json");
-            File tmp = new File(getFilesDir(), "chat.json.tmp");
-            // 坑：启动瞬间历史还没恢复完（或恢复失败）时历史是空的，一写就把真存档冲成 []，
-            // 用户重启后看到「已开启新对话」。所以空历史默认不覆盖已有非空存档，
-            // 只有用户主动点「新建」才允许写空（forceSaveEmpty）。
-            if (agent.history().isEmpty() && !forceSaveEmpty && f.exists() && f.length() > 2) {
-                return;
-            }
-            String json = agent.dump().toString();
-            Util.writeText(tmp, json);
-            // 写一半被杀会留下坏 JSON：先写临时文件再替换，旧文件另存一份备份
-            if (f.exists() && f.length() > 2) {
-                Util.writeText(new File(getFilesDir(), "chat.json.bak"), Util.readText(f));
-            }
-            if (!tmp.renameTo(f)) {
-                Util.writeText(f, json);
-                tmp.delete();
-            }
-            // 多会话：这份历史同时写进当前会话自己的文件
-            sessions.save(sessionId, agent.dump());
-        } catch (Throwable ignored) {
-        }
+        sessionsUi().save();
     }
 
     // ------------------------------------------------------------- 多会话切换 / 单独删除
 
     private void newSession() {
-        if (agent.isBusy()) {
-            Toast.makeText(this, "任务进行中，先停止", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        saveChat();
-        // 当前会话本来就是空的：直接复用它，别把列表堆满「新对话」
-        File cur = sessions.fileFor(sessionId);
-        boolean curEmpty = !cur.exists() || cur.length() <= 2 || sessions.load(sessionId).length() == 0;
-        if (!curEmpty) {
-            sessionId = sessions.create();
-        }
-        sessions.setCurrent(sessionId);
-        chat.clear();
-        agent.clearHistory();
-        forceSaveEmpty = true;
-        saveChat();
-        forceSaveEmpty = false;
-        chat.note("已开启新对话");
-        App.append("debug_pipeline.txt", "[会话] 新建 " + sessionId);
+        sessionsUi().newSession();
     }
 
     private void showSessions() {
-        if (agent.isBusy()) {
-            Toast.makeText(this, "任务进行中，先停止", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final List<SessionStore.Item> items = sessions.items();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int p = Util.dp(this, 12);
-        box.setPadding(p, Util.dp(this, 4), p, Util.dp(this, 4));
-
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("历史对话（" + items.size() + "）")
-                .setView(sv)
-                .setNegativeButton("关闭", null)
-                .create();
-
-        if (items.isEmpty()) {
-            TextView tv = new TextView(this);
-            tv.setText("还没有会话。点右上角「新建」开一个。");
-            tv.setTextColor(getResources().getColor(R.color.sub));
-            tv.setPadding(p, p, p, p);
-            box.addView(tv);
-        }
-        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
-        for (final SessionStore.Item it : items) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(Util.dp(this, 8), Util.dp(this, 10), Util.dp(this, 8), Util.dp(this, 10));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(getResources().getColor(it.id.equals(sessionId) ? R.color.cardAlt : R.color.card));
-            bg.setCornerRadius(Util.dp(this, 10));
-            row.setBackground(bg);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = Util.dp(this, 8);
-            row.setLayoutParams(rlp);
-
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            TextView t1 = new TextView(this);
-            t1.setText((it.id.equals(sessionId) ? "● " : "") + it.title);
-            t1.setTextColor(getResources().getColor(R.color.text));
-            t1.setTextSize(14f);
-            TextView t2 = new TextView(this);
-            t2.setText(fmt.format(new java.util.Date(it.ts)) + " · " + it.count + " 条");
-            t2.setTextColor(getResources().getColor(R.color.sub));
-            t2.setTextSize(11f);
-            col.addView(t1);
-            col.addView(t2);
-            row.addView(col, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-            TextView del = new TextView(this);
-            del.setText("🗑");
-            del.setTextSize(17f);
-            del.setPadding(Util.dp(this, 12), Util.dp(this, 6), Util.dp(this, 12), Util.dp(this, 6));
-            del.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    confirmDeleteSession(it, dlg);
-                }
-            });
-            row.addView(del);
-
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    dlg.dismiss();
-                    switchSession(it.id);
-                }
-            });
-            box.addView(row);
-        }
-        dlg.show();
+        sessionsUi().show();
     }
 
     private void switchSession(String id) {
-        if (id.equals(sessionId)) return;
-        saveChat();
-        sessionId = id;
-        sessions.setCurrent(id);
-        JSONArray arr = sessions.load(id);
-        agent.restore(arr);
-        chat.restore(agent.history());
-        String title = SessionStore.titleOf(arr);
-        chat.note("已切换到「" + title + "」· " + arr.length() + " 条");
-        App.append("debug_pipeline.txt", "[会话] 切到 " + id + " · " + arr.length() + " 条");
+        sessionsUi().switchTo(id);
     }
 
-    private void confirmDeleteSession(final SessionStore.Item it, final AlertDialog parent) {
-        new AlertDialog.Builder(this)
-                .setTitle("删除这个对话？")
-                .setMessage(it.title + "\n" + it.count + " 条消息。会话列表里会移除，"
-                        + "同时往回收站留一份副本（最多保留 20 份，可在文件管理里找回）。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        boolean cur = it.id.equals(sessionId);
-                        sessions.remove(it.id);
-                        if (cur) {
-                            List<SessionStore.Item> rest = sessions.items();
-                            if (rest.isEmpty()) {
-                                sessionId = sessions.create();
-                                sessions.setCurrent(sessionId);
-                                agent.clearHistory();
-                                chat.clear();
-                            } else {
-                                sessionId = rest.get(0).id;
-                                sessions.setCurrent(sessionId);
-                                JSONArray arr = sessions.load(sessionId);
-                                agent.restore(arr);
-                                chat.restore(agent.history());
-                            }
-                            App.append("debug_pipeline.txt", "[会话] 删除当前会话，已切到 " + sessionId);
-                        }
-                        forceSaveEmpty = true;
-                        saveChat();
-                        forceSaveEmpty = false;
-                        Toast.makeText(MainActivity.this, "已删除「" + it.title + "」", Toast.LENGTH_SHORT).show();
-                        if (parent != null) parent.dismiss();
-                    }
-                })
-                .show();
+    /** 设置页回收站恢复了一条会话：把内存会话号与界面一起切过去，别让两边界面对不上。 */
+    @Override
+    public void onSessionRestored(String id) {
+        if (id == null || id.length() == 0) return;
+        try {
+            sessionId = id;
+            switchSession(id);
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[会话] 恢复后切换界面失败：" + t);
+        }
+    }
+
+    private void confirmDeleteSession(SessionStore.Item it, AlertDialog parent) {
+        sessionsUi().delete(it, parent);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         saveChat();
-        // 长任务还在跑：切出去/锁屏时挂前台服务，别让系统把进程回收掉
-        if (agent != null && agent.isBusy()) {
-            TaskService.start(this, "正在推理 / 联网研究，完成后自动停止");
-            App.append("debug_pipeline.txt", "[前台服务] 开始（任务进行中）");
+        // 长任务还在跑：切出去/锁屏时挂前台服务，别让系统把进程回收掉。
+        // 以前只看 agent.isBusy()：模型下载、备份导出、重建索引跑着的时候切后台，
+        // 这几件事不算「推理忙」，前台服务不挂，正好被系统回收，下一次打开发现白干。
+        boolean longTask = (agent != null && agent.isBusy())
+                || ModelDownload.busy() || Backup.busy() || KnowledgeBase.building();
+        if (longTask) {
+            boolean ok = TaskService.start(this, "正在推理 / 联网研究 / 下载 / 备份，完成后自动停止");
+            App.append("debug_pipeline.txt", ok ? "[前台服务] 开始（任务进行中）"
+                    : "[前台服务] 没起来：系统拒绝了前台服务，切后台可能被回收（真实状态，不是已开启）");
+            if (!ok) {
+                toast("前台服务没能启动，切到后台可能被系统回收；建议留在应用内等它跑完");
+            }
         }
     }
 
@@ -2166,12 +2527,21 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     protected void onDestroy() {
         if (cur == this) cur = null;
         super.onDestroy();
+        // 先停正在跑的任务，再卸载引擎：反过来会让推理线程踩到已被释放的原生指针
         try {
-            if (httpApi != null) httpApi.stop();
+            if (agent != null) agent.stop();
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (localApi != null) localApi.stop();
         } catch (Throwable ignored) {
         }
         try {
             if (recorder != null && recorder.isRecording()) recorder.stop();
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (duplex != null) duplex.stop();
         } catch (Throwable ignored) {
         }
         try {
@@ -2184,6 +2554,11 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
         try {
             engine.unload();
+        } catch (Throwable ignored) {
+        }
+        // 向量模型也是原生句柄，以前退出从来不还：每次开 App 记一次内存，久了就是整机变卡。
+        try {
+            Embed.release();
         } catch (Throwable ignored) {
         }
     }

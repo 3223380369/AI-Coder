@@ -113,7 +113,7 @@ public final class SelfCheck {
             int n = 0;
             if (html != null && html.length() > 0) {
                 try {
-                    writeText(new File(App.ctx().getFilesDir(), "ddg_last.html"), html);
+                    writeText(new File(ctx.getFilesDir(), "ddg_last.html"), html);
                     sb.append("  页面已存 files/ddg_last.html（").append(html.length()).append("B）\n");
                 } catch (Throwable ignored) {
                 }
@@ -197,7 +197,8 @@ public final class SelfCheck {
         StringBuilder sb = new StringBuilder("=== 搜索真实可用性自检（真发请求）===\n");
         int pass = 0, fail = 0, live = 0;
         String q = "llama.cpp";
-        String[] engines = {"so360", "bing", "ddg", "hn", "so"};
+        // 设置页上摆出来的每一个引擎都要真发一次请求，一个都不许漏（360 已下线）
+        String[] engines = {"bing", "ddg", "hn", "so", "github", "searx"};
         for (String en : engines) {
             long t0 = System.currentTimeMillis();
             List<String[]> items;
