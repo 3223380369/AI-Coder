@@ -15,12 +15,21 @@ const items = [
 
 const q = '文件读写接口怎么用';
 
-// 默认（没设这个键）＝一手优先：社区转述站被挡在证据清单外，站内直出的社区结果留着
+// 默认（没设这个键）＝一手优先：正规来源够两条，社区转述站（含站内直出结果）全不进证据清单
 const byDefault = research.rankSourcePool(items, q, {});
 assert.strictEqual(byDefault.mode, 'preferPrimary', '默认应为一手优先');
-assert.strictEqual(byDefault.pool.length, 3, '默认应只留 2 条正规来源 + 1 条站内直出的社区结果');
-assert.ok(!byDefault.pool.some((it) => /zhihu|jianshu/.test(it.url)), '默认不该把知乎/简书这类转述页放进证据');
+assert.strictEqual(byDefault.pool.length, 2, '默认应只留两个正规来源');
+assert.ok(!byDefault.pool.some((it) => /zhihu|jianshu|csdn/.test(it.url)), '默认不该把社区站放进证据，站内直出的也算');
 assert.strictEqual(byDefault.pool[0].url, 'https://nodejs.org/api/fs.html', '默认第一条应是打分最高的正规来源');
+
+// 用户自己点名要社区站：保留，不能因为站名把结果清掉
+const named = research.rankSourcePool(items, 'CSDN 上关于文件读写的文章', {});
+assert.ok(named.pool.some((it) => /csdn/.test(it.url)), '点名要 CSDN 时要把站内结果留下');
+
+// 只有一条正规来源：不够两条就走补回，社区文章进来，不能清成空手
+const oneOfficial = items.filter((it) => /nodejs|zhihu/.test(it.url));
+const partial = research.rankSourcePool(oneOfficial, q, {});
+assert.strictEqual(partial.pool.length, 2, '正规来源只有一条时要补回社区文章');
 
 // 不限来源：一条都不剔，顺序保持原打分（社区文章按分数自然混排，不会被压到末尾）
 const any = research.rankSourcePool(items, q, { researchSourceMode: 'any' });

@@ -12,9 +12,19 @@ const ENTITY_STOP = new Set([
 ]);
 const CONTENT_FARM = /(?:^|\.)(aiproducthub|moriapi|dwo|10100|csdn|wenku\.csdn|image\.so|juejin|segmentfault|baidu|so|360|zhihu|jianshu|xiaohongshu|weibo|toutiao|douban|bilibili|sogou|sm|163|sina|cnblogs|51cto|runoob|w3schools)\./i;
 
+// 平台名只说明“在哪个系统上”，不说明“在讲什么”。问题里带这类词时，
+// 一个只提到系统的下载页不能算相关（问 llama.cpp 编译报错，页面写“下载 Windows 11”就是蹭词）。
+const PLATFORM_WORDS = new Set(['windows', 'linux', 'macos', 'mac', 'android', 'ios', 'ipados', 'docker', 'wsl',
+  'ubuntu', 'debian', 'centos', 'fedora', 'arm64', 'x64', 'x86', 'win10', 'win11', 'win7']);
+
 function queryEntities(q) {
   const m = String(q || '').match(/[A-Za-z][A-Za-z0-9.+#_-]{2,}/g) || [];
   return m.map(x => x.toLowerCase()).filter(x => !ENTITY_STOP.has(x)).slice(0, 3);
+}
+
+// 带主题的英文/型号词（排除平台名），用来判断结果是不是只在蹭平台词。
+function subjectEntities(q) {
+  return queryEntities(q).filter(e => !PLATFORM_WORDS.has(e));
 }
 
 function hasPrimaryEntity(it, q) {
@@ -108,6 +118,10 @@ function offTopic(it, q, need) {
   const hasSolidTerm = terms.some(t => !COMMON_TERMS.has(t));
   const solid = hits.filter(t => !COMMON_TERMS.has(t));
   if (hasSolidTerm && solid.length === 0) return true;
+  // 问题里有具体的产品/项目/型号词时，结果必须提到其中一个，只提系统名不算。
+  // 例：问“llama.cpp 在 Windows 上报错”，只写“下载 Windows 11”的页面判为跑题。
+  const subjects = subjectEntities(q);
+  if (subjects.length && !subjects.some(e => text.includes(e))) return true;
   return false;
 }
 

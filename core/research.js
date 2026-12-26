@@ -503,8 +503,11 @@ function rankSourcePool(items, q, settings) {
   const queryLower = String(q || '').toLowerCase();
   const mode = String((settings && settings.researchSourceMode) || 'preferPrimary') === 'any' ? 'any' : 'preferPrimary';
   const anySource = mode === 'any';
-  // CSDN / 掘金 是站内搜索接口直接给出的结果，标题本来就是这样；一律当农场剔掉等于废掉两条稳定的中文通道。
-  const notFarm = it => !isContentFarm(it.url) || it.source === 'csdn' || it.source === 'juejin' || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
+  // 一手优先时，站内直出的社区结果也算转述站：正规来源够两条就不让它们进证据清单；
+  // 不够两条会走下面的补回逻辑，避免“只有社区有答案”的问题被清成空手。
+  // 用户自己点名要这个站（“CSDN 上那篇”）时一律保留。
+  const namedSite = /csdn|zhihu|jianshu|cnblogs|51cto|runoob|juejin|segmentfault/.test(queryLower);
+  const notFarm = it => !isContentFarm(it.url) || namedSite;
   const cleanOfFarms = anySource ? list : list.filter(notFarm);
   const issues = [];
   let pool;
