@@ -23,6 +23,28 @@
 static std::mutex g_err_mu;
 static std::string g_last_error;
 
+// 把 llama.cpp / ggml 自己的日志接到 logcat。
+// 为什么要接：KV 缓存到底分配了多少、每个缓冲多大、上下文被谁截断，这些只有底层自己
+// 报的数字才算数。以前这些日志全丢进 /dev/null，所谓「内存预演」就只能靠公式推，
+// 对不上也没法核。接出来之后，预估和真值能直接摆在一起比。
+static void llama_log_to_logcat(enum ggml_log_level level, const char * text, void * /*user*/) {
+    if (text == nullptr) return;
+    int prio = (level == GGML_LOG_LEVEL_ERROR) ? ANDROID_LOG_ERROR
+             : (level == GGML_LOG_LEVEL_WARN) ? ANDROID_LOG_WARN
+             : ANDROID_LOG_INFO;
+    __android_log_write(prio, "llamacpp", text);
+}
+
+static void install_llama_log() {
+    static std::atomic<bool> done{false};
+    bool want = false;
+    if (!done.load()) {
+        bool expected = false;
+        if (done.compare_exchange_strong(expected, true)) want = true;
+    }
+    if (want) llama_log_set(llama_log_to_logcat, nullptr);
+}
+
 static void set_err(const std::string & s) {
     std::lock_guard<std::mutex> lk(g_err_mu);
     g_last_error = s;
@@ -285,6 +307,7 @@ Java_com_codeagent_local_LlmEngine_nLoad(JNIEnv * env, jclass, jstring path, jin
     LOGI("load model: %s ctx=%d threads=%d", p.c_str(), n_ctx, n_threads);
 
     llama_backend_init();
+    install_llama_log();
 
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0;

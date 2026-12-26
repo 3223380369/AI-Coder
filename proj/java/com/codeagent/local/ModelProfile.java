@@ -23,12 +23,21 @@ public final class ModelProfile {
     public static volatile int ctxTrain = 0;
     public static volatile long sizeBytes = 0;
     public static volatile long params = 0;
+    /** 这份结构数据是从哪个文件读出来的。空串表示未知（老版本/未加载）。 */
+    public static volatile String path = "";
 
     /** 模型自带对话模板：识别出的类型（chatml/llama3/…）与原文长度。未读到时为 none。 */
     public static volatile String templateKind = "none";
     public static volatile int templateChars = 0;
     /** 模板里带图片/视频渲染分支 → 这是个多模态模型，纯文本对话容易跑偏。 */
     public static volatile boolean multimodal = false;
+
+    /**
+     * 这个模型文件的逐层结构（滑动窗口 / 线性层 / 投机层 / 状态维等）。
+     * 有它就能按「真实每层怎么存缓存」算，而不是一条稠密公式套到底；
+     * 没有就退回老公式，宁可保守也不瞎猜。
+     */
+    private static volatile GgufMeta plan = null;
 
     private ModelProfile() {
     }
@@ -61,14 +70,30 @@ public final class ModelProfile {
         layers = kvHeads = headDim = embd = ctxTrain = 0;
         kLen = vLen = nHead = 0;
         sizeBytes = params = 0;
+        path = "";
         templateKind = "none";
         templateChars = 0;
         multimodal = false;
+        plan = null;
+    }
+
+    /** 挂上这个模型文件的逐层结构；传 null 等于卸下。 */
+    public static void attachPlan(GgufMeta gm) {
+        plan = (gm != null && MemPlan.canPlan(gm)) ? gm : null;
+    }
+
+    public static GgufMeta plan() {
+        return plan;
     }
 
     /** 每 token 的 KV 字节：层数 × KV 头 × (K维+V维) × 每元素字节。 */
     public static int kvBytesPerToken() {
         if (!known) return 0;
+        GgufMeta gm = plan;
+        if (gm != null) {
+            int v = MemPlan.perTokenKvBytes(gm);
+            if (v > 0) return v;
+        }
         long perElem = 17;                       // q8_0 每 32 个元素占 34 字节 → 1.0625B/元素，取整防低估
         // 有真实 K/V 维就按 (K+V) 算；没有（老 .so）才退化成 2×headDim
         long sumDim = (kLen > 0 && vLen > 0) ? (long) kLen + vLen
@@ -84,6 +109,19 @@ public final class ModelProfile {
      */
     public static int maxCtxFor(long availMb, long totalMb) {
         if (!known) return 0;
+        int cap = ctxTrain > 0 ? ctxTrain : 32768;
+        // 有逐层结构就按真实层计划二分求解（滑窗层不涨、线性层不存 KV、计算缓冲也算进去）；
+        // 没有就退回老口径，保证不会因为缺数据而算不出东西。
+        GgufMeta gm = plan;
+        if (gm != null) {
+            long poolMb = Math.max(availMb, (long) (totalMb * 0.55));
+            if (poolMb > 0) {
+                int v = MemPlan.maxCtx(gm, poolMb, cap, 256, true);
+                if (v > 0) return v;
+                // 连最小可用上下文都放不下，就如实返回 0，交给上层提示换小模型
+                return 0;
+            }
+        }
         int kv = kvBytesPerToken();
         if (kv <= 0) return 0;
         long weightMb = sizeBytes > 0 ? sizeBytes / (1024 * 1024) : 0;
@@ -91,7 +129,6 @@ public final class ModelProfile {
         long freeForKv = poolMb - 1000 - weightMb - 500;
         if (freeForKv <= 0) return 0;
         long byMem = freeForKv * 1024 * 1024 / kv;
-        int cap = ctxTrain > 0 ? ctxTrain : 32768;
         return (int) Math.max(0, Math.min(byMem, cap));
     }
 
@@ -109,11 +146,21 @@ public final class ModelProfile {
         sb.append(" · ").append(embd).append(" 维 · 原生上限 ").append(ctxTrain);
         sb.append(" · 权重 ").append(sizeBytes / (1024 * 1024)).append("MB");
         sb.append(" · KV ").append(kvBytesPerToken() / 1024).append("KB/token");
+        GgufMeta gm = plan;
+        if (gm != null) {
+            String more = MemPlan.layerSummary(gm);
+            if (more.length() > 0) sb.append(" · ").append(more);
+        }
         return sb.toString();
     }
 
     /** 某个上下文长度下 KV 缓存占多少 MB（设置页展示用）。 */
     public static int kvMbAt(int ctx) {
+        GgufMeta gm = plan;
+        if (gm != null) {
+            long b = MemPlan.kvBytes(gm, ctx, 256);
+            if (b > 0) return (int) (b / (1024 * 1024));
+        }
         int kv = kvBytesPerToken();
         if (kv <= 0) return 0;
         return (int) ((long) kv * Math.max(1, ctx) / (1024 * 1024));

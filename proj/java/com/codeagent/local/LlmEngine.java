@@ -175,6 +175,18 @@ public final class LlmEngine {
                 // 记下这份结构属于哪个文件：评估页只按体积±5% 判断「已加载的是不是这个模型」，
                 // 同目录两个差不多大的 gguf 会互相冒认，模型建议就会按错的结构算。
                 ModelProfile.path = loadedPath;
+                // 把逐层结构挂上去：混合线性注意力、滑动窗口这几类模型，光看「层数×KV头」会把
+                // 缓存放大好几倍，能开 12 万上下文被估成只能开 3 万。读不到就保持 null，
+                // 上层自动退回老口径，不做任何猜测。
+                try {
+                    ModelProfile.attachPlan(GgufMeta.read(loadedPath));
+                    GgufMeta gm = ModelProfile.plan();
+                    App.append("debug_pipeline.txt", "[内存预估] "
+                            + (gm == null ? "没读到逐层结构，按稠密公式保守估"
+                            : MemPlan.layerSummary(gm) + " · KV " + (MemPlan.perTokenKvBytes(gm) / 1024)
+                            + "KB/token（含滑窗与线性层修正）"));
+                } catch (Throwable ignored) {
+                }
             } catch (Throwable ignored) {
             }
             return true;

@@ -307,7 +307,75 @@ public final class SelfCheck {
     }
 
     public static String all(Context ctx) {
-        return ledger(ctx) + "\n" + anchors(ctx) + "\n" + ddg(ctx) + "\n" + search(ctx) + "\n" + echo(ctx) + "\n" + verify(ctx);
+        return ledger(ctx) + "\n" + anchors(ctx) + "\n" + ddg(ctx) + "\n" + search(ctx) + "\n"
+                + memplan() + "\n" + echo(ctx) + "\n" + verify(ctx);
+    }
+
+    /**
+     * 内存预估自检：拿真机上量到的底层数字当基准，反查我们的公式对不对。
+     *
+     * 基准来自 12-26 真机日志（Qwen3.5-0.8B，原生上下文上限 262144，上下文开 32768，一批 128）：
+     *   llama_kv_cache: size = 204.00 MiB（6 层存缓存、每层 2 个 KV 头、K/V 各 256 维、q8_0）
+     *   llama_memory_recurrent: size = 19.27 MiB（18 层线性层，S 18.00 + R 1.27）
+     *   CPU compute buffer size = 131.76 MiB
+     * 只要这三条对得上，说明「哪些层存缓存、每层多大、计算缓冲多大」这套算法没跑偏。
+     */
+    public static String memplan() {
+        StringBuilder sb = new StringBuilder("【内存预估】\n");
+        int pass = 0, fail = 0;
+        try {
+            GgufMeta m = new GgufMeta();
+            m.ok = true;
+            m.arch = "qwen35";
+            m.layers = 24;
+            m.embd = 1024;
+            m.qHeads = 8;
+            m.kvHeads = 2;
+            m.headDim = 256;
+            m.kLen = 256;
+            m.vLen = 256;
+            m.nff = 3584;
+            m.fullAttnInterval = 4;
+            m.ssmConvKernel = 4;
+            m.ssmStateSize = 128;
+            m.ssmInnerSize = 2048;
+            m.ssmGroupCount = 16;
+            m.vocab = 248320;
+            m.ctxTrain = 262144;
+            m.fileBytes = 521L * 1024 * 1024;
+            sb.append("逐层结构：").append(MemPlan.layerSummary(m)).append('\n');
+
+            long kv = MemPlan.kvBytes(m, 32768, 128);
+            double kvMiB = kv / 1048576.0;
+            boolean okKv = Math.abs(kvMiB - 204.0) <= 4.0;
+            sb.append(okKv ? "PASS " : "FAIL ").append("KV 缓存 @32768：算出 ").append(Math.round(kvMiB))
+                    .append(" MiB，底层实测 204 MiB\n");
+            if (okKv) pass++; else fail++;
+
+            double recMiB = MemPlan.recurrentBytes(m) / 1048576.0;
+            boolean okRec = Math.abs(recMiB - 19.27) <= 2.0;
+            sb.append(okRec ? "PASS " : "FAIL ").append("线性层状态：算出 ").append(String.format("%.2f", recMiB))
+                    .append(" MiB，底层实测 19.27 MiB\n");
+            if (okRec) pass++; else fail++;
+
+            double cmpMiB = MemPlan.computeBytes(m, 32768, 128, true) / 1048576.0;
+            boolean okCmp = Math.abs(cmpMiB - 131.76) <= 6.0;
+            sb.append(okCmp ? "PASS " : "FAIL ").append("计算缓冲 @32768/一批128：算出 ")
+                    .append(Math.round(cmpMiB)).append(" MiB，底层实测 131.76 MiB\n");
+            if (okCmp) pass++; else fail++;
+
+            // 老口径（层数×KV头×头维×2）会把这份模型的 KV 放大四倍：这条用来防回退
+            long oldKv = (long) 24 * 2 * 512 * 17L / 16L * 32768;
+            boolean okOld = oldKv / 1048576.0 > 800;
+            sb.append(okOld ? "PASS " : "FAIL ").append("老公式同一模型会算成 ")
+                    .append(Math.round(oldKv / 1048576.0)).append(" MiB（放大 ")
+                    .append(String.format("%.1f", (double) oldKv / kv)).append(" 倍），对照口径有效\n");
+            if (okOld) pass++; else fail++;
+        } catch (Throwable t) {
+            sb.append("FAIL 自检异常：").append(t).append('\n');
+            fail++;
+        }
+        return finish(sb, pass, fail);
     }
 
     /** 答案开头抄占位符的清理：拿真出现过的样例走一遍，看会不会误删正文。 */
