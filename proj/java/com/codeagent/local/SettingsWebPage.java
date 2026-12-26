@@ -77,7 +77,7 @@ public class SettingsWebPage {
         LinearLayout body = ui.newBody();
         body.addView(buildLightpandaCard());
         body.addView(ui.groupLabel("一键检测"));
-        webCheckView = ui.hint("点一下会真发请求：5 个搜索源 + 广告规则计数 + 引用校验，10 秒左右出结果。");
+        webCheckView = ui.hint("点一下会真发请求：设置里摆出来的每个搜索源（现在 6 个）+ 广告规则计数 + 引用校验，结果里 PASS / WARN 一个不藏，谁没结果会直接写出来。");
         body.addView(ui.button("一键检测（搜索 / 规则 / 校验）", new OnClickListener() {
             @Override
             public void onClick(View v) {
