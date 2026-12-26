@@ -4,10 +4,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,20 +39,56 @@ public class Research {
         public double score;
     }
 
-    /** 页面正文缓存：同一 URL 六小时内不重复抓，省时间也让同一问题的材料保持稳定。 */
+    /**
+     * 页面正文缓存：同一 URL 默认六小时内不重复抓。
+     * 但这个「六小时」和「本轮必须重新核实、不复用旧结论」是冲突的：
+     * 用户问“现在最新的版本是多少”，拿到的可能是几小时前缓存的旧页面。
+     * 现在时长由设置决定（0 = 完全不用缓存，每次都重新抓）。
+     */
     private static final long CACHE_TTL = 6L * 3600 * 1000;
+
+    private static long cacheTtlMs() {
+        try {
+            android.content.Context c = App.ctx();
+            if (c != null) {
+                int min = new Prefs(c).i(Prefs.K_PAGE_CACHE_MIN, 360);
+                if (min <= 0) return 0;
+                return min * 60L * 1000L;
+            }
+        } catch (Throwable ignored) {
+        }
+        return CACHE_TTL;
+    }
 
     private static File cacheFile(String url) {
         File base = new File(App.dir(), "pagecache");
         if (!base.exists()) base.mkdirs();
-        return new File(base, Integer.toHexString(normUrl(url).hashCode()) + ".txt");
+        // 用内容指纹（MD5 前 16 位）而不是 hashCode：hashCode 只有 32 位，
+        // 缓存攒到几千页就会撞名，A 页的正文会被当成 B 页的内容塞进证据里。
+        return new File(base, fingerprint(normUrl(url)) + ".txt");
+    }
+
+    /** 字符串的稳定指纹（两个 32 位哈希拼起来），用于文件名，不用来校验正文。 */
+    private static String fingerprint(String s) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] d = md.digest((s == null ? "" : s).getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+            return sb.toString();
+        } catch (Throwable t) {
+            return Integer.toHexString((s == null ? "" : s).hashCode()) + "-"
+                    + Integer.toHexString((s == null ? "" : s).length());
+        }
     }
 
     private static String cacheRead(String url) {
         try {
             File f = cacheFile(url);
             if (!f.exists() || f.length() < 200) return null;
-            if (System.currentTimeMillis() - f.lastModified() > CACHE_TTL) return null;
+            long ttl = cacheTtlMs();
+            if (ttl <= 0) return null;
+            if (System.currentTimeMillis() - f.lastModified() > ttl) return null;
             return Util.readText(f);
         } catch (Throwable t) {
             return null;
@@ -169,8 +208,49 @@ public class Research {
         }
     }
 
-    /** 单段证据字符硬上限（防止整页代码块一行到底撑爆上下文）。 */
+    /** 单段证据字符上限（防止整页代码块一行到底撑爆上下文）；默认 2000，设置里可改，0 = 不切。 */
     private static final int MAX_SEG = 2000;
+
+    /** 生效的单段上限：跟着设置走，不再写死。 */
+    static int segCap() {
+        try {
+            android.content.Context c = App.ctx();
+            if (c != null) {
+                int v = new Prefs(c).evidenceSegChars();
+                return v > 0 ? v : Integer.MAX_VALUE;
+            }
+        } catch (Throwable ignored) {
+        }
+        return MAX_SEG;
+    }
+
+    /** 生效的证据总量上限：0 = 不限（设置里填 0 就是完全放开）。 */
+    static int totalCap() {
+        try {
+            android.content.Context c = App.ctx();
+            if (c != null) {
+                int v = new Prefs(c).i(Prefs.K_EV_TOTAL, 24000);
+                return v <= 0 ? Integer.MAX_VALUE : v;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 24000;
+    }
+
+    /** 单条检索式等待上限：默认跟随「搜索超时 + 5 秒」，设置里填了就按设置的来。 */
+    static long searchWaitMs() {
+        try {
+            android.content.Context c = App.ctx();
+            if (c != null) {
+                Prefs p = new Prefs(c);
+                int v = p.researchSearchWaitMs();
+                if (v > 0) return v;
+                return p.searchTimeout() + 5000L;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 25000;
+    }
 
     /** 单次研究的总预算：小模型上下文短，证据必须压缩；真机内存大时由 Prefs 放大。 */
     private static final int DEFAULT_CHAR_BUDGET = 4200;
@@ -184,6 +264,15 @@ public class Research {
     /** 上一轮研究是否处在“网络受限”状态（一手页被掐断），供证据块压住模型别编数字。 */
     public static volatile boolean netLimited = false;
     public static volatile String netNote = "";
+
+    /**
+     * 用户点「停止」时调用：把本轮截止时间设成现在，正在跑的抓取/检索循环会在下一次
+     * 判断截止时间时退出，不再出现“界面显示已停止、后台还在联网抓页”。
+     */
+    public static void cancel() {
+        deadlineAt = System.currentTimeMillis();
+        App.append("debug_search.txt", "[研究] 收到停止请求，抓取循环将立即收尾");
+    }
 
     private static final Pattern CITE = Pattern.compile("[\\[［](\\d{1,2})[\\]］]");
     /** 模型把提示词里的占位符原样抄出来时留下的「[编号]」「[K编号]」等。 */
@@ -247,7 +336,8 @@ public class Research {
                 .replaceAll("(?:19|20)\\d{2}\\s*年\\s*(?:1[0-2]|0?[1-9])\\s*月\\s*(?:3[01]|[12]?\\d)\\s*[日号]?", " ")
                 .replaceAll("(?:19|20)\\d{2}\\s*[-/.]\\s*(?:1[0-2]|0?[1-9])\\s*[-/.]\\s*(?:3[01]|[12]?\\d)", " ");
         // 英文日期同样会压过主题词：December 12 / Dec 12, 2026 / 12 December 2026
-        String mon = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+        // 必须带词边界：不带的话 "summary 3" 里的 mary、"primary 5" 这类都会被当成日期删掉。
+        String mon = "\\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
                 + "aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
         t = t.replaceAll("(?i)(?:19|20)\\d{2}\\s*" + mon + "\\.?\\s+\\d{1,2}", " ")
                 .replaceAll("(?i)" + mon + "\\.?\\s+\\d{1,2}(?:\\s*,\\s*|\\s+)(?:19|20)\\d{2}", " ")
@@ -478,6 +568,20 @@ public class Research {
         boolean needDate;
     }
 
+    /**
+     * 要不要顺带查 GitHub。以前是「问题非空就查」，等于每条研究都会把问题发给 GitHub；
+     * 现在只有问题本身带有仓库/开源/版本号这类信号才查，其余情况不发这条请求。
+     */
+    static boolean looksRepoQuestion(String question) {
+        if (question == null) return false;
+        String q = question.toLowerCase(Locale.US);
+        if (q.contains("github") || q.contains("仓库") || q.contains("开源")
+                || q.contains("repo") || q.contains("release") || q.contains("发行版")) return true;
+        // 明显的版本号（1.2 / v2.3.4）才算，避免把「2026年」这种年份当版本
+        return java.util.regex.Pattern.compile("(?<!\\d)[vV]?\\d{1,2}\\.\\d{1,3}(\\.\\d{1,3})?(?!\\d)")
+                .matcher(question).find();
+    }
+
     /** 第一步：先想清楚这是什么问题、要找什么、第一轮发什么检索式。 */
     static Plan plan(String question) {
         Plan p = new Plan();
@@ -670,49 +774,69 @@ public class Research {
 
     private static final Pattern HREF = Pattern.compile("href\\s*=\\s*\"([^\"#]+)\"",
             Pattern.CASE_INSENSITIVE);
+    /** 带锚文本的链接：深挖时能按文字判断“这是不是发布说明”，比只看 URL 准。 */
+    private static final Pattern A_TAG = Pattern.compile(
+            "<a\\b[^>]*href\\s*=\\s*\"([^\"#]+)\"[^>]*>(.*?)</a>",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     /** 站内深挖：从已读页面里挖“更深一层”的链接（发布说明 / changelog / 公告 / release 页）。
      *  这是搜索引擎给不了的——它只给入口页，答案往往在入口页链接的下一层。 */
     static void harvestLinks(String html, String pageUrl, List<String[]> out, int cap) {
         if (html == null || out == null) return;
-        Matcher m = HREF.matcher(html);
+        Matcher m = A_TAG.matcher(html);
         int n = 0;
         String host = hostOf(pageUrl);
         String scheme = pageUrl != null && pageUrl.startsWith("http://") ? "http://" : "https://";
-        while (m.find() && n < cap) {
-            String u = m.group(1);
-            // 相对链接是常态（/downloads/release/python-3140/），必须自己拼成绝对地址
-            if (u.startsWith("//")) {
-                u = "https:" + u;
-            } else if (u.startsWith("/")) {
-                u = scheme + host + u;
-            } else if (!u.startsWith("http")) {
-                continue;
-            }
-            String low = u.toLowerCase(Locale.US);
-            // 图片/静态资源/压缩包/字体一律不抓：抓回来也只剩一小段乱码，纯浪费流量和时间
-            if (low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg")
-                    || low.endsWith(".webp") || low.endsWith(".gif") || low.endsWith(".bmp")
-                    || low.endsWith(".css") || low.endsWith(".js") || low.endsWith(".svg")
-                    || low.endsWith(".ico") || low.endsWith(".zip") || low.endsWith(".gz")
-                    || low.endsWith(".rar") || low.endsWith(".7z") || low.endsWith(".woff")
-                    || low.endsWith(".woff2") || low.endsWith(".ttf") || low.endsWith(".mp4")
-                    || low.endsWith(".mp3") || low.endsWith(".wav")) continue;
-            boolean deep = low.contains("release") || low.contains("changelog")
-                    || low.contains("notes") || low.contains("announce")
-                    || low.contains("whatsnew") || low.contains("what-s-new");
-            if (!deep) continue;
-            if (low.contains("login") || low.contains("signin") || low.contains("privacy")) continue;
-            boolean dup = false;
-            for (String[] s : out) {
-                if (s[1].equals(u)) {
-                    dup = true;
-                    break;
+        // 多条页面是并发抓的，都会往同一个列表里加链接：不加锁会丢条目、
+        // 极端情况下数组扩容与遍历撞在一起还会把整轮抓页打断。
+        synchronized (out) {
+            // 总量闸门：并发抓页时每个页面都会往里加，一页两条 × 几十页就能堆到上百条，
+            // 后面只取前几条深挖，多出来的纯属白占内存（也是「只按 URL 去重、不执行条数上限」的根源）。
+            if (out.size() >= 40) return;
+            while (m.find() && n < cap) {
+                if (out.size() >= 40) break;
+                String u = m.group(1);
+                // 锚文本也收下来：以前固定写空串，后面“按锚文本深挖”根本没法按文字判断
+                String anchor = Util.htmlToText(m.group(2) == null ? "" : m.group(2))
+                        .replaceAll("\\s+", " ").trim();
+                if (anchor.length() > 80) anchor = anchor.substring(0, 80);
+                // 相对链接是常态（/downloads/release/python-3140/），必须自己拼成绝对地址
+                if (u.startsWith("//")) {
+                    u = "https:" + u;
+                } else if (u.startsWith("/")) {
+                    u = scheme + host + u;
+                } else if (!u.startsWith("http")) {
+                    continue;
                 }
+                String low = u.toLowerCase(Locale.US);
+                // 图片/静态资源/压缩包/字体一律不抓：抓回来也只剩一小段乱码，纯浪费流量和时间
+                if (low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg")
+                        || low.endsWith(".webp") || low.endsWith(".gif") || low.endsWith(".bmp")
+                        || low.endsWith(".css") || low.endsWith(".js") || low.endsWith(".svg")
+                        || low.endsWith(".ico") || low.endsWith(".zip") || low.endsWith(".gz")
+                        || low.endsWith(".rar") || low.endsWith(".7z") || low.endsWith(".woff")
+                        || low.endsWith(".woff2") || low.endsWith(".ttf") || low.endsWith(".mp4")
+                        || low.endsWith(".mp3") || low.endsWith(".wav")) continue;
+                String lowAnchor = anchor.toLowerCase(Locale.US);
+                boolean deep = low.contains("release") || low.contains("changelog")
+                        || low.contains("notes") || low.contains("announce")
+                        || low.contains("whatsnew") || low.contains("what-s-new")
+                        || lowAnchor.contains("release") || lowAnchor.contains("changelog")
+                        || lowAnchor.contains("更新") || lowAnchor.contains("发布说明")
+                        || lowAnchor.contains("发行说明") || lowAnchor.contains("版本说明");
+                if (!deep) continue;
+                if (low.contains("login") || low.contains("signin") || low.contains("privacy")) continue;
+                boolean dup = false;
+                for (String[] s : out) {
+                    if (s[1].equals(u)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup) continue;
+                out.add(new String[]{anchor, u});
+                n++;
             }
-            if (dup) continue;
-            out.add(new String[]{"", u});
-            n++;
         }
     }
 
@@ -764,7 +888,7 @@ public class Research {
                         return;
                     }
                     try {
-                        raw = Util.httpGet(u, null, pageTimeoutMs, pageMaxBytes);
+                        raw = Util.httpGetChecked(u, null, pageTimeoutMs, pageMaxBytes);
                         if (raw != null) t = Util.htmlToText(raw);
                         note = "桌面UA " + (t == null ? 0 : t.length());
                     } catch (Throwable ex1) {
@@ -775,7 +899,7 @@ public class Research {
                         try {
                             HashMap<String, String> h = new HashMap<String, String>();
                             h.put("User-Agent", MOBILE_UA);
-                            String html2 = Util.httpGet(u, h, Math.max(6000, pageTimeoutMs / 2), pageMaxBytes);
+                            String html2 = Util.httpGetChecked(u, h, Math.max(6000, pageTimeoutMs / 2), pageMaxBytes);
                             String t2 = html2 == null ? null : Util.htmlToText(html2);
                             if (t2 != null && t2.length() > (t == null ? 0 : t.length())) {
                                 t = t2;
@@ -908,6 +1032,9 @@ public class Research {
         int dropped = 0;
         int dupDropped = 0;
         boolean semanticOn = Embed.ready();
+        // 同一个段落的向量只算一次：以前在最内层循环里反复算，段落一多就是几百次推理，
+        // 手机上表现为「研究跑完了界面还在转」。算不出来时存空数组占位，避免反复重试。
+        java.util.HashMap<String, float[]> vecCache = new java.util.HashMap<String, float[]>();
         while (out.size() < maxEv && !rest.isEmpty()) {
             int bestIdx = -1;
             double bestVal = -1e9;
@@ -920,10 +1047,11 @@ public class Research {
                 for (Ev k : out) {
                     double s = jaccard(k.text, e.text);
                     if (s > sim) sim = s;
-                    if (semanticOn) {
-                        float[] a = Embed.vec(k.text);
-                        float[] b = Embed.vec(e.text);
-                        if (a != null && b != null) {
+                    // 语义去重只对前 40 个候选做，足够挑出重复，又不至于把整轮拖成分钟级
+                    if (semanticOn && i < 40) {
+                        float[] a = vecOf(vecCache, k.text);
+                        float[] b = vecOf(vecCache, e.text);
+                        if (a.length > 0 && b.length > 0) {
                             double c = Embed.cos(a, b);
                             if (c > cos) cos = c;
                             sem = true;
@@ -970,6 +1098,17 @@ public class Research {
         return out;
     }
 
+    /** 段落向量的惰性缓存：算不出来就存空数组占位，避免每次都重新尝试。 */
+    private static float[] vecOf(Map<String, float[]> cache, String text) {
+        float[] v = cache.get(text);
+        if (v == null) {
+            v = Embed.vec(text);
+            if (v == null) v = new float[0];
+            cache.put(text, v);
+        }
+        return v;
+    }
+
     static double jaccard(String a, String b) {
         Set<String> x = TextKit.bigrams(a);
         Set<String> y = TextKit.bigrams(b);
@@ -1000,7 +1139,7 @@ public class Research {
         int budget = prefs == null ? DEFAULT_CHAR_BUDGET : prefs.evidenceBudget();
         if (prefs != null) {
             try {
-                int ctxTok = Math.max(1024, prefs.i(Prefs.K_CTX, 16384));
+                int ctxTok = Math.max(1024, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX));
                 int maxTok = Math.max(64, prefs.i(Prefs.K_MAXTOK, 768));
                 int promptTokens = Math.max(600, ctxTok - maxTok - 1100);
                 if (promptTokens > 0) {
@@ -1038,6 +1177,10 @@ public class Research {
         List<String[]> soft = new ArrayList<String[]>();
         Set<String> read = new LinkedHashSet<String>();
         final List<String[]> follow = new ArrayList<String[]>();
+        // 来源口径沿用用户设置：一手优先（默认）或 不限来源
+        final String srcMode = prefs == null ? "preferPrimary" : prefs.sourceMode();
+        sourceNote = "";
+        plog(log, "    来源口径：" + ("any".equals(srcMode) ? "不限来源" : "一手优先"));
 
         Ev direct = githubRelease(question, p.anchors);
         if (direct != null) {
@@ -1076,7 +1219,7 @@ public class Research {
             // 先走真·并行元搜索：HTTP 多路同时发出（主引擎 + 同引擎第二页 + GitHub API），
             // 不再是一路失败再试下一路那种串行兜底。
             long tp = System.currentTimeMillis();
-            boolean wantsRepo = p.needVersion || !p.first.isEmpty();
+            boolean wantsRepo = p.needVersion || looksRepoQuestion(question);
             gatherHttp(bc, qs, engine, urls, triedQueries, 48, p.anchors, soft, log, wantsRepo);
             int httpNew = urls.size() - before;
             plog(log, "    并行新增 " + httpNew + " 条，用时 " + (System.currentTimeMillis() - tp) + "ms");
@@ -1105,7 +1248,7 @@ public class Research {
 
             Map<String, String> got = new LinkedHashMap<String, String>();
             follow.clear();
-            fetchPages(bc, new ArrayList<String>(urls.keySet()),
+            fetchPages(bc, rankSourceUrls(new ArrayList<String>(urls.keySet()), question, srcMode, log),
                     (round == 1 ? perRound + 1 : Math.max(1, perRound - 1)) + directPages.size(),
                     read, got, log, follow);
             // 站内深挖：把这一轮读到的页面里“更下一层”的发布说明/公告链接立刻抓掉，
@@ -1135,7 +1278,7 @@ public class Research {
                 if (added > 0) {
                     Map<String, String> got2 = new LinkedHashMap<String, String>();
                     follow.clear();
-                    fetchPages(bc, new ArrayList<String>(urls.keySet()),
+                    fetchPages(bc, rankSourceUrls(new ArrayList<String>(urls.keySet()), question, srcMode, log),
                             (p.needDate || p.needVersion) ? 3 : 2, read, got2, log, follow);
                     for (String u : got2.keySet()) got.put(u, got2.get(u));
                 }
@@ -1184,6 +1327,7 @@ public class Research {
                 if (sn > 0) log.append("    正文不可用，改用摘要证据 ").append(sn).append(" 条\n");
             }
 
+            rankSourcePool(pool, question, srcMode, log);
             scorePool(pool, p);
             int weak = TextKit.pruneWeak(pool);
             if (weak > 0) plog(log, "    相关性闸门：剔除跑题段落 " + weak + " 段，剩 " + pool.size());
@@ -1241,6 +1385,7 @@ public class Research {
             snipAdd++;
         }
 
+        rankSourcePool(pool, question, srcMode, log);
         List<Ev> out = packMmr(pool, maxEv, budgetFinal, log);
         // 画像记账：这些站点这一轮真的贡献了证据，下次自动加权
         for (Ev e : out) siteUse(e.url);
@@ -1329,7 +1474,7 @@ public class Research {
         if (sep >= 0) title = title.substring(0, sep);
         String html = null;
         try {
-            html = Util.httpGet(u, null, pageTimeoutMs, pageMaxBytes);
+            html = Util.httpGetChecked(u, null, pageTimeoutMs, pageMaxBytes);
         } catch (Throwable t) {
             if (log != null) log.append("http 失败 ").append(Util.truncate(u, 60)).append(" ").append(t.getClass().getSimpleName()).append("\n");
         }
@@ -1371,11 +1516,15 @@ public class Research {
     /** 域名权重：一手源加分，聚合/内容农场轻微降权。 */
     static double domainWeight(String url) {
         if (url == null) return 1.0;
-        String host = url.toLowerCase(Locale.US);
+        // 必须取主机名再按域名边界比较：直接对整条网址做包含判断，
+        // 「github.com.某站.cn」这种假域名能骗到一手源加分，路径里带 zhihu.com 的也会被误降权。
+        String host = hostOf(url);
+        if (host == null || host.length() == 0) host = url.toLowerCase(Locale.US);
+        else host = host.toLowerCase(Locale.US);
         double base = 1.0;
         boolean first = false;
         for (String d : FIRST_PARTY) {
-            if (host.contains(d)) {
+            if (host.equals(d) || host.endsWith("." + d)) {
                 base = 1.6;
                 first = true;
                 break;
@@ -1383,9 +1532,9 @@ public class Research {
         }
         if (!first) {
             String[] low = {"zhihu.com", "csdn.net", "jianshu.com", "sohu.com", "163.com", "baijiahao",
-                    "toutiao.com", "pinterest.", "quora.com"};
+                    "toutiao.com", "pinterest.com", "quora.com"};
             for (String d : low) {
-                if (host.contains(d)) {
+                if (host.equals(d) || host.endsWith("." + d)) {
                     base = 0.85;
                     break;
                 }
@@ -1405,8 +1554,92 @@ public class Research {
         return base;
     }
 
-    /** 从问题里推测应该去哪些一手站点找（最多两条，避免浪费一轮检索）。 */
-    static List<String> firstPartyQueries(String question) {
+    /** 社区转述站：多是二手复述，只在用户点名或找不到正规来源时才用。和电脑端同一套口径。 */
+    static final String[] COMMUNITY_DOMAINS = {"zhihu.com", "csdn.net", "jianshu.com", "cnblogs.com",
+            "51cto.com", "segmentfault.com", "juejin.cn", "runoob.com", "w3schools.com",
+            "xiaohongshu.com", "weibo.com", "weibo.cn", "douban.com", "bilibili.com", "sina.com.cn",
+            "163.com", "sohu.com", "toutiao.com", "baijiahao.baidu.com", "baidu.com",
+            "quora.com", "pinterest.com"};
+
+    /** 这一轮的来源口径实况，给界面提示用（空 = 没做取舍，不用提示）。 */
+    static volatile String sourceNote = "";
+
+    static boolean isCommunitySite(String url) {
+        String host = hostOf(url);
+        if (host == null) return false;
+        host = host.toLowerCase(Locale.US);
+        for (String d : COMMUNITY_DOMAINS) {
+            if (host.equals(d) || host.endsWith("." + d)) return true;
+        }
+        return false;
+    }
+
+    /** 用户自己在问题里点名了某个社区站，就不能拿口径把它剔掉。 */
+    static boolean namesCommunitySite(String question) {
+        if (question == null) return false;
+        String q = question.toLowerCase(Locale.US);
+        String[] keys = {"csdn", "知乎", "zhihu", "简书", "jianshu", "掘金", "juejin", "博客园",
+                "cnblogs", "思否", "segmentfault", "菜鸟教程", "runoob", "51cto", "小红书",
+                "微博", "weibo", "豆瓣", "douban", "哔哩哔哩", "b站", "bilibili", "百家号"};
+        for (String k : keys) if (q.contains(k)) return true;
+        return false;
+    }
+
+    /**
+     * 来源口径落在候选地址上：一手优先时，正规来源够两条就不抓社区转述站；
+     * 不够两条（只有社区有货）就全留着，宁可给二手也不给空手；不限来源一条不剔。
+     */
+    static List<String> rankSourceUrls(List<String> urls, String question, String mode, StringBuilder log) {
+        List<String> all = new ArrayList<String>();
+        if (urls != null) all.addAll(urls);
+        if ("any".equals(mode)) return all;
+        boolean named = namesCommunitySite(question);
+        List<String> keep = new ArrayList<String>();
+        List<String> farm = new ArrayList<String>();
+        for (String u : all) {
+            if (!named && isCommunitySite(u)) farm.add(u);
+            else keep.add(u);
+        }
+        if (keep.size() >= 2) {
+            if (!farm.isEmpty()) {
+                if (log != null) log.append("    来源口径：一手优先，不抓社区转述站 ").append(farm.size()).append(" 条\n");
+                sourceNote = "一手优先：已把 " + farm.size() + " 条社区转述站挡在证据外";
+            }
+            return keep;
+        }
+        if (farm.isEmpty()) return keep;
+        if (log != null) log.append("    来源口径：正规来源不足两条，社区文章补回 ").append(farm.size()).append(" 条\n");
+        sourceNote = "正规来源只有 " + keep.size() + " 条，已补用社区文章（属二手转述，结论需自行核对）";
+        keep.addAll(farm);
+        return keep;
+    }
+
+    /** 证据段落层同样按口径收一遍：一手够两站就不让转述站的段落混进证据包。 */
+    static void rankSourcePool(List<Ev> pool, String question, String mode, StringBuilder log) {
+        if (pool == null || pool.isEmpty() || "any".equals(mode)) return;
+        if (namesCommunitySite(question)) return;
+        Set<String> officialHosts = new LinkedHashSet<String>();
+        for (Ev e : pool) {
+            if (e == null || e.url == null) continue;
+            if (!isCommunitySite(e.url)) officialHosts.add(hostOf(e.url));
+        }
+        if (officialHosts.size() < 2) return;
+        int before = pool.size();
+        List<Ev> kept = new ArrayList<Ev>();
+        for (Ev e : pool) {
+            if (e != null && isCommunitySite(e.url)) continue;
+            kept.add(e);
+        }
+        int cut = before - kept.size();
+        if (cut <= 0) return;
+        pool.clear();
+        pool.addAll(kept);
+        if (log != null) log.append("    来源口径：一手优先，剔除转述站段落 ").append(cut)
+                .append(" 段（正规来源 ").append(officialHosts.size()).append(" 站）\n");
+        sourceNote = "一手优先：正规来源 " + officialHosts.size() + " 站，已剔除社区转述站段落 " + cut + " 段";
+    }
+
+    /** 从问题里推测应该去哪些一手站点找（最多两条，避免浪费一轮检索）。 */    static List<String> firstPartyQueries(String question) {
         List<String> out = new ArrayList<String>();
         String q = question == null ? "" : question.toLowerCase(Locale.US);
         String kw = keywords(question);
@@ -1425,6 +1658,21 @@ public class Research {
     private static boolean containsAny(String hay, String... keys) {
         for (String k : keys) if (hay.contains(k)) return true;
         return false;
+    }
+
+    /**
+     * 这个问题是不是「时效性」问题：答案会随时间变。
+     * 时效性问题不允许复用上一轮的材料，必须重新抓页。
+     */
+    static boolean timeSensitive(String q) {
+        if (q == null || q.length() == 0) return false;
+        String s = q.toLowerCase(Locale.US);
+        String[] keys = {"最新", "刚刚", "最近发布", "今天", "今日", "昨天", "前天", "本周", "这周", "本月",
+                "今年", "现在", "目前", "当前", "实时", "截至目前", "截止", "价格", "多少钱", "报价",
+                "股价", "汇率", "利率", "天气", "新闻", "版本", "更新", "发布",
+                "latest", "today", "now", "current", "price", "news", "release"};
+        for (String k : keys) if (s.contains(k)) return true;
+        return java.util.regex.Pattern.compile("(19|20)\\d{2}\\s*[年./-]").matcher(s).find();
     }
 
     /** 去掉疑问词后的检索关键词。 */
@@ -1493,7 +1741,7 @@ public class Research {
         for (String q : qs) {
             if (urls.size() >= cap) return;
             if (triedQueries != null) triedQueries.add(engine + ":" + q);
-            List<String[]> items = searchWithTimeout(bc, q, engine, 8, 25000);
+            List<String[]> items = searchWithTimeout(bc, q, engine, 8, searchWaitMs());
             if (items == null) {
                 plog(log, "  [" + engine + "] " + q + " → 超时/异常，跳过");
                 continue;
@@ -1559,20 +1807,32 @@ public class Research {
         if (qs == null || qs.isEmpty() || bc == null) return;
         final List<Object[]> rows = Collections.synchronizedList(new ArrayList<Object[]>());
         List<String[]> jobs = new ArrayList<String[]>();
+        int fan = 3;
+        try {
+            fan = new Prefs(App.ctx()).researchFanout();
+        } catch (Throwable ignored) {
+        }
         for (String q : qs) {
             jobs.add(new String[]{q, engine});
-            jobs.add(new String[]{q, "bing2"});      // 同一引擎翻到第二页，命中率比换词更稳
-            jobs.add(new String[]{q, "bingrss"});    // RSS 一路给 10 条，专门补候选池深度
+            // 这几路以前是写死全开的：路数越多越慢，弱机上研究一轮要拖很久。
+            // 现在按设置里的 0~3 决定开几路，默认 3（和以前一致）。
+            if (fan >= 1) jobs.add(new String[]{q, "bing2"});      // 同一引擎翻到第二页，命中率比换词更稳
+            if (fan >= 2) jobs.add(new String[]{q, "bingrss"});    // RSS 一路给 10 条，专门补候选池深度
             // 用户手机常开科学上网，DDG 实测能拿到真结果页（2.2 万字节、带 result-link），
             // 所以这一路默认并发；真连不通时 httpSearchItems 会在 15 秒超时后返回空，不影响其他引擎。
-            if (!"ddg".equals(engine)) {
+            if (fan >= 3 && !"ddg".equals(engine)) {
                 jobs.add(new String[]{q, "ddg"});
             }
             if (withGithub) jobs.add(new String[]{q, "github"});
             // 问版本/发布的项目题，再补一路 GitHub releases 一手源（tag + 发布日期）
             if (withGithub) jobs.add(new String[]{q, "githubrel"});
         }
-        int par = Math.max(1, Math.min(6, jobs.size()));
+        int par;
+        try {
+            par = Math.max(1, Math.min(new Prefs(App.ctx()).researchPar(), jobs.size()));
+        } catch (Throwable t) {
+            par = Math.max(1, Math.min(6, jobs.size()));
+        }
         ExecutorService ex = Executors.newFixedThreadPool(par);
         final long t0 = System.currentTimeMillis();
         for (final String[] job : jobs) {
@@ -1592,7 +1852,8 @@ public class Research {
         }
         ex.shutdown();
         try {
-            if (!ex.awaitTermination(45000, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            long waitPool = Math.max(20000, searchWaitMs() * 2);
+            if (!ex.awaitTermination(waitPool, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 // 有线程卡在网络读上：不让它继续占着线程池和带宽，直接中断
                 ex.shutdownNow();
                 plog(log, "    [并行] 有 " + rows.size() + "/" + jobs.size() + " 路已返回，其余超时被中断");
@@ -1796,6 +2057,43 @@ public class Research {
                 App.append("debug_evidence.txt", "github: skip 不相关仓库 " + full + " token=" + token);
                 return null;
             }
+            // 星数高不等于官方。这里只看所有者类型：组织号比个人号更像“项目方”，
+            // 但两者都只算「一手发布页，需核实归属」，不再一律给满分当官方结论。
+            String ownerType = "";
+            String ownerLogin = "";
+            String homepage = "";
+            String desc = "";
+            try {
+                JSONObject one = items.getJSONObject(0);
+                JSONObject owner = one.optJSONObject("owner");
+                if (owner != null) {
+                    ownerType = owner.optString("type", "");
+                    ownerLogin = owner.optString("login", "");
+                }
+                homepage = one.optString("homepage", "");
+                desc = one.optString("description", "");
+            } catch (Throwable ignored) {
+            }
+            boolean org = "Organization".equalsIgnoreCase(ownerType);
+            // 光看「是组织号 + 仓库名含锚词」还不够：谁都能新建一个叫 xxx-org 的组织。
+            // 多加两条硬信号：① 组织名/用户名就是那个锚词（python/cpython、nodejs/node 这种）
+            // ② 仓库主页域名里含锚词（https://www.python.org → python）。
+            // 两条都命中才当“官方发布页”，否则一律降级并写明需核实。
+            String tok = token.toLowerCase(Locale.US);
+            boolean ownerIsToken = ownerLogin.toLowerCase(Locale.US).equals(tok)
+                    || full.substring(0, full.indexOf('/')).toLowerCase(Locale.US).equals(tok);
+            boolean homeHit = false;
+            if (homepage.length() > 0) {
+                String hp = homepage.toLowerCase(Locale.US);
+                homeHit = hp.contains("//" + tok + ".") || hp.contains("://www." + tok + ".")
+                        || hp.contains("/" + tok + "/") || hp.contains(tok + ".org")
+                        || hp.contains(tok + ".io") || hp.contains(tok + ".com") || hp.contains(tok + ".dev");
+            }
+            boolean official = org && (ownerIsToken || homeHit);
+            if (!official) {
+                App.append("debug_evidence.txt", "github: 非官方判定 full=" + full + " owner=" + ownerLogin
+                        + " homepage=" + homepage + " desc=" + Util.truncate(desc, 80));
+            }
             String rel = Util.httpGet("https://api.github.com/repos/" + full + "/releases/latest",
                     hdr, 15000, 600000);
             JSONObject r = new JSONObject(rel);
@@ -1806,12 +2104,21 @@ public class Research {
             String url = r.optString("html_url");
             if (tag == null || tag.length() == 0) return null;
             Ev e = new Ev();
-            e.title = "GitHub Release · " + full + " " + (name.length() > 0 ? name : tag);
+            e.title = "GitHub Release · " + full + " " + (name.length() > 0 ? name : tag)
+                    + (official ? "" : "（未验证为官方仓库）");
             e.url = url;
             e.text = (name.length() > 0 ? name : tag) + "（" + tag + "，发布于 " + date + "）\n"
-                    + Util.truncate(notes == null ? "" : notes.replaceAll("\\r", ""), 700);
-            e.score = 100;
-            App.append("debug_evidence.txt", "github ok: " + full + " " + tag);
+                    + Util.truncate(notes == null ? "" : notes.replaceAll("\\r", ""), 700)
+                    + "\n[来源说明] 仓库 " + full + "，所有者 " + (ownerLogin.length() == 0 ? "未知" : ownerLogin)
+                    + "（" + (ownerType.length() == 0 ? "类型未知" : ownerType) + "）"
+                    + (official
+                        ? "，主页 " + homepage + " 与项目名对得上，可当作官方发布页引用。"
+                        : "，但没能证明它就是官方仓库（主页 " + (homepage.length() == 0 ? "未填" : homepage)
+                          + "），引用时必须写明「据 GitHub 该仓库的 Release」，不能说成官方公告。");
+            // 星数高不等于官方：只有真验到归属才给高分，其余只算「发布页原文，来源待核实」
+            e.score = official ? 92 : 66;
+            App.append("debug_evidence.txt", "github ok: " + full + " " + tag + " owner=" + ownerLogin
+                    + " official=" + official);
             return e;
         } catch (Throwable t) {
             App.append("debug_evidence.txt", "github fail: " + t);
@@ -1877,11 +2184,13 @@ public class Research {
                     + "绝不能用记忆补一个数字。\n\n");
         }
         int total = 0;
+        int segCap = segCap();
+        int totalCap = totalCap();
         for (Ev e : evs) {
             String body = TextKit.sanitize(e.text).trim();
-            // 双保险：即使上游漏截，渲染层也不让单段/总量失控
-            if (body.length() > MAX_SEG) body = clip(body, MAX_SEG);
-            if (total + body.length() > 24000) body = clip(body, 800);
+            // 双保险：即使上游漏截，渲染层也不让单段/总量失控（上限来自设置，0 表示不限）
+            if (segCap != Integer.MAX_VALUE && body.length() > segCap) body = clip(body, segCap);
+            if (totalCap != Integer.MAX_VALUE && total + body.length() > totalCap) body = clip(body, 800);
             total += body.length();
             sb.append("[").append(e.id).append("] ").append(Util.truncate(e.title, 60))
                     .append(" — ").append(e.url).append("\n");
@@ -1917,6 +2226,54 @@ public class Research {
     /** 上一次 verify 里“数字在所引材料中找不到”的条数，供上层决定是否让模型重答。 */
     public static volatile int lastBadNum = 0;
 
+    /** 上一次 verify 里被删掉的「材料里查不到数字」的句数。 */
+    public static volatile int lastDropped = 0;
+
+    /** 上一次 verify 后，带事实（含数字）的句子里有来源标注的比例（0~1，-1 表示没算）。 */
+    public static volatile double lastCoverage = -1;
+
+    /** 句中可能被编造的数值形态：日期、版本号、年份。 */
+    private static final Pattern NUM_TOKEN = Pattern.compile(
+            "\\d{4}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日"
+                    + "|\\d{4}-\\d{1,2}-\\d{1,2}|\\b\\d+(?:\\.\\d+){2,3}\\b|\\b(?:19|20)\\d{2}\\b");
+
+    /** 今天前后三天的日期、以及当前年份，本来就不会出现在网页材料里（“今天几号”这类问题），
+     *  核对时直接放过，避免把正常回答判成臆造。 */
+    private static Set<String> exemptNums() {
+        Set<String> out = new HashSet<String>();
+        try {
+            Calendar now = Calendar.getInstance();
+            out.add(String.valueOf(now.get(Calendar.YEAR)));
+            SimpleDateFormat f1 = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            SimpleDateFormat f2 = new SimpleDateFormat("yyyy/M/d", Locale.US);
+            SimpleDateFormat f3 = new SimpleDateFormat("yyyy年M月d日", Locale.US);
+            for (int d = -3; d <= 3; d++) {
+                Calendar t = (Calendar) now.clone();
+                t.add(Calendar.DAY_OF_MONTH, d);
+                java.util.Date dt = t.getTime();
+                out.add(f1.format(dt));
+                out.add(f2.format(dt));
+                out.add(f3.format(dt));
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    /** 取一句话里出现的引用编号（越界的不算）。 */
+    private static List<Integer> citeIds(String s) {
+        List<Integer> ids = new ArrayList<Integer>();
+        if (s == null) return ids;
+        Matcher cm = CITE.matcher(s);
+        while (cm.find()) {
+            try {
+                ids.add(Integer.parseInt(cm.group(1)));
+            } catch (Throwable ignored) {
+            }
+        }
+        return ids;
+    }
+
     /** 清掉模型照抄的占位符；代码块里的内容不动，避免误改用户代码。 */
     public static String cleanPlaceholderCitations(String s) {
         if (s == null) return "";
@@ -1938,6 +2295,8 @@ public class Research {
     /** 引用校验：删掉不存在的编号；整篇没有引用时给出提示；末尾附上真实来源。 */
     public static String verify(String answer, List<Ev> evs) {
         lastBadNum = 0;
+        lastDropped = 0;
+        lastCoverage = -1;
         if (answer == null) return "";
         answer = cleanPlaceholderCitations(answer);
         if (evs == null || evs.isEmpty()) return answer;
@@ -1949,7 +2308,12 @@ public class Research {
         int bogus = 0;
         while (m.find()) {
             sb.append(answer, last, m.start());
-            int n = Integer.parseInt(m.group(1));
+            int n = 0;
+            try {
+                n = Integer.parseInt(m.group(1));
+            } catch (Throwable ignored) {
+                // 模型偶尔会写出超长编号，整数解析不出来就按“不存在的编号”处理，不能让整条回答崩掉
+            }
             if (n >= 1 && n <= max) {
                 cited.add(n);
                 sb.append("[").append(n).append("]");
@@ -1961,17 +2325,60 @@ public class Research {
         sb.append(answer.substring(last));
         String fixed = sb.toString().trim();
 
+        // 引用清理之后真正动刀：材料里查不到的数字/日期所在的那一句直接删掉。
+        // 以前只会在末尾加一句「这些数字可能是臆造」，正文里的假数字照样留着，用户看到的就是编造结论。
+        int dropped = 0;
+        if (!fixed.contains("```")) {
+            StringBuilder rebuild = new StringBuilder();
+            String[] segs = fixed.split("(?<=[。！？!?\\n])");
+            for (String seg : segs) {
+                List<Integer> ids = citeIds(seg);
+                if (ids.isEmpty()) {
+                    rebuild.append(seg);
+                    continue;
+                }
+                boolean badSeg = false;
+                Matcher nm0 = NUM_TOKEN.matcher(seg);
+                while (nm0.find()) {
+                    String v = nm0.group().replaceAll("\\s+", "");
+                    boolean okNum = false;
+                    for (Integer id : ids) {
+                        if (id == null || id < 1 || id > max) continue;
+                        if (evs.get(id - 1).text.replaceAll("\\s+", "").contains(v)) {
+                            okNum = true;
+                            break;
+                        }
+                    }
+                    if (!okNum) {
+                        badSeg = true;
+                        break;
+                    }
+                }
+                if (badSeg) {
+                    dropped++;
+                    continue;
+                }
+                rebuild.append(seg);
+            }
+            fixed = rebuild.toString().trim();
+        }
+
         StringBuilder tail = new StringBuilder();
         // 数字一致性：版本号/年份这类最容易编造，材料里找不到就点名（参考 local-deep-research 的精确抽取思路）
-        if (!answer.contains("```")) {
+        if (!fixed.contains("```")) {
             StringBuilder all = new StringBuilder();
             for (Ev e : evs) all.append(e.text).append(' ');
             String hay = all.toString();
             Set<String> missing = new LinkedHashSet<String>();
-            Matcher num = Pattern.compile("(\\b(?:19|20)\\d{2}\\b|\\b\\d+\\.\\d+(?:\\.\\d+)?\\b)").matcher(answer);
+            // 只认真正的版本号（三段及以上，如 28.0.0）。两段小数（0.5、3.14）是普通数值，
+            // 拿它去检索材料里找必然对不上，会把正常的算式、比例、换算全判成臆造。
+            // 当前年份和今天前后几天的日期也不算臆造：这类回答本来就不会出现在网页材料里。
+            Set<String> exempt = exemptNums();
+            Matcher num = Pattern.compile("(\\b(?:19|20)\\d{2}\\b|\\b\\d+\\.\\d+\\.\\d+(?:\\.\\d+)?\\b)").matcher(fixed);
             while (num.find()) {
                 String v = num.group();
                 if (hay.contains(v)) continue;
+                if (exempt.contains(v)) continue;
                 missing.add(v);
                 if (missing.size() >= 4) break;
             }
@@ -2020,8 +2427,9 @@ public class Research {
         // 只查整池会放过「[2] 那页其实没写日期，但别的页里出现过 2023」——这正是幻觉日期的来源。
         int badNum = 0;
         Set<String> badSamples = new LinkedHashSet<String>();
+        Set<String> exempt = exemptNums();
         Pattern np = Pattern.compile("\\d{4}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日"
-                + "|\\d{4}-\\d{1,2}-\\d{1,2}|\\b\\d+(?:\\.\\d+){1,3}\\b|\\b(?:19|20)\\d{2}\\b");
+                + "|\\d{4}-\\d{1,2}-\\d{1,2}|\\b\\d+(?:\\.\\d+){2,3}\\b|\\b(?:19|20)\\d{2}\\b");
         for (String s : sents) {
             Matcher cm2 = CITE.matcher(s);
             List<Integer> ids2 = new ArrayList<Integer>();
@@ -2035,6 +2443,7 @@ public class Research {
             Matcher nm = np.matcher(s);
             while (nm.find()) {
                 String v = nm.group().replaceAll("\\s+", "");
+                if (exempt.contains(v)) continue;
                 boolean okNum = false;
                 for (Integer id : ids2) {
                     if (id == null || id < 1 || id > evs.size()) continue;
@@ -2051,7 +2460,9 @@ public class Research {
             }
         }
         if (badNum > 0) {
-            lastBadNum = badNum;
+            // 只能往上取大：整池核对可能已经查出 4 处，逐句核对只查出 2 处，
+            // 以前这里直接赋值会把数字改小，上层据此判断「要不要重答」就会放过编造。
+            lastBadNum = Math.max(lastBadNum, badNum);
             tail.append("\n\n> ⚠ 有 ").append(badNum).append(" 处数字/日期在所引材料里找不到：")
                     .append(badSamples).append("，这段结论请当作未经证实。");
         }
@@ -2111,6 +2522,33 @@ public class Research {
             if (byUrl.size() == 1 && cited.size() >= 2) {
                 tail.append("\n> ⚠ 以上 ").append(cited.size())
                         .append(" 条引用全部来自同一个页面，结论只反映这一页的说法，建议再换一个站点核对。\n");
+            }
+        }
+        if (dropped > 0) {
+            lastDropped = dropped;
+            tail.append("\n\n> ⚠ 已删除 ").append(dropped)
+                    .append(" 句「材料里查不到对应数字/日期」的结论（不是删几个数字，是整句删掉）。");
+        }
+        // 引用清理、删句之后必须重算覆盖度：否则删完还剩一堆没标注的断言，报告却写着「全部有来源」。
+        if (!fixed.contains("```")) {
+            String[] covSegs = fixed.split("(?<=[。！？!?\\n])");
+            int factSents = 0;
+            int covered = 0;
+            for (String cs : covSegs) {
+                String t0 = cs.trim();
+                if (t0.length() < 6) continue;
+                boolean hasFact = NUM_TOKEN.matcher(t0).find();
+                if (!hasFact) continue;
+                factSents++;
+                if (!citeIds(t0).isEmpty()) covered++;
+            }
+            if (factSents > 0) {
+                lastCoverage = (double) covered / factSents;
+                tail.append("\n\n> 证据覆盖：").append(covered).append("/").append(factSents)
+                        .append(" 句含具体数字/日期的结论有来源标注（")
+                        .append(Math.round(lastCoverage * 100)).append("%）。");
+            } else {
+                lastCoverage = 1.0;
             }
         }
         return fixed + tail;

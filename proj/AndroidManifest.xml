@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.codeagent.local"
-    android:versionCode="397"
-    android:versionName="0.3.97">
+    android:versionCode="453"
+    android:versionName="0.5.42">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -11,6 +11,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 模型要能直接下到手机「下载」文件夹（Download/gguf），否则用户下完在文件管理器里找不到。
+         Android 11+ 用「所有文件访问权限」，更老的版本退回普通写外部存储权限 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <!-- 开机后重排「每日早报」闹钟：闹钟不跨重启存活，没这条权限早报重启后就再也不来了 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 相机不是必需硬件：没有摄像头的设备（部分平板）照样能装，只是拍照按钮会提示 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
 
@@ -27,7 +37,6 @@
         android:icon="@drawable/app_icon"
         android:theme="@style/AppTheme"
         android:allowBackup="false"
-        android:debuggable="true"
         android:largeHeap="true"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="true"
@@ -43,10 +52,75 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 别的应用「分享文字」过来 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- 分享图片/音视频/文件过来（多个 data 之间是「或」的关系） -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <!-- 一次分享多张图 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
     <service android:name=".TaskService" android:exported="false" android:foregroundServiceType="dataSync" />
+    <!-- 拍照输出用的内容提供者：只暴露缓存目录里的附件，别的路径一律不认 -->
+    <provider
+        android:name=".ShareFileProvider"
+        android:authorities="com.codeagent.local.files"
+        android:exported="false"
+        android:grantUriPermissions="true" />
+
+    <!-- 通知收集：必须用户在系统「通知使用权」里手动开启，App 不能自己开 -->
+    <service
+        android:name=".NotifyWatcher"
+        android:exported="true"
+        android:label="@string/app_name"
+        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+        <intent-filter>
+            <action android:name="android.service.notification.NotificationListenerService" />
+        </intent-filter>
+    </service>
+
+    <!-- 桌面小组件 -->
+    <receiver android:name=".MainWidget" android:exported="true">
+        <intent-filter>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+            android:name="android.appwidget.provider"
+            android:resource="@xml/widget_info" />
+    </receiver>
+
+    <!-- 早报闹钟：只发提醒，点开才真的跑 -->
+    <receiver android:name=".BriefReceiver" android:exported="false">
+        <intent-filter>
+            <action android:name="com.codeagent.local.BRIEF" />
+        </intent-filter>
+    </receiver>
+
+    <!-- 开机/更新后重排早报闹钟：闹钟不跨重启存活，没有它重启后早报就再也不来 -->
+    <receiver android:name=".BootReceiver" android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.BOOT_COMPLETED" />
+            <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+        </intent-filter>
+    </receiver>
     </application>
 </manifest>
+
 
 
 

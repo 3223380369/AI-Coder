@@ -9,6 +9,12 @@ public class Prefs {
     public static final String K_MODE = "mode";
     public static final String K_MODEL_PATH = "model_path";
     public static final String K_CTX = "n_ctx";
+    /**
+     * 没设置过上下文长度时的兜底值。
+     * 以前主循环按 16384、设置页按 4096，两边不一致：用户看到的数字不是真正在跑的。
+     * 统一到这里一处，谁要改默认值只改这一行。
+     */
+    public static final int DEF_CTX = 8192;
     public static final String K_THREADS = "threads";
     public static final String K_TEMP = "temp";
     public static final String K_TOPP = "top_p";
@@ -34,8 +40,32 @@ public class Prefs {
         ctx = c.getApplicationContext();
     }
 
-    public String str(String k, String def) {
-        // 同一个键历史上有被写成 boolean/int 的情况（比如开关用 setB 存），
+    /**
+     * 模型目录搬家后，把所有以旧目录开头的路径改成新目录。
+     * 不改的话主模型/投影器/子模型那些绝对路径全部失效，界面上会显示「模型不存在」。
+     */
+    public int remapPaths(java.io.File from, java.io.File to) {
+        if (from == null || to == null) return 0;
+        String fp = from.getAbsolutePath();
+        String tp = to.getAbsolutePath();
+        if (fp.equals(tp)) return 0;
+        String fpSlash = fp.endsWith("/") ? fp : fp + "/";
+        String tpSlash = tp.endsWith("/") ? tp : tp + "/";
+        SharedPreferences.Editor e = sp.edit();
+        int n = 0;
+        for (java.util.Map.Entry<String, ?> en : sp.getAll().entrySet()) {
+            Object v = en.getValue();
+            if (!(v instanceof String)) continue;
+            String s = (String) v;
+            if (!s.startsWith(fpSlash)) continue;
+            e.putString(en.getKey(), tpSlash + s.substring(fpSlash.length()));
+            n++;
+        }
+        if (n > 0) e.apply();
+        return n;
+    }
+
+    public String str(String k, String def) {        // 同一个键历史上有被写成 boolean/int 的情况（比如开关用 setB 存），
         // 直接 getString 会抛 ClassCastException 把 App 打死，这里统一兜住再转字符串。
         Object v = sp.getAll().get(k);
         return v == null ? def : String.valueOf(v);
@@ -70,7 +100,19 @@ public class Prefs {
     }
 
     public boolean b(String k, boolean def) {
-        return sp.getBoolean(k, def);
+        try {
+            return sp.getBoolean(k, def);
+        } catch (Throwable t) {
+            // 同一个键在历史版本里可能存过别的类型（早期有把开关存成字符串的写法），
+            // 直接 getBoolean 会抛 ClassCastException，把一个旧键变成整页设置打不开。
+            try {
+                Object o = sp.getAll().get(k);
+                if (o instanceof String) return Boolean.parseBoolean(String.valueOf(o));
+                if (o instanceof Number) return ((Number) o).intValue() != 0;
+            } catch (Throwable ignored) {
+            }
+            return def;
+        }
     }
 
     public void setB(String k, boolean v) {
@@ -121,6 +163,8 @@ public class Prefs {
     public static final String K_DRILL = "rs_drill";                // 摘要不够时下钻几条正文
     public static final String K_FIRSTPARTY = "rs_first";           // 优先限定一手站点
     public static final String K_SEARCH_TIMEOUT = "rs_timeout";     // 单次搜索超时毫秒
+    public static final String K_RESEARCH_PAR = "rs_par";           // 检索并发路数（0 = 按 CPU 自动）
+    public static final String K_RESEARCH_FAN = "rs_fan";           // 每个查询的额外引擎趟数（0~3）
     public static final String K_AUTO_TUNE = "auto_tune";           // 按内存自动匹配参数
     public static final String K_PURIFY = "purify";                 // 网页净化（去广告）
     public static final String K_PURIFY_STRICT = "purify_strict";   // 严格模式
@@ -128,6 +172,11 @@ public class Prefs {
     public static final String K_RUN_TIMEOUT = "run_timeout";       // 跑代码超时（0=自动）
     public static final String K_TOOL_CAP = "tool_cap";             // 工具结果回灌上限（0=自动）
     public static final String K_PAGE_CHARS = "page_chars";         // 单页正文上限（0=自动）
+    public static final String K_EV_SEG = "rv_seg";                 // 单段证据上限（0=不切）
+    public static final String K_EV_TOTAL = "rv_ev_total";          // 单次研究证据总量（0=不限）
+    public static final String K_RS_WAIT = "rv_search_wait";        // 单条检索等待毫秒（0=跟随搜索超时）
+    public static final String K_PAGE_CACHE_MIN = "page_cache_min";  // 网页缓存分钟数（0=不缓存，每次重抓）
+    public static final String K_AGENT_REUSE_MIN = "agent_reuse_min";// 同问题答案复用分钟（0=不复用）
     public static final String K_DEEP_PAGES = "deep_pages";         // 搜索后深读页数（0=自动）
     public static final String K_AD_RULES = "ad_rules";             // 广告规则条数（-1=自动，0=关）
     /** 代理（科学上网）：形如 127.0.0.1:7890，空 = 不用代理。Clash/v2rayN 的本地 HTTP 口就是这种。 */
@@ -167,28 +216,73 @@ public class Prefs {
         return b(K_PURIFY_STRICT, true);
     }
 
+    // 只保底、不封顶：用户填多大就跑多大（这几个值只影响耗时与材料多少，不会把进程撑崩）。
+    // 以前这里各有一道上限，界面却写"不设天花板"，填大了被悄悄改小——现在两头一致。
     public int researchRounds() {
-        return Math.max(1, Math.min(6, i(K_RESEARCH_ROUNDS, 3)));
+        return Math.max(1, i(K_RESEARCH_ROUNDS, 3));
     }
 
     public int evidenceBudget() {
-        return Math.max(1500, Math.min(12000, i(K_EV_BUDGET, 4200)));
+        int v = Math.max(500, i(K_EV_BUDGET, 4200));
+        // 证据是拼进提示词里送的，窗口装不下就是白抓：抓了 16000 字，上下文只有 8192，
+        // 结果整段被截成残片，连用户那句问题都被挤出 prompt（这就是联网一问就卡住、答非所问的根）。
+        // 这里给它一个按当前上下文算出来的物理上限——不是砍性能，是超过窗口的部分真的装不进去。
+        // 想装更多证据，就把上下文调大（设置 → 模型与推理）。
+        int ctx = Math.max(1024, i(K_CTX, DEF_CTX));
+        int maxTok = Math.max(64, i(K_MAXTOK, 2048));
+        int room = Math.max(1200, ctx - maxTok - 2600);
+        int fit = Math.max(600, (int) (room * 0.7));
+        return Math.min(v, fit);
     }
 
     public int evidenceSegments() {
-        return Math.max(2, Math.min(14, i(K_EV_SEGS, 6)));
+        return Math.max(1, i(K_EV_SEGS, 6));
     }
 
     public int drillPages() {
-        return Math.max(0, Math.min(4, i(K_DRILL, 1)));
+        return Math.max(0, i(K_DRILL, 1));
     }
 
     public boolean firstPartyFirst() {
         return b(K_FIRSTPARTY, true);
     }
 
+    /**
+     * 来源口径：preferPrimary = 一手优先（正规来源够两条就不收社区转述站），
+     * any = 不限来源（一条不剔）。默认跟电脑端一致，走一手优先。
+     */
+    public static final String K_SRC_MODE = "rs_src_mode";
+
+    public String sourceMode() {
+        String v = str(K_SRC_MODE, "preferPrimary");
+        return "any".equals(v) ? "any" : "preferPrimary";
+    }
+
+    public void setSourceMode(String v) {
+        setStr(K_SRC_MODE, "any".equals(v) ? "any" : "preferPrimary");
+    }
+
+    /**
+     * 检索并发路数：0 表示按 CPU 自动（核数的一半，最少 2、最多 6）。
+     * 以前这里是写死的 6，机器强弱一个样——弱机被并发拖死，强机白等着。
+     */
+    public int researchPar() {
+        int v = i(K_RESEARCH_PAR, 0);
+        if (v > 0) return v;
+        return Math.max(2, Math.min(6, Runtime.getRuntime().availableProcessors() / 2 + 1));
+    }
+
+    /**
+     * 每个查询额外开几趟引擎：0 = 只用主引擎；1 = 加第二页；2 = 再加 RSS；
+     * 3 = 再加 DDG。默认 3，和以前的固定行为一致，但现在用户能自己往下调。
+     */
+    public int researchFanout() {
+        int v = i(K_RESEARCH_FAN, 3);
+        return Math.max(0, Math.min(3, v));
+    }
+
     public int searchTimeout() {
-        return Math.max(8000, Math.min(40000, i(K_SEARCH_TIMEOUT, 22000)));
+        return Math.max(1000, i(K_SEARCH_TIMEOUT, 22000));
     }
 
     public boolean autoTune() {
@@ -210,6 +304,21 @@ public class Prefs {
 
     public int pageChars() {
         return i(K_PAGE_CHARS, 0);
+    }
+
+    /** 单段证据字符上限（0 = 不切，交给上下文自己撑）。以前写死 2000。 */
+    public int evidenceSegChars() {
+        return Math.max(0, i(K_EV_SEG, 2000));
+    }
+
+    /** 一次研究交给模型的证据总量上限（0 = 不限）。以前写死 24000。 */
+    public int evidenceTotalChars() {
+        return Math.max(0, i(K_EV_TOTAL, 24000));
+    }
+
+    /** 深度研究里「单条检索式」的等待上限（0 = 跟随搜索超时 + 5 秒）。以前写死 25 秒。 */
+    public int researchSearchWaitMs() {
+        return Math.max(0, i(K_RS_WAIT, 0));
     }
 
     public int deepPages() {
@@ -248,20 +357,106 @@ public class Prefs {
     /** 工具开关：网页渲染（RENDER）与语音合成成文件（SAY），默认开。 */
     public static final String K_TOOL_RENDER = "tool_render_on";
     public static final String K_TOOL_SAY = "tool_say_on";
+    /** 允许 AI 动文件（写、改、移动、删、生成图片/语音文件）。关掉后这类指令一律拒绝执行。 */
+    public static final String K_TOOL_WRITE = "tool_write_on";
     /** 音频直接喂给模型（需要带音频编码器的 mmproj，如 Qwen2.5-Omni）。 */
     public static final String K_AUDIO_NATIVE = "audio_native";
     /** 音频投影器路径（和 K_MMPROJ 分开，音频/视觉可以是同一个文件也可以是不同的）。 */
     public static final String K_AUDIO_MMPROJ = "audio_mmproj_path";
+    /** 向量模型路径：留空就按文件名自动挑最小的，指定了就只用它。 */
+    public static final String K_EMBED_MODEL = "embed_model_path";
+    /** 免按键语音对话：点一次麦克风就进入连续对话，说完自动断句、自动发问、听完自动再听。 */
+    public static final String K_VOICE_HANDSFREE = "voice_handsfree_on";
+    /** 停口多久算「说完了」，毫秒。 */
+    public static final String K_VOICE_SILENCE_MS = "voice_silence_ms";
+    /** 噪音门限档位 1–10（1 最灵敏，容易把小声当人声；10 最稳，嘈杂环境用）。 */
+    public static final String K_VOICE_LEVEL = "voice_level";
+    /** 朗读最多念多少字（0 = 不截断）。长答案念到一半就该停，不然一直占着麦克风。 */
+    public static final String K_TTS_MAX_CHARS = "tts_max_chars";
+
+    public boolean voiceHandsFree() {
+        return b(K_VOICE_HANDSFREE, false);
+    }
+
+    /** 静音判定毫秒：只保底，不封顶（想等多久就等多久）。 */
+    public int voiceSilenceMs() {
+        return Math.max(300, i(K_VOICE_SILENCE_MS, 1200));
+    }
+
+    /** 噪音门限档位：1 最灵敏（约 0.006），10 最稳（约 0.051）。嘈杂环境往大调。 */
+    public int voiceLevel() {
+        int lv = i(K_VOICE_LEVEL, 3);
+        if (lv < 1) lv = 1;
+        if (lv > 10) lv = 10;
+        return lv;
+    }
+
+    /** 真正的判定门限（0–1 的均方根比）。 */
+    public float voiceThreshold() {
+        return 0.006f + (voiceLevel() - 1) * 0.005f;
+    }
+
+    // ------------------------------------------------ 全双工（朗读时也能插话）
+    /** 朗读期间一直听，开口就打断朗读。默认开；老机型回声消除差可以关掉。 */
+    public static final String K_DUPLEX = "duplex_on";
+    /** 连续命中多久才认「真在说话」，毫秒。太短会被咳嗽、桌子响触发。 */
+    public static final String K_DUPLEX_MS = "duplex_trigger_ms";
+    /** 比底噪高多少倍才算「突然开口」（放大十倍存整数，22 = 2.2 倍）。 */
+    public static final String K_DUPLEX_BURST = "duplex_burst_x10";
+
+    public boolean duplexOn() {
+        Object v = sp.getAll().get(K_DUPLEX);
+        if (v == null) return true;
+        if (v instanceof Boolean) return ((Boolean) v).booleanValue();
+        String s = String.valueOf(v).trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    public int duplexTriggerMs() {
+        return Math.max(120, i(K_DUPLEX_MS, 350));
+    }
+
+    public float duplexBurst() {
+        int v = i(K_DUPLEX_BURST, 22);
+        if (v < 12) v = 12;
+        if (v > 60) v = 60;
+        return v / 10f;
+    }
+
+    // ------------------------------------------------ 记忆（三层里的后两层）
+    /** 记忆总开关：关掉后不再自动记，也不往提示里塞。 */
+    public static final String K_MEM_ON = "mem_on";
+    /** 每轮最多带几条记忆进提示。 */
+    public static final String K_MEM_TOP = "mem_top";
+    /** 长期记忆条数上限（0 = 不限）。到了上限会先淘汰最久没用、权重最低的。 */
+    public static final String K_MEM_LONG_CAP = "mem_long_cap";
+    /** 短期草稿保留天数（0 = 不过期）。 */
+    public static final String K_MEM_SHORT_DAYS = "mem_short_days";
+
+    /** 朗读字数上限：0 表示不截断。 */
+    public int ttsMaxChars() {
+        return Math.max(0, i(K_TTS_MAX_CHARS, 1200));
+    }
+
 
     public String asrModel() {
         return str(K_ASR_MODEL, "");
     }
 
-    /** 视觉投影器路径（没选/文件坏了会自己在 models 目录里认一遍，认到就写回）。 */
+    /**
+     * 视觉投影器路径（没选/文件坏了会自己在 models 目录里认一遍，认到就写回）。
+     *
+     * 这里必须按「当前主模型」配对：目录里可能同时存着 2B/4B/9B/Gemma 好几套 mmproj，
+     * 旧逻辑挑体积最大的那个，一旦主模型是 2B 却挂上 9B 的投影器，加载必然失败。
+     */
     public String mmprojPathAuto() {
         String p = str(K_MMPROJ, "");
-        if (p.length() > 0 && Gguf.isGguf(new java.io.File(p))) return p;
-        String found = scanMmproj(ctx == null ? null : new java.io.File(ctx.getFilesDir(), "models"), false);
+        if (p.length() > 0 && Gguf.isGguf(new java.io.File(p)) && fitsModel(p, modelPath())) return p;
+        String found = "";
+        for (java.io.File d : ModelDir.all(ctx)) {
+            found = scanMmproj(d, false, modelPath());
+            if (found.length() > 0) break;
+        }
         if (found.length() > 0) {
             setStr(K_MMPROJ, found);
             return found;
@@ -269,11 +464,28 @@ public class Prefs {
         return "";
     }
 
+    /** 投影器和主模型是不是同一族同一规模（族名对不上或规模对不上都算不配套）。 */
+    public static boolean fitsModel(String mmprojPath, String modelPath) {
+        if (mmprojPath == null || mmprojPath.length() == 0) return false;
+        if (modelPath == null || modelPath.length() == 0) return true;
+        String fam = modelFamily(modelPath);
+        String scale = modelScale(modelPath);
+        if (fam.length() == 0 && scale.length() == 0) return true;
+        String n = new java.io.File(mmprojPath).getName().toLowerCase(java.util.Locale.US);
+        if (fam.length() > 0 && !n.contains(fam)) return false;
+        if (scale.length() > 0 && !modelScale(n).equals(scale)) return false;
+        return true;
+    }
+
     /** 音频投影器（Omni 的 mmproj）：同样只认真 GGUF，名字里要带 omni 才当音频投影器。 */
     public String audioMmprojAuto() {
         String p = audioMmproj();
         if (p != null && p.length() > 0 && Gguf.isGguf(new java.io.File(p))) return p;
-        String found = scanMmproj(ctx == null ? null : new java.io.File(ctx.getFilesDir(), "models"), true);
+        String found = "";
+        for (java.io.File d : ModelDir.all(ctx)) {
+            found = scanMmproj(d, true);
+            if (found.length() > 0) break;
+        }
         if (found.length() > 0) {
             setStr(K_AUDIO_MMPROJ, found);
             return found;
@@ -287,10 +499,44 @@ public class Prefs {
      * omni=true 只要 Omni 那套（名字带 omni），false 要视觉那套（名字不带 omni）。
      */
     public static String scanMmproj(java.io.File dir, boolean omni) {
+        return scanMmproj(dir, omni, "");
+    }
+
+    /** 模型规模标记，如 qwen3.5-9b -> "9b"、gemma-4-e4b -> "4b"。取文件名里最后一个 "<数字>b"。 */
+    private static final java.util.regex.Pattern SCALE_PAT =
+            java.util.regex.Pattern.compile("(?<![0-9.])([0-9]+(?:\\.[0-9]+)?)b(?![a-z0-9])");
+
+    public static String modelScale(String pathOrName) {
+        if (pathOrName == null || pathOrName.length() == 0) return "";
+        String n = new java.io.File(pathOrName).getName().toLowerCase(java.util.Locale.US);
+        java.util.regex.Matcher m = SCALE_PAT.matcher(n);
+        String last = "";
+        while (m.find()) last = m.group(1);
+        return last;
+    }
+
+    /** 模型家族标记，用来防止「Qwen 的 4B」和「Gemma 的 E4B」被当成配套。 */
+    public static String modelFamily(String pathOrName) {
+        if (pathOrName == null || pathOrName.length() == 0) return "";
+        String n = new java.io.File(pathOrName).getName().toLowerCase(java.util.Locale.US);
+        String[] fams = {"qwen", "gemma", "llama", "phi", "glm", "minicpm", "internvl", "smol", "mistral", "lfm"};
+        for (String f : fams) if (n.contains(f)) return f;
+        return "";
+    }
+
+    /**
+     * 按主模型配对投影器：族名必须一致；名字里带了规模标记的，规模也必须一致。
+     * 以前规模不符只是少加 5 分，同一族里如果没有正配的，就会把别的规模的投影器挂上去，
+     * 结果是「能挂上但看图一塌糊涂」。现在规模明确不符直接排除，宁可明确报「没配套投影器」。
+     */
+    public static String scanMmproj(java.io.File dir, boolean omni, String modelPath) {
         if (dir == null) return "";
         java.io.File[] fs = dir.listFiles();
         if (fs == null) return "";
+        String fam = modelFamily(modelPath);
+        String scale = modelScale(modelPath);
         String best = "";
+        int bestScore = -1;
         long bestSize = 0;
         for (java.io.File f : fs) {
             String n = f.getName().toLowerCase(java.util.Locale.US);
@@ -298,7 +544,17 @@ public class Prefs {
             if (n.contains("omni") != omni) continue;
             if (f.length() < 30L * 1024 * 1024) continue;
             if (!Gguf.isGguf(f)) continue;
-            if (f.length() > bestSize) {
+            int score = 0;
+            if (fam.length() > 0) {
+                if (n.contains(fam)) score += 10; else continue;
+            }
+            String ms = modelScale(n);
+            if (scale.length() > 0 && ms.length() > 0) {
+                if (!ms.equals(scale)) continue;
+                score += 5;
+            }
+            if (score > bestScore || (score == bestScore && f.length() > bestSize)) {
+                bestScore = score;
                 bestSize = f.length();
                 best = f.getAbsolutePath();
             }
@@ -314,7 +570,11 @@ public class Prefs {
     public String asrModelAuto() {
         String p = asrModel();
         if (p != null && p.length() > 0 && new java.io.File(p).isFile()) return p;
-        String found = scanWhisper(ctx == null ? null : new java.io.File(ctx.getFilesDir(), "models"));
+        String found = "";
+        for (java.io.File d : ModelDir.all(ctx)) {
+            found = scanWhisper(d);
+            if (found.length() > 0) break;
+        }
         if (found.length() > 0) {
             setStr(K_ASR_MODEL, found);
             return found;
@@ -386,6 +646,16 @@ public class Prefs {
         return b(K_TOOL_SAY, true);
     }
 
+    /** 允许 AI 动文件（写、改、移动、删、生成媒体文件）是否可用，默认开。 */
+    /**
+     * 写文件权限只有一个真实开关（allow_write）。
+     * 以前这里是独立的 tool_write_on，界面上是两处勾选框，必须两个都开才能写，
+     * 用户完全没有线索、也查不出为什么写不进去。现在统一到 allow_write。
+     */
+    public boolean toolWriteOn() {
+        return allowWrite();
+    }
+
     public boolean audioNative() {
         Object v = sp.getAll().get(K_AUDIO_NATIVE);
         if (v == null) return false;
@@ -396,5 +666,10 @@ public class Prefs {
 
     public String audioMmproj() {
         return str(K_AUDIO_MMPROJ, "");
+    }
+
+    /** 用户指定的向量模型；空串表示交给 Embed 自动挑。 */
+    public String embedModel() {
+        return str(K_EMBED_MODEL, "");
     }
 }
