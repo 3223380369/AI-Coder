@@ -496,7 +496,7 @@ async function rerankItems(items, q, settings) {
 // 来源口径（纯函数，便于直接验证）：
 // - preferPrimary（默认）：只要筛出两条以上正规来源，就不让内容农场/社区转述站混进证据清单；
 //   不足两条时把它们补回来，免得"只有社区那篇讲得清"的问题被清成空手。
-// - any（不限来源）：一条也不剔，只做稳定排序，正规来源在前、转述站紧跟，原打分顺序不变。
+// - any（不限来源）：一条也不剔，保持原打分顺序，社区文章按分数自然混排。
 // 无论哪种口径，用户点名要官方出处时，第三方转述站一律排在官方页面之后，并留一条说明。
 function rankSourcePool(items, q, settings) {
   const list = Array.isArray(items) ? items : [];
@@ -509,7 +509,9 @@ function rankSourcePool(items, q, settings) {
   const issues = [];
   let pool;
   if (anySource) {
-    pool = list.slice().sort((a, b) => (isContentFarm(a.url) ? 1 : 0) - (isContentFarm(b.url) ? 1 : 0));
+    // 不限来源：一条也不剔，保持原有打分顺序。之前把转述站统一挪到最后，
+    // 结果它们被后面的候选条数上限切掉，反而比一手优先拿得更少（真实联网复现过）。
+    pool = list.slice();
   } else {
     pool = cleanOfFarms.length >= 2
       ? cleanOfFarms

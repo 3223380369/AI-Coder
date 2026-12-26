@@ -22,12 +22,13 @@ assert.strictEqual(byDefault.pool.length, 3, '默认应只留 2 条正规来源 
 assert.ok(!byDefault.pool.some((it) => /zhihu|jianshu/.test(it.url)), '默认不该把知乎/简书这类转述页放进证据');
 assert.strictEqual(byDefault.pool[0].url, 'https://nodejs.org/api/fs.html', '默认第一条应是打分最高的正规来源');
 
-// 不限来源：一条都不剔，正规来源仍排在前面
+// 不限来源：一条都不剔，顺序保持原打分（社区文章按分数自然混排，不会被压到末尾）
 const any = research.rankSourcePool(items, q, { researchSourceMode: 'any' });
 assert.strictEqual(any.mode, 'any', '应识别为不限来源');
 assert.strictEqual(any.pool.length, items.length, '不限来源不该丢掉任何一条');
-assert.ok(/nodejs\.org/.test(any.pool[0].url), '不限来源也要把正规来源排最前');
-assert.ok(any.pool.some((it) => /zhihu|jianshu/.test(it.url)), '不限来源要把社区文章带上');
+assert.strictEqual(any.pool[0].url, 'https://zhuanlan.zhihu.com/p/1', '不限来源保持原打分顺序，分最高的在前');
+assert.ok(any.pool.some((it) => /jianshu/.test(it.url)), '不限来源要把社区文章带上');
+assert.ok(any.pool.some((it) => /nodejs\.org/.test(it.url)), '正规来源也要在');
 
 // 只有社区站时：一手优先退回社区并留提示；不限来源不应报缺一手来源
 const onlyFarm = items.filter((it) => /zhihu|jianshu/.test(it.url));
