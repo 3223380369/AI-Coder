@@ -226,6 +226,7 @@ function fillSettings() {
   $('#setResearchDocsChars').value = s.researchDocsChars == null ? 0 : s.researchDocsChars;
   $('#setResearchTries').value = s.researchTries == null ? 0 : s.researchTries;
   $('#setResearchOfficialRoots').value = s.researchOfficialRoots == null ? 3 : s.researchOfficialRoots;
+  if ($('#setResearchSourceMode')) $('#setResearchSourceMode').value = s.researchSourceMode === 'any' ? 'any' : 'preferPrimary';
   $('#setAuxMaxTokens').value = s.auxMaxTokens == null ? 0 : s.auxMaxTokens;
   $('#setToolFailLimit').value = s.toolFailLimit == null ? 2 : s.toolFailLimit;
   if ($('#setChatIdleTimeoutMin')) $('#setChatIdleTimeoutMin').value = Math.max(1, Math.round((s.chatIdleTimeoutSec == null ? 900 : s.chatIdleTimeoutSec) / 60));
@@ -594,6 +595,7 @@ function collectSettings() {
     researchDocsChars: Math.max(0, Number($('#setResearchDocsChars').value) || 0),
     researchTries: Math.max(0, Number($('#setResearchTries').value) || 0),
     researchOfficialRoots: Math.max(1, Number($('#setResearchOfficialRoots').value) || 3),
+    researchSourceMode: $('#setResearchSourceMode') && $('#setResearchSourceMode').value === 'any' ? 'any' : 'preferPrimary',
     auxMaxTokens: Number($('#setAuxMaxTokens').value) || 0,
     temperature: Number($('#setTemp').value),
     topP: Number($('#setTopP').value),

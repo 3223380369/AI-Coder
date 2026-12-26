@@ -49,6 +49,7 @@
                   <div class="row"><label>研究文档正文字数</label><input id="setResearchDocsChars" type="number" min="0" step="2000" /><span class="unit">0=不截断</span></div>
                   <div class="row"><label>官方文档探测次数</label><input id="setResearchTries" type="number" min="0" step="10" /><span class="unit">0=全部候选路径</span></div>
                   <div class="row"><label>官方文档探测站点数</label><input id="setResearchOfficialRoots" type="number" min="1" step="1" /><span class="unit">默认 3</span></div>
+                  <div class="row"><label>来源口径</label><select id="setResearchSourceMode"><option value="preferPrimary">一手优先（默认：正规来源够两条就不用转述站）</option><option value="any">不限来源（社区文章照样当证据）</option></select></div>
                   <div class="row"><label>辅助模型输出上限</label><input id="setAuxMaxTokens" type="number" step="256" /><span class="unit">0 或 -1=不限；各角色单独设置优先</span></div>
                 </div>
                 <div class="row"><label class="check"><input id="setMemorySummary" type="checkbox" /> 长对话压缩摘要（保留早期目标/决定/文件，不静默丢弃）</label></div>

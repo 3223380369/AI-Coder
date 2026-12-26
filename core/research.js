@@ -493,6 +493,39 @@ async function rerankItems(items, q, settings) {
   }
 }
 
+// 来源口径（纯函数，便于直接验证）：
+// - preferPrimary（默认）：只要筛出两条以上正规来源，就不让内容农场/社区转述站混进证据清单；
+//   不足两条时把它们补回来，免得"只有社区那篇讲得清"的问题被清成空手。
+// - any（不限来源）：一条也不剔，只做稳定排序，正规来源在前、转述站紧跟，原打分顺序不变。
+// 无论哪种口径，用户点名要官方出处时，第三方转述站一律排在官方页面之后，并留一条说明。
+function rankSourcePool(items, q, settings) {
+  const list = Array.isArray(items) ? items : [];
+  const queryLower = String(q || '').toLowerCase();
+  const mode = String((settings && settings.researchSourceMode) || 'preferPrimary') === 'any' ? 'any' : 'preferPrimary';
+  const anySource = mode === 'any';
+  // CSDN / 掘金 是站内搜索接口直接给出的结果，标题本来就是这样；一律当农场剔掉等于废掉两条稳定的中文通道。
+  const notFarm = it => !isContentFarm(it.url) || it.source === 'csdn' || it.source === 'juejin' || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
+  const cleanOfFarms = anySource ? list : list.filter(notFarm);
+  const issues = [];
+  let pool;
+  if (anySource) {
+    pool = list.slice().sort((a, b) => (isContentFarm(a.url) ? 1 : 0) - (isContentFarm(b.url) ? 1 : 0));
+  } else {
+    pool = cleanOfFarms.length >= 2
+      ? cleanOfFarms
+      : (list.length ? cleanOfFarms.concat(list.filter(it => cleanOfFarms.indexOf(it) < 0)) : list);
+  }
+  const wantsOfficial = /官网|官方|一手|第一手|原始资料|权威|official/i.test(String(q || ''));
+  if (wantsOfficial && pool.length) {
+    // 用户点名要官方出处：官网/一手站排前面，导购与资讯门户排后面，不能混着当官方。
+    const officialish = pool.filter(it => !isThirdParty(it.url));
+    if (officialish.length && officialish.length < pool.length) pool = officialish.concat(pool.filter(it => isThirdParty(it.url)));
+    if (!officialish.length) issues.push('用户要官方出处，但本轮只有第三方转述站（导购/资讯/问答类），没有官方页面');
+  }
+  if (!anySource && !cleanOfFarms.length && list.length) issues.push('只找到二手转述站（CSDN/知乎/百科等），没有可当作一手来源的页面');
+  return { pool, issues, mode, anySource, cleanCount: cleanOfFarms.length, farmCount: pool.filter(it => isContentFarm(it.url)).length };
+}
+
 async function collect(question, opts) {
   const rawQuestion = String(question || '').trim();
   const q = normalizeQuery(rawQuestion);
@@ -680,27 +713,11 @@ async function collect(question, opts) {
   // 用户明确要搜某个站点时（如“CSDN 上的某篇文章”）保留。
   // 例外：CSDN / 掘金 是站内搜索接口直接给出的结果，它们的标题本来就是这一类；
   // 一律当农场剔掉等于把这两条唯一稳定的中文通道废掉。保留但排在正规来源后面。
-  const queryLower = q.toLowerCase();
-  const notFarm = it => !isContentFarm(it.url) || it.source === 'csdn' || it.source === 'juejin' || /csdn|zhihu|jianshu|cnblogs|51cto|runoob/.test(queryLower);
-  const cleanOfFarms = entityFiltered.filter(notFarm);
-  // 官方/一手来源优先：只要筛选出非农场来源就只用它们；一条都没有时退回，
-  // 但证据里会标“转述站，不是官网”，由模型如实说明，而不是假装找到官方。
-  const wantsOfficial = /官网|官方|一手|第一手|原始资料|权威|official/i.test(q);
-  // 正规来源够两条就只用它们；不够两条时把社区文章补在后面，
-  // 免得“只有 CSDN 有答案”的技术问题被清成空手。
-  let rankedPool = cleanOfFarms.length >= 2
-    ? cleanOfFarms
-    : (entityFiltered.length
-      ? cleanOfFarms.concat(entityFiltered.filter(it => cleanOfFarms.indexOf(it) < 0))
-      : scored);
-  if (wantsOfficial && rankedPool.length) {
-    // 用户点名要官方出处：官网/一手站排前面，导购与资讯门户排后面，不能混着当官方。
-    const officialish = rankedPool.filter(it => !isThirdParty(it.url));
-    if (officialish.length && officialish.length < rankedPool.length) rankedPool = officialish.concat(rankedPool.filter(it => isThirdParty(it.url)));
-    if (!officialish.length) ledger.issues.push('用户要官方出处，但本轮只有第三方转述站（导购/资讯/问答类），没有官方页面');
-  }
-  const ranked = rankedPool;
-  if (!cleanOfFarms.length && entityFiltered.length) ledger.issues.push('只找到二手转述站（CSDN/知乎/百科等），没有可当作一手来源的页面');
+  // 来源口径：默认一手优先；用户选“不限来源”时不剔除转述站，只把它们排在正规来源后面。
+  // 这段抽成 rankSourcePool，好让测试直接调它，不必造一整套假搜索链路。
+  const poolResult = rankSourcePool(entityFiltered, q, settings);
+  if (poolResult.issues.length) for (const issue of poolResult.issues) ledger.issues.push(issue);
+  const ranked = poolResult.pool;
   // 可选的本地 reranker：有地址就重排；超时/格式不符直接保持规则打分，不影响主流程。
   const reranked = await rerankItems(ranked, q, settings);
   const perSourceCap = Math.max(2, Math.ceil(maxResults / Math.max(2, sources.length)));
@@ -1023,6 +1040,6 @@ module.exports = {
   stripHtml, extractText, decode, cleanUrl, canonicalUrl, hostOf, isPrivateHost, blacklisted,
   validateAnswer, appendLedger, blockingConflicts,
   registrable, sameSite, unverifiedLinks, sanitizeLinks, extractUrls,
-  capOf, capText, officialDocsItems,
+  capOf, capText, officialDocsItems, rankSourcePool,
 };
 

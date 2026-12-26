@@ -351,6 +351,9 @@ const DEFAULTS = {
   researchCriticRounds: 1,
   researchKbResults: 0,
   researchKbToRemote: false,
+  // 来源口径：preferPrimary=一手优先（正规来源够两条就不让社区转述站混进证据清单）；
+  // any=不限来源（不剔除，只把正规来源排在前面，社区文章照样当证据用）。
+  researchSourceMode: 'preferPrimary',
   taskLedgerEnabled: true,
   taskLedgerInjectChars: 6000,
   taskLedgerDir: '',
