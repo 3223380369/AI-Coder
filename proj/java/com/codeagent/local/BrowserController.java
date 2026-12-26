@@ -92,6 +92,10 @@ public class BrowserController {
             + "'www.bing.com':['li.b_algo','h2 a','.b_caption'],"
             + "'www.baidu.com':['div.c-result','h3 a, h3','[class*=summary-text]'],"
             + "'www.sogou.com':['div.vrResult','h3.vr-tit a, h3 a','.text-summary'],"
+            // 360 手机版：结果块是 div.r-results，链接是 m.so.com/jump?u=<真地址>。
+            // 电脑版对无头请求回“访问异常页面”，手机版不拦，中文问句比必应准，和电脑端一套做法。
+            + "'m.so.com':['div.r-results','h3 a','.res-desc, .summary, .res-comm-con p, p'],"
+            + "'www.so.com':['li.res-list','h3 a','.res-desc, p'],"
             + "'lite.duckduckgo.com':['div.result','a.result__a','.result__snippet'],"
             + "'duckduckgo.com':['div.result, article[data-testid=result]','a.result__a, h2 a','.result__snippet']"
             + "};"
@@ -105,12 +109,18 @@ public class BrowserController {
             + "t=t.replace(/^https?:\\/\\/\\S+/,'').replace(/^\\S+\\.(com|cn|net|org|io|gov|edu)(\\s|›).*$/,'').trim();"
             + "return t;}"
             + "for(var i=0;i<items.length&&out.length<10;i++){var li=items[i];"
+            // 360 结果里混着「相关推荐 / 热搜」这类卡片，标题也像结果，直接跳过
+            + "var cls=(li.className&&li.className.toString?li.className.toString():'');"
+            + "if(/rel-rec|mohe-cool|g-card/.test(cls))continue;"
             + "var h=li.querySelector?li.querySelector('h2, h3, .b_algo h2, .vr-tit, .result__title'):null;"
             + "var a=(li.querySelector?li.querySelector(c[1]):null)||(h?h.querySelector('a'):null)||(li.querySelector?li.querySelector('a'):li);"
             + "if(!a)continue;"
             + "var t=clean(h&&h.innerText?h.innerText:(a.innerText||a.textContent||''));"
             + "if(!t&&h&&h.textContent)t=clean(h.textContent);"
             + "var u=a.href||'';"
+            // 360 的跳转链：m.so.com/jump?u=<编码后的真地址>，真地址就在 u 参数里，直接解出来
+            + "if(/so\\.com\\/(jump|link)/.test(u)){var m=u.match(/[?&]u=([^&]+)/);"
+            + "if(m){try{var du=decodeURIComponent(m[1]);if(/^https?:/i.test(du))u=du;}catch(e){}}}"
             + "var p=(li.querySelector?li.querySelector(c[2]):null)||(li.querySelector?li.querySelector('p, .b_caption, .result__snippet, span'):null);"
             + "var s=clean(p?(p.innerText||p.textContent||''):'');"
             + "if(t.length<4)continue;"
@@ -392,11 +402,26 @@ public class BrowserController {
         pageListener = l;
     }
 
+    /** 按目标站点选 UA：手机版站点（360 的 m.so.com 等）必须给手机 UA，否则拿回反爬页。 */
+    private void applyUa(String url) {
+        try {
+            String ua = Util.UA;
+            if (url != null && (url.contains("m.so.com") || url.contains("so.com/s?")
+                    || url.contains("m.baidu.com") || url.contains("m.sogou.com"))) {
+                ua = Util.UA_MOBILE;
+            }
+            WebSettings st = web.getSettings();
+            if (!ua.equals(st.getUserAgentString())) st.setUserAgentString(ua);
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void loadVisible(final String url) {
         ui.post(new Runnable() {
             @Override
             public void run() {
                 try {
+                    applyUa(url);
                     web.loadUrl(url);
                 } catch (Throwable ignored) {
                 }
@@ -928,6 +953,7 @@ public class BrowserController {
                     try {
                         web.stopLoading();
                         loadGen = my;
+                        applyUa(url);
                         web.loadUrl(url);
                     } catch (Throwable t) {
                         q.offer("");

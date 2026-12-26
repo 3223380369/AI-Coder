@@ -20,6 +20,9 @@ import java.util.Locale;
  */
 public final class SelfCheck {
 
+    /** 内置浏览器的控制器，由主界面在启动后挂上；360 这类必须真渲染的引擎走它。没挂上就退回静态抓取。 */
+    public static volatile BrowserController renderer;
+
     private SelfCheck() {
     }
 
@@ -200,13 +203,19 @@ public final class SelfCheck {
         StringBuilder sb = new StringBuilder("=== 搜索真实可用性自检（真发请求）===\n");
         int pass = 0, fail = 0, live = 0;
         String q = "llama.cpp";
-        // 设置页上摆出来的每一个引擎都要真发一次请求，一个都不许漏（360 已下线）
-        String[] engines = {"bing", "ddg", "hn", "so", "github", "searx"};
+        // 设置页上摆出来的每一个引擎都要真发一次请求，一个都不许漏。
+        // 360 只有手机版页面、而且要真渲染才能拿到结果，所以它走内置浏览器那条路（renderer）。
+        String[] engines = {"bing", "so360", "ddg", "hn", "so", "github", "searx"};
         for (String en : engines) {
             long t0 = System.currentTimeMillis();
             List<String[]> items;
             try {
-                items = BrowserController.httpSearch(q, en, 5);
+                if ("so360".equals(en) && renderer != null) {
+                    // 360 必须真渲染：直接抓源码只会拿回反爬页
+                    items = renderer.searchItems(q, en, 5);
+                } else {
+                    items = BrowserController.httpSearch(q, en, 5);
+                }
             } catch (Throwable t) {
                 items = new java.util.ArrayList<String[]>();
             }

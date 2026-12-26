@@ -332,6 +332,8 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         App.boot("tuning ok");
         adBlock.setLimits(tune.adRules(), 60);
         browser.controller().setPurify(adBlock, prefs.purify(), prefs.purifyStrict());
+        // 自检里 360 这类引擎要真渲染，把浏览器控制器交给自检
+        SelfCheck.renderer = browser.controller();
         browser.controller().setBusyListener(new BrowserController.BusyListener() {
             @Override
             public void onBusy(boolean busy, String url) {

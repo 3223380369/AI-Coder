@@ -35,6 +35,11 @@ public final class Util {
     public static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 
+    // 少数站点按 UA 分派页面：拿桌面 UA 去请求手机版（m.so.com）会被当异常访问，
+    // 回一个几千字节的反爬页，一条结果都解不出来。这类站点单独用手机 UA。
+    public static final String UA_MOBILE = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36";
+
     private Util() {
     }
 
