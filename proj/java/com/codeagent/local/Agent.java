@@ -599,7 +599,8 @@ public class Agent {
                 // 把真实原因、模型状态、内存一起摆出来，并给这一轮流式收尾，界面才能解锁。
                 Listener lz = listener;
                 if (lz != null) {
-                    String why = engine.getLastError();
+                    String why = lastTurnRefusal != null && lastTurnRefusal.trim().length() > 0
+                            ? lastTurnRefusal : engine.getLastError();
                     if (why == null || why.trim().length() == 0) why = "没有得到模型输出";
                     String mp = prefs.modelPath();
                     String mn = (mp == null || mp.length() == 0) ? "（未选择）" : new File(mp).getName();
@@ -1313,7 +1314,20 @@ public class Agent {
 
     private boolean factsInjected = false;
 
-    private String runLocal() {        if (!ensureModel()) return null;
+    /** 这一轮没发出去的真实原因（并发被拒、引擎忙等），上层收尾时优先用它，别拿空错误糊弄用户。 */
+    private volatile String lastTurnRefusal = "";
+
+    private String runLocal() {
+        if (!ensureModel()) return null;
+        // 界面、本机接口、探针是三个线程的入口，共用同一个上下文。
+        // 引擎正在生成时再进来，两路会同时写同一个上下文；以前是引擎里静默丢掉第二路，
+        // 用户那边只会看到「发出去了、一直没字」。现在提前拦下并说明白。
+        if (engine.isRunning()) {
+            lastTurnRefusal = "模型正被另一路占用（本机接口或上一轮还没结束），这一轮没有发出去，等它跑完再问";
+            App.append("debug_pipeline.txt", "[并发] " + lastTurnRefusal);
+            return null;
+        }
+        lastTurnRefusal = "";
         factsInjected = false;
         long tStart = System.currentTimeMillis();
         List<String> roles = new ArrayList<>();

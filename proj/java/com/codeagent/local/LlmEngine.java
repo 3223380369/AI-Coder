@@ -368,8 +368,14 @@ public final class LlmEngine {
     public void startTurn(final String prompt, final String imagePath, final float[] pcm,
                           final int maxTokens, final float temp, final float topP,
                           final int topK, final float repeat, final int seed) {
-        if (handle == 0L || running) return;
-        running = true;
+        // 同一时刻只允许一路生成：界面、本机接口、探针是三个不同线程的入口，
+        // 以前这里是「先看再置位」，两路几乎同时进来会双双通过，然后一起写同一个上下文，
+        // 结果就是进程里偶发崩、或者其中一路永远收不到字。现在把判断和置位放进同一把锁，
+        // 第二路直接拿不到启动权，由调用方按「引擎忙」如实告诉用户。
+        synchronized (this) {
+            if (handle == 0L || running) return;
+            running = true;
+        }
         final String img = imagePath;
         final float[] aud = (pcm != null && pcm.length > 0) ? pcm : null;
         Thread t = new Thread(new Runnable() {

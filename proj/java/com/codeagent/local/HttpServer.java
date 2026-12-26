@@ -31,7 +31,7 @@ public final class HttpServer {
         String modelName();
 
         /** 同步跑一次对话；抛异常时由服务端转成 500。 */
-        String chat(String system, String user, int maxTokens) throws Exception;
+        String chat(String system, String user, int maxTokens, String model) throws Exception;
 
         /** 空闲太久：把「只为 API 加载」的模型卸掉，把内存还给系统。返回是否真的卸了。 */
         boolean idleUnload();
@@ -57,6 +57,14 @@ public final class HttpServer {
     private java.util.concurrent.ExecutorService pool;
     private volatile boolean running = false;
     private volatile long lastActive = System.currentTimeMillis();
+
+    /** 正在处理的请求数：换模型前要看这个，别把正在推理的请求的模型抽走。 */
+    private final java.util.concurrent.atomic.AtomicInteger busy =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+
+    public boolean isBusy() {
+        return busy.get() > 0;
+    }
     private int port = 11434;
     private boolean lanBound = false;
 
@@ -96,11 +104,13 @@ public final class HttpServer {
                         final java.io.OutputStream cout = cs.getOutputStream();
                         pool.submit(new Runnable() {
                             public void run() {
+                                busy.incrementAndGet();
                                 try {
                                     handle(cs, cin, cout);
                                 } catch (Throwable t) {
                                     App.append("debug_http.txt", "[HTTP] 处理异常 " + t);
                                 } finally {
+                                    busy.decrementAndGet();
                                     try {
                                         cs.close();
                                     } catch (Throwable ignored) {
@@ -196,6 +206,9 @@ public final class HttpServer {
 
         int len = 0;
         String auth = "";
+        String origin = "";
+        String fetchSite = "";
+        boolean chunked = false;
         String line;
         while ((line = readLine(in)) != null && line.length() > 0) {
             String low = line.toLowerCase(Locale.US);
@@ -206,26 +219,77 @@ public final class HttpServer {
                 }
             } else if (low.startsWith("authorization:")) {
                 auth = line.substring(14).trim();
+            } else if (low.startsWith("origin:")) {
+                origin = line.substring(7).trim();
+            } else if (low.startsWith("sec-fetch-site:")) {
+                fetchSite = line.substring(15).trim();
+            } else if (low.startsWith("transfer-encoding:") && low.indexOf("chunked") >= 0) {
+                chunked = true;
             }
+        }
+        if (chunked && len <= 0) {
+            // 分块传输的请求体这条服务没有实现，以前会当成空 body 处理，
+            // 客户端只看到「模型没输出」，根本不知道是格式问题。
+            reply(out, 411, "Length Required", "application/json",
+                    "{\"error\":{\"code\":\"CHUNKED_UNSUPPORTED\","
+                            + "\"message\":\"请用 Content-Length 提交请求体，暂不支持分块传输\"}}", true);
+            return;
         }
         // token 鉴权：设置了 token 后，/api 与 /v1 都必须带 Authorization 或 ?token=
         String need = apiToken();
+        // 浏览器发起的请求一定带 Origin 或 Sec-Fetch-Site。本机接口默认不带令牌，
+        // 只要放开就等于「随便打开一个网页就能驱动本机模型、读写工作区」，必须挡住。
+        if (origin.length() > 0 || "cross-site".equalsIgnoreCase(fetchSite)) {
+            if (need.length() == 0) {
+                reply(out, 403, "Forbidden", "application/json",
+                        "{\"error\":{\"code\":\"CROSS_SITE_BLOCKED\","
+                                + "\"message\":\"浏览器跨站请求被拒绝。请先在设置→本地接口填一个令牌，"
+                                + "并在请求头带上 Authorization: Bearer 令牌。\"}}", true);
+                return;
+            }
+        }
         if ("OPTIONS".equals(method)) {
+            // 浏览器带 Authorization 的跨域请求会先发预检。以前这里直接 204 且不带任何 CORS 头，
+            // 预检必然失败——令牌填对了也用不了。现在有令牌的前提下按来源回预检头；
+            // 真正调用仍然要过下面的令牌校验，所以这不等于放开接口。
+            if (origin.length() > 0 && need.length() > 0) {
+                corsOrigin = origin;
+                preflight = true;
+            }
             reply(out, 204, "No Content", "text/plain", "", false);
+            return;
+        }
+        // 开了局域网却没设令牌，等于同网段谁都能调用模型、读写工作区。
+        // 这种情况下直接拒绝，而不是默默放行：宁可用户先填一个令牌，也不留个敞开的口子。
+        if (lanBound && need.length() == 0) {
+            reply(out, 403, "Forbidden", "application/json",
+                    "{\"error\":{\"code\":\"TOKEN_REQUIRED\",\"message\":\"已开启局域网访问，但令牌为空。"
+                            + "请先到设置→本地接口填一个令牌，再连接。\"}}", true);
             return;
         }
         if (need.length() > 0) {
             String got = auth.startsWith("Bearer ") ? auth.substring(7).trim() : auth;
             if (got.length() == 0 && query.length() > 0) {
                 for (String kv : query.split("&")) {
-                    if (kv.startsWith("token=")) got = kv.substring(6);
+                    if (kv.startsWith("token=")) {
+                        String raw = kv.substring(6);
+                        try {
+                            got = java.net.URLDecoder.decode(raw, "UTF-8");
+                        } catch (Throwable t) {
+                            got = raw;
+                        }
+                    }
                 }
             }
-            if (!need.equals(got)) {
+            // 用恒定时间比较：普通 equals 会在第一个不同的字符处返回，局域网里理论上能被逐字节试出来
+            if (!java.security.MessageDigest.isEqual(
+                    need.getBytes(Charset.forName("UTF-8")), got.getBytes(Charset.forName("UTF-8")))) {
                 reply(out, 401, "Unauthorized", "application/json",
                         "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"token 不正确\"}}", false);
                 return;
             }
+            // 令牌对上了才按来源放行；没令牌的网页请求前面已经被挡掉了。
+            if (origin.length() > 0) corsOrigin = origin;
         }
         String body = "";
         if (len > 0) {
@@ -266,7 +330,16 @@ public final class HttpServer {
         }
         if ("POST".equals(method) && ("/api/chat".equals(path) || "/v1/chat/completions".equals(path))) {
             boolean openai = path.startsWith("/v1/");
-            String sys = Json.str(body, "system");
+            String sys = systemText(body);
+            if (sys == null || sys.trim().length() == 0) {
+                // 顶层 system 字段也认，但必须出现在 messages 之前，避免把消息正文里的同名键当参数
+                int mk = body.indexOf("\"messages\"");
+                int sk = body.indexOf("\"system\"");
+                if (sk >= 0 && (mk < 0 || sk < mk)) sys = Json.str(body, "system");
+            }
+            // 客户端指定的 model 要真的生效：以前一律忽略，用户在下拉里选了别的模型，
+            // 服务端还是用当前加载的那个，看着像「选什么都没用」。
+            String wantModel = Json.str(body, "model");
             String user = messagesText(body);
             if (user == null || user.trim().length() == 0) {
                 reply(out, 400, "Bad Request", "application/json", "{\"error\":\"messages 里没有内容\"}", false);
@@ -277,7 +350,7 @@ public final class HttpServer {
             if (maxTok <= 0) maxTok = new Tuning(new Prefs(ctx), new DeviceProfile(ctx)).maxTokens();
             String answer;
             try {
-                answer = llm.chat(sys, user, maxTok);
+                answer = llm.chat(sys, user, maxTok, wantModel);
             } catch (ApiError e) {
                 reply(out, e.status, "Error", "application/json",
                         "{\"error\":{\"code\":\"" + esc(e.code) + "\",\"message\":\"" + esc(e.getMessage()) + "\"}}", false);
@@ -294,17 +367,32 @@ public final class HttpServer {
             }
             String model = esc(llm.modelName());
             if (openai) {
-                String payload = "{\"id\":\"chatcmpl-local\",\"object\":\"chat.completion\",\"model\":\"" + model
-                        + "\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"" + esc(answer)
-                        + "\"},\"finish_reason\":\"stop\"}]}";
-                reply(out, 200, "OK", "application/json", payload, stream);
+                if (stream) {
+                    // OpenAI 客户端按 SSE 解析：先给增量，再给收尾，最后 [DONE]
+                    String base = "{\"id\":\"chatcmpl-local\",\"object\":\"chat.completion.chunk\",\"model\":\""
+                            + model + "\",";
+                    java.util.List<String> lines = new ArrayList<String>();
+                    lines.add(base + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\""
+                            + esc(answer) + "\"},\"finish_reason\":null}]}");
+                    lines.add(base + "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}");
+                    replyLines(out, "text/event-stream", lines, true);
+                } else {
+                    String payload = "{\"id\":\"chatcmpl-local\",\"object\":\"chat.completion\",\"model\":\"" + model
+                            + "\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"" + esc(answer)
+                            + "\"},\"finish_reason\":\"stop\"}]}";
+                    reply(out, 200, "OK", "application/json", payload, false);
+                }
             } else if ("/api/chat".equals(path)) {
                 String head = "{\"model\":\"" + model + "\",\"created_at\":\"now\",\"message\":{\"role\":\"assistant\",\"content\":\""
                         + esc(answer) + "\"},\"done\":true}";
-                reply(out, 200, "OK", "application/json", head, stream);
+                if (stream) replyLines(out, "application/x-ndjson",
+                        java.util.Collections.singletonList(head), false);
+                else reply(out, 200, "OK", "application/json", head, false);
             } else {
-                reply(out, 200, "OK", "application/json",
-                        "{\"model\":\"" + model + "\",\"response\":\"" + esc(answer) + "\",\"done\":true}", stream);
+                String one = "{\"model\":\"" + model + "\",\"response\":\"" + esc(answer) + "\",\"done\":true}";
+                if (stream) replyLines(out, "application/x-ndjson",
+                        java.util.Collections.singletonList(one), false);
+                else reply(out, 200, "OK", "application/json", one, false);
             }
             return;
         }
@@ -318,7 +406,7 @@ public final class HttpServer {
             if (maxTok <= 0) maxTok = new Tuning(new Prefs(ctx), new DeviceProfile(ctx)).maxTokens();
             String answer;
             try {
-                answer = llm.chat("", prompt, maxTok);
+                answer = llm.chat("", prompt, maxTok, Json.str(body, "model"));
             } catch (ApiError e) {
                 reply(out, e.status, "Error", "application/json",
                         "{\"error\":{\"code\":\"" + esc(e.code) + "\",\"message\":\"" + esc(e.getMessage()) + "\"}}", false);
@@ -328,28 +416,108 @@ public final class HttpServer {
                         "{\"error\":{\"code\":\"GEN_FAIL\",\"message\":\"" + esc(String.valueOf(t.getMessage())) + "\"}}", false);
                 return;
             }
-            reply(out, 200, "OK", "application/json",
-                    "{\"model\":\"" + esc(llm.modelName()) + "\",\"response\":\"" + esc(answer)
-                            + "\",\"done\":true}", Json.bool(body, "stream", false));
+            String one = "{\"model\":\"" + esc(llm.modelName()) + "\",\"response\":\"" + esc(answer)
+                    + "\",\"done\":true}";
+            if (Json.bool(body, "stream", false)) {
+                replyLines(out, "application/x-ndjson", java.util.Collections.singletonList(one), false);
+            } else {
+                reply(out, 200, "OK", "application/json", one, false);
+            }
             return;
         }
         reply(out, 404, "Not Found", "application/json",
                 "{\"error\":\"unknown endpoint\",\"path\":\"" + esc(path) + "\"}", false);
     }
 
+    /** 取出 messages 数组的真实范围（按方括号配对，跳过字符串里的括号与转义）。 */
+    private static String messagesArray(String body) {
+        int key = body.indexOf("\"messages\"");
+        if (key < 0) return null;
+        int lb = body.indexOf('[', key);
+        if (lb < 0) return null;
+        int depth = 0;
+        boolean inStr = false, esc = false;
+        for (int i = lb; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (inStr) {
+                if (esc) esc = false;
+                else if (c == '\\') esc = true;
+                else if (c == '"') inStr = false;
+                continue;
+            }
+            if (c == '"') {
+                inStr = true;
+            } else if (c == '[') {
+                depth++;
+            } else if (c == ']') {
+                depth--;
+                if (depth == 0) return body.substring(lb, i + 1);
+            }
+        }
+        return null;
+    }
+
     /** 把 chat 请求里的 messages 拼成「用户视角」的一段文本，system 单独抽出来。 */
     private static String messagesText(String body) {
+        return joinMessages(body, false);
+    }
+
+    /** 只取 system 角色的内容（messages 数组里可能有）。 */
+    private static String systemText(String body) {
+        return joinMessages(body, true);
+    }
+
+    private static String joinMessages(String body, boolean wantSystem) {
+        // 只在 messages 数组内部解析：以前在整段 body 上找 "role"/"content"，
+        // 用户消息里只要出现同样字样的文本（比如贴了段 JSON），就会被当成新的消息边界，拼出错乱内容。
+        String arr = messagesArray(body);
+        if (arr == null) return null;
         StringBuilder sb = new StringBuilder();
         int at = 0;
         while (true) {
-            int i = body.indexOf("\"content\"", at);
+            int ri = arr.indexOf("\"role\"", at);
+            if (ri < 0) break;
+            int rq1 = arr.indexOf('"', ri + 6);
+            if (rq1 < 0) break;
+            int rq2 = arr.indexOf('"', rq1 + 1);
+            if (rq2 < 0) break;
+            String role = arr.substring(rq1 + 1, rq2).trim().toLowerCase(Locale.US);
+            int i = arr.indexOf("\"content\"", rq2);
             if (i < 0) break;
-            int q1 = body.indexOf('"', i + 9);
+            // content 可能是字符串，也可能是分片数组：[{"type":"text","text":"…"}]
+            int q1 = arr.indexOf('"', i + 9);
             if (q1 < 0) break;
-            int q2 = findStringEnd(body, q1 + 1);
-            if (q2 < 0) break;
-            String val = unescape(body.substring(q1 + 1, q2));
-            if (val.trim().length() > 0) {
+            String val;
+            int q2;
+            int colon = arr.indexOf(':', i + 9);
+            int bracket = colon < 0 ? -1 : arr.indexOf('[', colon);
+            if (bracket >= 0 && bracket < q1) {
+                int end = arr.indexOf(']', bracket);
+                if (end < 0) break;
+                StringBuilder part = new StringBuilder();
+                String inner = arr.substring(bracket, end);
+                int t = 0;
+                while (true) {
+                    int ti = inner.indexOf("\"text\"", t);
+                    if (ti < 0) break;
+                    int tq1 = inner.indexOf('"', ti + 6);
+                    if (tq1 < 0) break;
+                    int tq2 = findStringEnd(inner, tq1 + 1);
+                    if (tq2 < 0) break;
+                    part.append(unescape(inner.substring(tq1 + 1, tq2)));
+                    t = tq2 + 1;
+                }
+                val = part.toString();
+                q2 = end;
+            } else {
+                q2 = findStringEnd(arr, q1 + 1);
+                if (q2 < 0) break;
+                val = unescape(arr.substring(q1 + 1, q2));
+            }
+            if (!wantSystem && !"system".equals(role) && val.trim().length() > 0) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append(val);
+            } else if (wantSystem && "system".equals(role) && val.trim().length() > 0) {
                 if (sb.length() > 0) sb.append("\n");
                 sb.append(val);
             }
@@ -406,10 +574,10 @@ public final class HttpServer {
         List<String> names = new ArrayList<String>();
         String cur = llm.modelName();
         if (cur != null && cur.length() > 0) names.add(stripGguf(cur));
-        File dir = new File(ctx.getFilesDir(), "models");
-        File[] fs = dir.listFiles();
-        if (fs != null) {
-            for (File f : fs) {
+        for (File d : ModelDir.all(ctx)) {
+            File[] one = d.listFiles();
+            if (one == null) continue;
+            for (File f : one) {
                 String n = f.getName().toLowerCase(Locale.US);
                 if (!n.endsWith(".gguf")) continue;
                 if (n.contains("mmproj") || n.contains("embed") || n.contains("bge")
@@ -440,14 +608,29 @@ public final class HttpServer {
         return n.toLowerCase(Locale.US).endsWith(".gguf") ? n.substring(0, n.length() - 5) : n;
     }
 
+    /** 本次请求允许回显的来源；空表示不回 CORS 头。 */
+    private String corsOrigin = "";
+    /** 这次响应是不是预检（OPTIONS）：是的话要额外声明允许的方法和头。 */
+    private boolean preflight = false;
+
     private void reply(OutputStream out, int code, String reason, String type, String body, boolean stream)
             throws Exception {
         byte[] b = body.getBytes(Charset.forName("UTF-8"));
         StringBuilder h = new StringBuilder();
         h.append("HTTP/1.1 ").append(code).append(' ').append(reason).append("\r\n");
         h.append("Content-Type: ").append(type).append("; charset=utf-8\r\n");
-        h.append("Access-Control-Allow-Origin: *\r\n");
-        h.append("Access-Control-Allow-Headers: *\r\n");
+        // 不再无条件回 Access-Control-Allow-Origin: *：
+        // 那等于告诉浏览器「任何站点都能读这个接口的返回」。只在请求确实带了 Origin
+        // 且已经通过令牌校验时按来源放行，普通客户端（不经过浏览器）本来就不看这个头。
+        if (corsOrigin.length() > 0) {
+            h.append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\n");
+            h.append("Access-Control-Allow-Headers: Authorization, Content-Type\r\n");
+            h.append("Vary: Origin\r\n");
+            if (preflight) {
+                h.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
+                h.append("Access-Control-Max-Age: 600\r\n");
+            }
+        }
         h.append("Connection: close\r\n");
         if (stream) {
             // Ollama 客户端认 ndjson：即使一次性给全，也要每一行是完整 JSON
@@ -460,6 +643,33 @@ public final class HttpServer {
             out.write(h.toString().getBytes(Charset.forName("UTF-8")));
             out.write(b);
         }
+        out.flush();
+    }
+
+    /**
+     * 真流式回包：一行一条消息，按 chunked 写出去。
+     * 原来 stream=true 也是把整段 JSON 一次性塞进一个 chunk，OpenAI/Ollama 客户端按行解析会卡住或报错。
+     */
+    private void replyLines(OutputStream out, String type, java.util.List<String> lines,
+                            boolean sse) throws Exception {
+        StringBuilder h = new StringBuilder();
+        h.append("HTTP/1.1 200 OK\r\n");
+        h.append("Content-Type: ").append(type).append("; charset=utf-8\r\n");
+        if (corsOrigin.length() > 0) {
+            h.append("Access-Control-Allow-Origin: ").append(corsOrigin).append("\r\n");
+            h.append("Access-Control-Allow-Headers: Authorization, Content-Type\r\n");
+            h.append("Vary: Origin\r\n");
+        }
+        h.append("Cache-Control: no-cache\r\n");
+        h.append("Connection: close\r\n");
+        h.append("Transfer-Encoding: chunked\r\n\r\n");
+        out.write(h.toString().getBytes(Charset.forName("UTF-8")));
+        for (String ln : lines) {
+            String payload = sse ? "data: " + ln + "\n\n" : ln + "\n";
+            writeChunk(out, payload.getBytes(Charset.forName("UTF-8")));
+        }
+        if (sse) writeChunk(out, "data: [DONE]\n\n".getBytes(Charset.forName("UTF-8")));
+        out.write("0\r\n\r\n".getBytes(Charset.forName("UTF-8")));
         out.flush();
     }
 
@@ -476,6 +686,9 @@ public final class HttpServer {
         while ((c = in.read()) >= 0) {
             if (c == '\n') break;
             if (c != '\r') b.write(c);
+            // 单行头部必须有长度上限：开了局域网以后，只要有人发一条不带换行的超长请求，
+            // 这行就会一直往内存里堆，直到把 App 撑死。
+            if (b.size() > 8192) break;
         }
         if (c < 0 && b.size() == 0) return null;
         return new String(b.toByteArray(), Charset.forName("UTF-8"));
