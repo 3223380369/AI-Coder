@@ -3,6 +3,7 @@ package com.codeagent.local;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -31,6 +32,12 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         /** 让 Activity 拉起系统文件选择器：图片走视觉，文本文件直接读正文进提示词。 */
         void pickAttachment();
 
+        /** 拍一张照，拍完直接当附件进对话（走视觉模型）。 */
+        void pickCamera();
+
+        /** 从相册选一张图，选完直接当附件进对话。 */
+        void pickGallery();
+
         /** 点 🎤：开始/结束录音（Activity 管权限、录音器与转写）。 */
         void micToggle();
 
@@ -39,6 +46,15 @@ public class ChatView extends LinearLayout implements Agent.Listener {
 
         /** 新提问开始时先掐掉还在念的上一条。 */
         void stopSpeak();
+
+        /** 「停止」：生成、联网研究、朗读、录音、前台服务一次全停，不留后台线程。 */
+        void stopEverything();
+
+        /** 拍一张照，取字存进知识库（不进对话）。 */
+        void ingestPhoto();
+
+        /** 把这段文字本地翻译一遍，结果回填输入框。 */
+        void translate(String text);
     }
 
     private final Context ctx;
@@ -68,6 +84,8 @@ public class ChatView extends LinearLayout implements Agent.Listener {
     private TextView attachChip;
     private TextView micBtn;
     private boolean recording = false;
+    /** 免按键对话开着时，麦克风按钮显示成 🎧，录音时显示 ● 。 */
+    private boolean handsFree = false;
 
     /** 聊天区一侧的基础留白（dp 转 px 后的值），宽屏时在这个基础上把内容居中。 */
     private int padSide = 12;
@@ -161,7 +179,8 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         stopChip.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                agent.stop();
+                if (host != null) host.stopEverything();
+                else agent.stop();
             }
         });
         inputRow.addView(stopChip);
@@ -181,7 +200,8 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         inputRow.addView(micBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // 附件按钮：图片 → 视觉模型；文本/代码文件 → 抽正文进提示词；音频 → 本地转写
+        // 附件按钮：点一下给三个入口——拍照 / 相册 / 文件。
+        // 以前只有文件选择器，想拍张照得先存进相册再翻半天，手机上不合手。
         TextView attachBtn = new TextView(ctx);
         attachBtn.setText("📎");
         attachBtn.setTextSize(17f);
@@ -190,10 +210,42 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         attachBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (host != null) host.pickAttachment();
+                if (host == null) return;
+                new AlertDialog.Builder(ctx)
+                        .setTitle("加一张图或一个文件")
+                        .setItems(new String[]{"拍照问图", "从相册选", "选文件", "拍照取字存进知识库"},
+                                new android.content.DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(android.content.DialogInterface d, int which) {
+                                        if (which == 0) host.pickCamera();
+                                        else if (which == 1) host.pickGallery();
+                                        else if (which == 3) host.ingestPhoto();
+                                        else host.pickAttachment();
+                                    }
+                                })
+                        .setNegativeButton("取消", null)
+                        .show();
             }
         });
         inputRow.addView(attachBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // 翻译按钮：把输入框里的话本地译一遍，结果回填输入框，发不发由你决定
+        TextView trBtn = new TextView(ctx);
+        trBtn.setText("译");
+        trBtn.setTextSize(14f);
+        trBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        trBtn.setTextColor(getResources().getColor(R.color.sub));
+        trBtn.setGravity(Gravity.CENTER);
+        trBtn.setPadding(Util.dp(ctx, 8), Util.dp(ctx, 8), Util.dp(ctx, 8), Util.dp(ctx, 8));
+        trBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (host == null) return;
+                host.translate(input.getText().toString());
+            }
+        });
+        inputRow.addView(trBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         sendBtn = new TextView(ctx);
@@ -229,20 +281,29 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         return input;
     }
 
+    /** 附件一次只带一个，换附件时必须把所有槽位先清干净，见 clearAll。 */
+    private void clearAll() {
+        pendingImage = null;
+        pendingName = null;
+        pendingText = null;
+        pendingVoice = null;
+        pendingAudioPath = null;
+        pendingVideoPath = null;
+    }
+
     /** 选中一张图（Activity 已把它复制到 App 私有目录，路径稳定，JNI 才能稳定读到）。 */
     public void attachImage(String absPath, String name) {
+        clearAll();
         pendingImage = absPath;
         pendingName = name;
-        pendingText = null;
         refreshAttachChip();
     }
 
     /** 选中一个文本文件：正文直接抽出，进提示词；超长只留前 120K 字符并注明。 */
     public void attachText(String name, String text) {
-        pendingImage = null;
+        clearAll();
         pendingName = name;
         pendingText = text;
-        pendingVoice = null;
         refreshAttachChip();
     }
 
@@ -252,9 +313,9 @@ public class ChatView extends LinearLayout implements Agent.Listener {
     }
 
     /** 语音附件 + 原始音频路径：模型若能直接“听”，走原生音频；否则只用文字。 */
-    public void attachAudio(String name, String transcript, String audioPath) {        pendingImage = null;
+    public void attachAudio(String name, String transcript, String audioPath) {
+        clearAll();
         pendingName = name;
-        pendingText = null;
         pendingVoice = transcript;
         pendingAudioPath = audioPath;
         refreshAttachChip();
@@ -262,10 +323,7 @@ public class ChatView extends LinearLayout implements Agent.Listener {
 
     /** 视频附件：提交时不再走普通提示词，而是直接执行 vid（抽帧 + 音轨转写 + 视觉描述）。 */
     public void attachVideo(String name, String absPath) {
-        pendingImage = null;
-        pendingText = null;
-        pendingVoice = null;
-        pendingAudioPath = null;
+        clearAll();
         pendingName = name;
         pendingVideoPath = absPath;
         refreshAttachChip();
@@ -279,15 +337,30 @@ public class ChatView extends LinearLayout implements Agent.Listener {
                 recording = rec;
                 if (micBtn == null) return;
                 if (rec) {
-                    micBtn.setText("■ " + seconds + "s");
+                    // 免按键模式下不说"再点一下结束"，只显示正在听
+                    micBtn.setText((handsFree ? "● " : "■ ") + seconds + "s");
                     micBtn.setTextColor(getResources().getColor(R.color.danger));
                     int a = (int) Math.max(40, Math.min(255, 40 + rms * 1400));
                     micBtn.setBackground(round(Color.argb(a / 2, 220, 60, 60), 12));
                 } else {
-                    micBtn.setText("🎤");
-                    micBtn.setTextColor(getResources().getColor(R.color.text));
+                    micBtn.setText(handsFree ? "🎧" : "🎤");
+                    micBtn.setTextColor(getResources().getColor(
+                            handsFree ? R.color.accent : R.color.text));
                     micBtn.setBackground(null);
                 }
+            }
+        });
+    }
+
+    /** 免按键对话开/关时改麦克风按钮的样子：🎧 表示「一直听着」，再点一下退出。 */
+    public void setHandsFree(final boolean on) {
+        handsFree = on;
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                if (micBtn == null || recording) return;
+                micBtn.setText(on ? "🎧" : "🎤");
+                micBtn.setTextColor(getResources().getColor(on ? R.color.accent : R.color.text));
             }
         });
     }
@@ -297,12 +370,7 @@ public class ChatView extends LinearLayout implements Agent.Listener {
     }
 
     public void clearAttachment() {
-        pendingImage = null;
-        pendingName = null;
-        pendingText = null;
-        pendingVoice = null;
-        pendingAudioPath = null;
-        pendingVideoPath = null;
+        clearAll();
         refreshAttachChip();
     }
 
@@ -357,11 +425,66 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         } else if (pendingText != null) {
             full = shown + "\n\n【附件：" + pendingName + "】\n```\n" + pendingText + "\n```";
         }
+        // 内容比当前窗口大：先别发，把「装不下」和「点一下调多大」摆出来。
+        // 直接发出去的结果是后面一大半被截掉，模型只能看开头，回答还像是正常的——最坑的就是这个。
+        int target = needCtxFor(full.length());
+        if (target > 0) {
+            int cur = new Prefs(ctx).i(Prefs.K_CTX, Prefs.DEF_CTX);
+            if (target > cur) {
+                offerFit(full.length(), target, cur);
+                return;
+            }
+        }
         if (host != null) host.stopSpeak();
         input.setText("");
         clearAttachment();
         appendUser(video != null ? ("🎬 " + label + " · " + shown) : (label == null ? shown : (label + " · " + shown)));
         agent.send(full, img, audio);
+    }
+
+    /**
+     * 这段内容要多大窗口才装得下：装得下（或内容不大）就返回 0，装不下返回建议值。
+     * 只有 8000 字以上才参与判断，免得普通提问也来烦人。
+     */
+    private int needCtxFor(int chars) {
+        if (chars < 8000) return 0;
+        double tok = chars / 1.5;                 // 中文大致 1.5 字一个词元，按上限估
+        int need = (int) Math.ceil(tok) + 6144;   // 系统提示、工具说明、输出都留进来
+        int step = 2048;
+        need = ((need + step - 1) / step) * step;
+        int cap = 131072;                          // 硬性封顶 128K，不自动跳更夸张的档
+        if (ModelProfile.ctxTrain > 0) cap = Math.min(cap, ModelProfile.ctxTrain);
+        return Math.min(need, cap);
+    }
+
+    /** 装不下时不当场发：把要调多大、多占多少内存说清楚，给一个按钮，点一下真改设置。 */
+    private void offerFit(int chars, int target, int cur) {
+        try {
+            long avail = new DeviceProfile(ctx).availMb;
+            int kvWant = ModelProfile.kvMbAt(target);
+            int kvNow = ModelProfile.kvMbAt(cur);
+            if (kvWant > 0 && kvWant > avail - 1500) {
+                note("这段内容约 " + chars + " 字，整份读完要约 " + target + " 上下文，"
+                        + "但当前可用内存只有 " + avail + "MB（光 KV 就要 " + kvWant
+                        + "MB）。建议拆成几段发，或换个更小的模型。");
+                return;
+            }
+            final int t = target;
+            // 模型没加载过时拿不到真实 KV 参数，这时别硬报一个「多用 0MB」的假数字，直说算不出。
+            String mem = (kvWant > 0)
+                    ? "（多用约 " + Math.max(0, kvWant - kvNow) + "MB 内存）"
+                    : "（模型还没加载，这次只算字数，不算内存）";
+            noteAction("这段内容约 " + chars + " 字，当前上下文 " + cur + " 装不下，直接发只会读到前面一部分。",
+                    "把上下文调到 " + target + mem,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            new Prefs(ctx).setI(Prefs.K_CTX, t);
+                            note("上下文已改成 " + t + "。现在点「发送」就行；模型会按新窗口重新加载，第一次慢一点。");
+                        }
+                    });
+        } catch (Throwable ignored) {
+        }
     }
 
     private TextView chip(String label, final String insert) {
@@ -430,6 +553,12 @@ public class ChatView extends LinearLayout implements Agent.Listener {
             list.addView(streamView);
         }
         String shown = visiblePart(text);
+        // 100 毫秒内不重复刷：以前每来一小段就把整篇重设一遍，
+        // 长回答时界面线程被 setText 拖住，翻页和滚动都卡。增量攒够 400 字也立刻刷，避免看起来卡住。
+        long now = System.currentTimeMillis();
+        if (now - lastStreamUi < 100 && shown.length() - lastStreamText.length() < 400) return;
+        lastStreamText = shown;
+        lastStreamUi = now;
         streamView.setText(shown.length() == 0 ? "⏳ 模型正在工作…" : shown);
         scrollBottom();
     }
@@ -468,7 +597,9 @@ public class ChatView extends LinearLayout implements Agent.Listener {
             list.removeView(streamView);
             streamView = null;
         }
-        String t = full == null ? "" : full.trim();
+        // 收尾必须走同一套过滤：以前这里直接用原始全文渲染，
+        // 万一思考块没在最末尾被剥掉，思考内容就会原样显示出来。
+        String t = visiblePart(full == null ? "" : full).trim();
         if (t.length() == 0) return;
         stamp(System.currentTimeMillis());
         MarkdownView mv = new MarkdownView(ctx);
@@ -502,6 +633,40 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         lp.bottomMargin = Util.dp(ctx, 8);
         tv.setLayoutParams(lp);
         list.addView(tv);
+        scrollBottom();
+    }
+
+    /** 带一个按钮的提示卡：用于「这份文档现在的上下文装不下，点一下调大」这种当场能做的事。 */
+    public void noteAction(String text, String btn, final Runnable act) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Util.dp(ctx, 11), Util.dp(ctx, 8), Util.dp(ctx, 11), Util.dp(ctx, 8));
+        GradientDrawable g = round(getResources().getColor(R.color.card), 10);
+        g.setStroke(Util.dp(ctx, 1), getResources().getColor(R.color.cardAlt));
+        box.setBackground(g);
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(getResources().getColor(R.color.sub));
+        tv.setTextSize(12f);
+        tv.setLineSpacing(Util.dp(ctx, 2), 1f);
+        box.addView(tv);
+        TextView b = new TextView(ctx);
+        b.setText(btn);
+        b.setTextColor(getResources().getColor(R.color.accent));
+        b.setTextSize(12.5f);
+        b.setPadding(0, Util.dp(ctx, 6), 0, 0);
+        b.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                act.run();
+            }
+        });
+        box.addView(b);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Util.dp(ctx, 8);
+        box.setLayoutParams(lp);
+        list.addView(box);
         scrollBottom();
     }
 
