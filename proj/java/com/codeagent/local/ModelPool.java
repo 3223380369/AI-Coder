@@ -18,6 +18,9 @@ public final class ModelPool {
     /** 可配置的角色名，和设置页的 sub_<role>_path 一一对应。 */
     public static final String[] ROLES = {"reader", "coder", "vision", "planner"};
 
+    /** 每个 1K 上下文实际吃掉多少 MB（由真机加载实测反推并回写，默认 24 是保守起点）。 */
+    public static final String K_KV_PER_1K = "kv_mb_per_1k";
+
     private final Context ctx;
     private final Prefs prefs;
     private LlmEngine active;
@@ -70,13 +73,32 @@ public final class ModelPool {
         if (active != null && role.equals(activeRole)) return active;
         release();
         DeviceProfile dev = new DeviceProfile(ctx);
+
+        // vision 角色必须带投影器才有意义：没有 mmproj 的视觉子模型就是个纯文本模型，
+        // 喂图片进去只会被忽略。这里在准入之前就把配套投影器找出来，体积一并计入预算。
+        String mp = "";
+        if ("vision".equals(role)) {
+            mp = prefs.str("sub_vision_mmproj_path", "");
+            if (mp.length() == 0 || !new File(mp).exists()) {
+                mp = scanVisionMmproj(f, path);
+            }
+        }
+        long mpMb = (mp.length() > 0 && new File(mp).exists()) ? new File(mp).length() / (1024L * 1024L) : 0;
+
         long needMb = f.length() / (1024L * 1024L);
-        // 模型权重之外还要留出 KV/计算缓冲：按上下文线性估，不写死倍数上限
-        long kvMb = (long) Math.max(64, nCtx / 1024 * 24);
-        long want = needMb + kvMb;
+        // 模型权重之外还要留出 KV/计算缓冲。这里的「每 1K 上下文吃多少 MB」不再写死：
+        // 每次真加载完都用 /proc/self/statm 的常驻内存差值反推真实值存下来，下次按真实值算，
+        // 免得不同模型/不同线程数下估算偏乐观把机器撑爆，或者偏保守白白拒绝能跑的模型。
+        long kvPer1k = prefs.i(K_KV_PER_1K, 24);
+        if (kvPer1k < 8) kvPer1k = 8;
+        if (kvPer1k > 96) kvPer1k = 96;
+        long kvMb = (long) Math.max(64, nCtx / 1024.0 * kvPer1k);
+        long want = needMb + mpMb + kvMb;
         long avail = dev.availMb;
+        long rssBefore = Util.rssMb();
         if (want > avail - 200) {
-            lastReason = "内存不够：需要约 " + want + "MB（权重 " + needMb + " + KV " + kvMb
+            lastReason = "内存不够：需要约 " + want + "MB（权重 " + needMb
+                    + (mpMb > 0 ? " + 投影器 " + mpMb : "") + " + KV " + kvMb
                     + "），当前可用 " + avail + "MB";
             return null;
         }
@@ -86,15 +108,66 @@ public final class ModelPool {
             lastReason = "加载失败：" + e.getLastError();
             return null;
         }
+        // 挂投影器：挂了才算真能看图。找不到/挂不上就直接失败，不返回一个「看不见图」的视觉模型。
+        if ("vision".equals(role)) {
+            lastMmproj = "";
+            if (mp.length() == 0 || !new File(mp).exists()) {
+                e.unload();
+                lastReason = "vision 角色没有配套投影器：同族同规模的 mmproj 没找到，"
+                        + "没有投影器的视觉模型看不到图，这次不派活";
+                return null;
+            }
+            if (!e.loadMmproj(mp, threads)) {
+                String why = e.getLastError();
+                e.unload();
+                lastReason = "投影器挂载失败：" + why;
+                return null;
+            }
+            lastMmproj = mp;
+        }
         active = e;
         activeRole = role;
         lastLoadMs = System.currentTimeMillis() - t0;
         lastReason = "ok";
+        // 加载完按真实常驻内存增长反推「每 1K 上下文吃多少 MB」，把估值校准回来。
+        // 只信可信样本：RSS 读不到、或者差值连模型文件本身都不到，说明测量没意义，保持原值。
+        try {
+            long rssAfter = Util.rssMb();
+            if (rssBefore > 0 && rssAfter > rssBefore) {
+                long grew = rssAfter - rssBefore;
+                long fixed = needMb + mpMb;
+                if (grew > fixed) {
+                    double per1k = (grew - fixed) * 1024.0 / Math.max(1024, nCtx);
+                    int learned = (int) Math.round(per1k);
+                    if (learned >= 8 && learned <= 96) {
+                        prefs.setI(K_KV_PER_1K, learned);
+                        App.append("debug_pipeline.txt", "[内存校准] 加载 " + role
+                                + "：常驻 +" + grew + "MB（权重 " + fixed + "MB / ctx " + nCtx
+                                + "），算出每 1K 上下文 " + learned + "MB，已存为下次估算值");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         return e;
     }
 
     public String lastReason = "";
     public long lastLoadMs = 0;
+    /** 本次挂上的投影器路径（空串表示没挂）。 */
+    public String lastMmproj = "";
+
+    /**
+     * 给 vision 子模型配投影器：先按同族同规模在 models 目录里找，
+     * 找不到再退回「体积最大」——和主模型那套配对规则保持一致。
+     */
+    private String scanVisionMmproj(File modelFile, String modelPath) {
+        File dir = modelFile.getParentFile();
+        if (dir == null) return "";
+        String auto = Prefs.scanMmproj(dir, false, modelPath);
+        if (auto.length() > 0) return auto;
+        return "";
+    }
 
     /** 每个角色的固定职责：不是一句「简短回答」，而是明确目标、证据口径和输出结构。 */
     public static String roleSystem(String role) {
@@ -146,6 +219,14 @@ public final class ModelPool {
     }
 
     public String runOnce(String role, String prompt, int maxTokens, String goal) {
+        return runOnce(role, prompt, maxTokens, goal, null);
+    }
+
+    /**
+     * 带图版本：vision 角色必须走这里，图片路径会真正送进原生层（前提是投影器已挂上）。
+     * imagePath 为空时行为与旧版完全一致。
+     */
+    public String runOnce(String role, String prompt, int maxTokens, String goal, String imagePath) {
         long t0 = System.currentTimeMillis();
         int threads = prefs.i(Prefs.K_THREADS, Math.max(2, new DeviceProfile(ctx).cores / 2));
         int ctxTok = prefs.i("sub_ctx", 4096);
@@ -158,15 +239,24 @@ public final class ModelPool {
         if (goal != null && goal.trim().length() > 0) sys += "\n本次任务目的：" + goal.trim();
         String p = e.formatChat(new String[]{"system", "user"}, new String[]{sys, prompt}, prefs.noThink());
         if (p == null || p.length() == 0) p = prompt;
+        boolean withImg = imagePath != null && imagePath.length() > 0 && new File(imagePath).isFile() && e.hasVision();
+        if (withImg) {
+            // 原生层要求 prompt 里带媒体占位符，否则图片不会被解码进上下文
+            String marker = e.visionMarker();
+            if (marker.length() > 0 && p.indexOf(marker) < 0) p = marker + "\n" + p;
+        }
         long tg = System.currentTimeMillis();
-        e.start(p, maxTokens, 0.2f, 0.8f, 20, 1.05f, 42);
-        long idle = 0;
+        if (withImg) e.start(p, imagePath, maxTokens, 0.2f, 0.8f, 20, 1.05f, 42);
+        else e.start(p, maxTokens, 0.2f, 0.8f, 20, 1.05f, 42);
+        // 子模型单次生成的等待上限跟着设置里的「单次生成超时」（毫秒）走：
+        // 0 就是用户要的「不限制，只能手动停止」，不在这里偷偷加回一个写死的上限。
+        long limitMs = prefs.genTimeoutMs();
         while (e.isRunning()) {
             try {
                 Thread.sleep(60);
             } catch (Throwable ignored) {
             }
-            if (System.currentTimeMillis() - tg > 180000L) {
+            if (limitMs > 0 && System.currentTimeMillis() - tg > limitMs) {
                 e.cancel();
                 break;
             }
@@ -176,7 +266,16 @@ public final class ModelPool {
         String info = e.modelInfo();
         release();
         String ans = out == null ? "" : out.trim();
-        if (ans.length() > 600) ans = ans.substring(0, 600) + "…";
+        // 不再写死 600 字：默认原样交回，只有用户在设置里明确填了上限才截断
+        int capChars = prefs.i("sub_answer_chars", 0);
+        if (capChars > 0 && ans.length() > capChars) {
+            ans = ans.substring(0, capChars) + "…（已按设置截到 " + capChars + " 字）";
+        }
+        if (ans.length() == 0) {
+            String why = e.getLastError();
+            return "✗ " + role + "：模型没有输出"
+                    + (why == null || why.length() == 0 ? "（可能是模板不匹配或上下文不足）" : "：" + why);
+        }
         return "✓ " + role + "：" + ans + "\n    模型 " + Util.truncate(info, 90)
                 + " · 加载 " + tLoad + "ms · 生成 " + tGen + "ms · 已卸载";
     }
@@ -185,18 +284,28 @@ public final class ModelPool {
     public String selfTest() {
         StringBuilder sb = new StringBuilder("=== 子智能体池自检 ===\n");
         sb.append("开关：").append(enabled() ? "开" : "关").append(" · 角色数 ").append(ROLES.length).append("\n");
-        int tested = 0;
+        int ok = 0, bad = 0;
         for (String r : ROLES) {
             String path = pathFor(r);
             if (path == null || path.length() == 0) {
                 sb.append("· ").append(r).append("：未配置（设置→子智能体 里选模型）\n");
                 continue;
             }
-            sb.append(runOnce(r, testPrompt(r), 320, "验证本角色能否按固定输出结构完成一次真实任务")).append("\n");
-            tested++;
+            String one = runOnce(r, testPrompt(r), 320, "验证本角色能否按固定输出结构完成一次真实任务");
+            sb.append(one).append("\n");
+            // 只有真的生成了内容才算跑通；✗ 开头一律计入失败，不再“配了就算验收”
+            if (one.startsWith("✓")) ok++;
+            else bad++;
         }
-        sb.append(tested == 0 ? "结论：没有可用子模型，先把路径配上\n"
-                : "结论：已验收 " + tested + " 个角色，加载/推理/卸载链路正常 ✅");
+        if (ok == 0 && bad == 0) {
+            sb.append("结论：没有可用子模型，先把路径配上\n");
+        } else if (ok == 0) {
+            sb.append("结论：配置了 ").append(bad).append(" 个角色，全部失败 ❌（每条都写了原因，按原因修）\n");
+        } else {
+            sb.append("结论：").append(ok).append(" 个角色真实跑通 ✅");
+            if (bad > 0) sb.append("；").append(bad).append(" 个失败 ❌（原因见上）");
+            sb.append("\n");
+        }
         App.dump("debug_subagent.txt", sb.toString());
         return sb.toString();
     }

@@ -835,6 +835,18 @@ public class Agent {
             }
             return false;
         }
+        // 文件在那儿但读不开，绝大多数不是「模型坏了」，而是重装/更新后系统把「访问所有文件」权限收回了。
+        // 这时如果只说「无法加载模型文件」，用户会以为模型损坏，白折腾。直接说清楚是权限，并给出打开位置。
+        File mf = new File(path);
+        if (!mf.canRead()) {
+            Listener lp = listener;
+            String tip = "模型文件读不开：" + path + "\n"
+                    + "文件还在，但没有读取权限。手机更新或重装应用后，系统的「访问所有文件」权限会被收回。\n"
+                    + "去「设置 → 模型与推理 → 模型存放位置」，点「去授权」把系统的『所有文件访问』打开，回来再发一次就好。";
+            if (lp != null) lp.onError(tip);
+            else setStatus("模型文件没有读取权限");
+            return false;
+        }
         setStatus("加载模型…");
         Listener l2 = listener;
         if (l2 != null) l2.onStatus("正在加载模型，首次加载需要几秒到几十秒…");
@@ -1570,6 +1582,10 @@ public class Agent {
         // base<=0 表示用户没设上限：只认手动停止，不再用“多久没吐字”替你砍生成。
         long idleCap = base <= 0 ? Long.MAX_VALUE : (withImg ? Math.max(base, 150000L) : base);
         long hardCap = base <= 0 ? Long.MAX_VALUE : (withImg ? Math.max(base, 300000L) : base);
+        // 第一个字出来之前是「预填」阶段：纯 CPU 上把几千个 token 的提示词读进模型，
+        // 慢机器要几分钟，这段时间一个 token 都不吐，但它并没有卡死。
+        // 以前预填也算进「多久没吐字」的窗口，大提示词会被当成卡死掐掉，界面显示「模型没有产生输出」。
+        boolean firstSeen = false;
         while (engine.isRunning()) {
             if (stopRequested) {
                 engine.cancel();
@@ -1578,6 +1594,7 @@ public class Agent {
             String snap = engine.poll();
             if (!snap.equals(shown)) {
                 shown = snap;
+                firstSeen = true;
                 lastGrow = System.currentTimeMillis();
                 Listener l2 = listener;
                 if (l2 != null) l2.onAssistantDelta(snap);
@@ -1590,8 +1607,16 @@ public class Agent {
                 break;
             }
             long nowms = System.currentTimeMillis();
-            if (nowms - lastGrow > idleCap || nowms - start > hardCap) {
+            // 预填阶段单独放宽：最多再多等 4 分钟读提示词，读完仍不吐字才算真卡住。
+            long prelude = base <= 0 ? 0L : 240000L;
+            long idleNow = firstSeen ? idleCap : (idleCap == Long.MAX_VALUE ? Long.MAX_VALUE : idleCap + prelude);
+            long hardNow = firstSeen ? hardCap : (hardCap == Long.MAX_VALUE ? Long.MAX_VALUE : hardCap + prelude);
+            if (nowms - lastGrow > idleNow || nowms - start > hardNow) {
                 engine.cancel();
+                App.append("debug_pipeline.txt", "[生成收尾] " + (firstSeen ? "出字后" : "还没出第一个字（预填超时）")
+                        + "停止：本轮 "
+                        + ((nowms - start) / 1000) + " 秒 / 距上次出字 "
+                        + ((nowms - lastGrow) / 1000) + " 秒");
                 break;
             }
             try {

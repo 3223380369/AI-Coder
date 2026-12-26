@@ -1,6 +1,9 @@
 package com.codeagent.local;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.util.DisplayMetrics;
 
 import java.io.BufferedReader;
@@ -113,6 +116,20 @@ public final class Util {
         return proxyHost.length() > 0 && proxyPort > 0;
     }
 
+    /**
+     * 统一的「按当前代理设置打开连接」：配了代理就走代理。
+     * 以前只有抓网页那条线看代理，云端接口（RemoteClient）永远是直连，
+     * 用户开了 Clash 也照样连不上，看着像「云端模型坏了」。
+     */
+    public static java.net.URLConnection open(URL url) throws Exception {
+        if (proxyOn()) {
+            java.net.Proxy pr = new java.net.Proxy(java.net.Proxy.Type.HTTP,
+                    new InetSocketAddress(proxyHost, proxyPort));
+            return url.openConnection(pr);
+        }
+        return url.openConnection();
+    }
+
     /** 自动探测本机常见代理口（Clash/v2ray 默认 7890/7891/10808…），探到就返回 "host:port"。 */
     public static String detectProxy() {
         int[] ports = {7890, 7891, 7892, 1080, 10808, 10809, 8080, 8888, 2080};
@@ -196,7 +213,8 @@ public final class Util {
         return true;
     }
 
-    public static void markHostDead(String url) {        String h = hostOf(url);
+    public static void markHostDead(String url) {
+        String h = hostOf(url);
         if (h.length() == 0) return;
         DEAD_HOSTS.put(h, System.currentTimeMillis());
     }
@@ -216,7 +234,17 @@ public final class Util {
     public static String httpGet(String url, Map<String, String> headers, int timeoutMs, int maxBytes)
             throws Exception {
         if (hostDead(url)) return null;
-        return httpRequest(url, "GET", headers, null, timeoutMs, maxBytes);
+        return httpRequest(url, "GET", headers, null, timeoutMs, maxBytes, false);
+    }
+
+    /**
+     * 抓公网网页专用：连接是自动跟随跳转的，公网域名可以 302 到 127.0.0.1，
+     * 所以拿到响应后要用最终地址再过一遍闸门，被拦就当作抓不到。
+     */
+    public static String httpGetChecked(String url, Map<String, String> headers, int timeoutMs, int maxBytes)
+            throws Exception {
+        if (hostDead(url)) return null;
+        return httpRequest(url, "GET", headers, null, timeoutMs, maxBytes, true);
     }
 
     /**
@@ -329,8 +357,8 @@ public final class Util {
             if (he < 0) return "";
             String head = new String(all, 0, he, Charset.forName("ISO-8859-1"));
             int bodyStart = he + 4;
-            boolean chunked = head.toLowerCase().contains("transfer-encoding: chunked");
-            boolean gzip = head.toLowerCase().contains("content-encoding: gzip");
+            boolean chunked = head.toLowerCase(java.util.Locale.US).contains("transfer-encoding: chunked");
+            boolean gzip = head.toLowerCase(java.util.Locale.US).contains("content-encoding: gzip");
             String cs = "UTF-8";
             Matcher mc = Pattern.compile("(?i)charset=([^\\s;]+)").matcher(head);
             if (mc.find()) cs = mc.group(1).replace("\"", "").trim();
@@ -410,12 +438,33 @@ public final class Util {
 
     public static String httpPost(String url, Map<String, String> headers, String body,
                                   int timeoutMs, int maxBytes) throws Exception {
-        return httpRequest(url, "POST", headers, body, timeoutMs, maxBytes);
+        return httpRequest(url, "POST", headers, body, timeoutMs, maxBytes, false);
     }
 
     private static String httpRequest(String urlStr, String method, Map<String, String> headers,
                                       String body, int timeoutMs, int maxBytes) throws Exception {
+        return httpRequest(urlStr, method, headers, body, timeoutMs, maxBytes, false);
+    }
+
+    private static String httpRequest(String urlStr, String method, Map<String, String> headers,
+                                      String body, int timeoutMs, int maxBytes,
+                                      boolean guardRedirect) throws Exception {
+        return httpRequest(urlStr, method, headers, body, timeoutMs, maxBytes, guardRedirect, 0);
+    }
+
+    /**
+     * 抓网页这条线必须自己跟跳转，不能让 HttpURLConnection 先跟完再检查：
+     * 以前是「先自动跳到内网、内容已经拿到手了，再回头发现落脚点被拦」——挡的是结果，不是请求。
+     * 现在 guardRedirect 时禁掉自动跟随，每一跳先过闸门再发请求。
+     */
+    private static String httpRequest(String urlStr, String method, Map<String, String> headers,
+                                      String body, int timeoutMs, int maxBytes,
+                                      boolean guardRedirect, int hops) throws Exception {
         if (hostDead(urlStr)) return null;
+        if (guardRedirect && hops == 0) {
+            String blocked0 = Guard.checkRedirect(urlStr);
+            if (blocked0 != null) return null;
+        }
         HttpURLConnection conn = null;
         try {
             URL url = new URL(urlStr);
@@ -429,7 +478,7 @@ public final class Util {
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
             conn.setRequestMethod(method);
-            conn.setInstanceFollowRedirects(true);
+            conn.setInstanceFollowRedirects(!guardRedirect);
             conn.setRequestProperty("User-Agent", UA);
             conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
             conn.setRequestProperty("Accept-Encoding", "gzip");
@@ -448,10 +497,41 @@ public final class Util {
                 }
             }
             int code = conn.getResponseCode();
+            // 手动跟跳转：每一跳先检查落脚点，再决定要不要发下一跳请求
+            if (guardRedirect && code >= 300 && code < 400) {
+                String loc = conn.getHeaderField("Location");
+                if (loc != null && loc.trim().length() > 0) {
+                    if (hops >= 5) throw new java.io.IOException("跳转层数超过 5 层，已停止");
+                    String next;
+                    try {
+                        next = new URL(url, loc.trim()).toString();
+                    } catch (Throwable t) {
+                        throw new java.io.IOException("跳转地址无法解析：" + Util.truncate(loc, 120));
+                    }
+                    if (Guard.checkRedirect(next) != null) return null;
+                    return httpRequest(next, method, headers, body, timeoutMs, maxBytes, true, hops + 1);
+                }
+            }
+            // 跟随跳转后的真实落脚点必须再过一遍闸门：公网域名跳到 127.0.0.1 也能被挡住
+            if (guardRedirect && conn.getURL() != null) {
+                String blockedTo = Guard.checkRedirect(conn.getURL().toString());
+                if (blockedTo != null) return null;
+            }
+            // 以前 404/403/429 的错误页照样当正文返回，长度够就进证据池。
+            // 抓网页这条路（guardRedirect=true）必须按状态码判定，非 2xx 一律当抓不到。
+            if (guardRedirect && (code < 200 || code >= 300)) {
+                String why;
+                try {
+                    why = conn.getResponseMessage();
+                } catch (Throwable t) {
+                    why = "";
+                }
+                throw new java.io.IOException("HTTP " + code + (why == null || why.length() == 0 ? "" : " " + why));
+            }
             InputStream is = (code >= 400) ? conn.getErrorStream() : conn.getInputStream();
             if (is == null) return "";
             String enc = conn.getContentEncoding();
-            if (enc != null && enc.toLowerCase().contains("gzip")) is = new GZIPInputStream(is);
+            if (enc != null && enc.toLowerCase(java.util.Locale.US).contains("gzip")) is = new GZIPInputStream(is);
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
@@ -465,7 +545,7 @@ public final class Util {
             String ctype = conn.getContentType();
             String cs = "UTF-8";
             if (ctype != null) {
-                Matcher m = Pattern.compile("charset=([^\\s;]+)").matcher(ctype.toLowerCase());
+                Matcher m = Pattern.compile("charset=([^\\s;]+)").matcher(ctype.toLowerCase(java.util.Locale.US));
                 if (m.find()) {
                     String cand = m.group(1).replace("\"", "").trim();
                     if (cand.length() > 0) cs = cand;
@@ -496,6 +576,15 @@ public final class Util {
     }
 
     public static void download(String urlStr, File dest, Progress p) throws Exception {
+        download(urlStr, dest, p, null);
+    }
+
+    /**
+     * 返回实际写入的字节数；declared[0] 回填服务器声明的长度（没声明就是 -1）。
+     * 调用方拿这两个数比对，才能判断「下完了」和「只下了一半」。
+     */
+    public static long download(String urlStr, File dest, Progress p, long[] declared) throws Exception {
+        long written = 0;
         HttpURLConnection conn = null;
         try {
             URL url = new URL(urlStr);
@@ -514,6 +603,7 @@ public final class Util {
             int code = conn.getResponseCode();
             if (code >= 400) throw new Exception("HTTP " + code);
             long total = conn.getContentLength();
+            if (declared != null && declared.length > 0) declared[0] = total;
             try (InputStream in = conn.getInputStream();
                  FileOutputStream out = new FileOutputStream(dest)) {
                 byte[] buf = new byte[65536];
@@ -530,6 +620,7 @@ public final class Util {
                     }
                 }
                 out.flush();
+                written = done;
             }
         } finally {
             if (conn != null) {
@@ -539,6 +630,7 @@ public final class Util {
                 }
             }
         }
+        return written;
     }
 
     public interface Progress {
@@ -653,5 +745,136 @@ public final class Util {
         n = n.replaceAll("[:*?\"<>|]", "_");
         if (n.equals(".") || n.equals("..")) n = "";
         return n;
+    }
+
+    // ---------------------------------------------------------------- 通用小工具
+
+    /** 状态栏里显示站点名：去掉协议与路径，出错就退回「网页」。 */
+    public static String siteOf(String url) {
+        if (url == null || url.length() == 0) return "网页";
+        try {
+            String s = url.replaceFirst("^https?://", "");
+            int cut = s.indexOf('/');
+            if (cut > 0) s = s.substring(0, cut);
+            return s;
+        } catch (Throwable t) {
+            return "网页";
+        }
+    }
+
+    /** 递归删除：目录与文件都删，删不掉不抛异常（用在清工作区、清会话回收站）。 */
+    public static void deleteTree(File f) {
+        if (f == null) return;
+        File[] fs = f.listFiles();
+        if (fs != null) for (File c : fs) deleteTree(c);
+        f.delete();
+    }
+
+    /** 取文件显示名。拿不到时返回「附件」，不能带任何扩展名，否则会被按格式误判。 */
+    public static String fileNameOf(Context c, Uri uri) {
+        String name = "附件";
+        try {
+            android.database.Cursor cu = c.getContentResolver().query(uri, null, null, null, null);
+            if (cu != null) {
+                int idx = cu.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (cu.moveToFirst() && idx >= 0) name = cu.getString(idx);
+                cu.close();
+            }
+        } catch (Throwable ignored) {
+        }
+        return name == null || name.trim().length() == 0 ? "附件" : name;
+    }
+
+    /** 图片按长边 1280 压成 JPEG 存到 dest：省内存也省上行，失败返回 false。 */
+    public static boolean saveScaled(Context c, Uri uri, File dest) {
+        try {
+            BitmapFactory.Options b = new BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            InputStream in = c.getContentResolver().openInputStream(uri);
+            BitmapFactory.decodeStream(in, null, b);
+            in.close();
+            if (b.outWidth <= 0 || b.outHeight <= 0) return false;
+            int longSide = Math.max(b.outWidth, b.outHeight);
+            int sample = 1;
+            while (longSide / sample > 2048) sample *= 2;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = sample;
+            in = c.getContentResolver().openInputStream(uri);
+            Bitmap bm = BitmapFactory.decodeStream(in, null, o);
+            in.close();
+            if (bm == null) return false;
+            int w = bm.getWidth(), h = bm.getHeight();
+            float k = Math.min(1f, 1280f / Math.max(w, h));
+            Bitmap scaled = bm;
+            if (k < 1f) {
+                scaled = Bitmap.createScaledBitmap(bm, Math.max(1, (int) (w * k)),
+                        Math.max(1, (int) (h * k)), true);
+                if (scaled != bm) bm.recycle();
+            }
+            FileOutputStream fo = new FileOutputStream(dest);
+            scaled.compress(Bitmap.CompressFormat.JPEG, 90, fo);
+            fo.close();
+            if (scaled != bm) scaled.recycle();
+            return dest.length() > 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 汉字个数：用来判断一段话是中文还是英文，翻译方向靠它定。 */
+    public static int countCjk(String s) {
+        int n = 0;
+        if (s == null) return 0;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= '\u4e00' && ch <= '\u9fa5') n++;
+        }
+        return n;
+    }
+
+    /** 本机在局域网里的 IPv4 地址：拿不到返回空串，由调用方决定退回回环。 */
+    public static String lanIp() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> nis =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            while (nis != null && nis.hasMoreElements()) {
+                java.net.NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                java.util.Enumeration<java.net.InetAddress> as = ni.getInetAddresses();
+                while (as.hasMoreElements()) {
+                    java.net.InetAddress a = as.nextElement();
+                    if (a.isLoopbackAddress()) continue;
+                    if (a instanceof java.net.Inet4Address) {
+                        String h = a.getHostAddress();
+                        if (h != null && h.length() > 0) return h;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    /** 进程当前实际占了多少常驻内存（MB）。读 /proc/self/statm 第二列，单位是页。
+     *  用途：加载模型前后、卸载前后各读一次，用真实差值来核对内存有没有真的吃掉/还回去。 */
+    public static long rssMb() {
+        java.io.BufferedReader r = null;
+        try {
+            r = new java.io.BufferedReader(new java.io.FileReader("/proc/self/statm"));
+            String line = r.readLine();
+            if (line == null) return -1;
+            String[] p = line.trim().split("\\s+");
+            if (p.length < 2) return -1;
+            long pages = Long.parseLong(p[1]);
+            long pageSize = 4096L;
+            return pages * pageSize / (1024L * 1024L);
+        } catch (Throwable t) {
+            return -1;
+        } finally {
+            try {
+                if (r != null) r.close();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 }

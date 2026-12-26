@@ -28,6 +28,12 @@ public final class LlmEngine {
     private static native void nGenerate(long h, String prompt, int maxTokens, float temp,
                                          float topP, int topK, float repeatPenalty, int seed);
 
+    /**
+     * 把新增的这一小段文本直接接在已有缓存后面，不重新分词历史。
+     * 只在「本轮提示确实是在上一轮基础上往后接」时用，其余情况走 nGenerate 全量。
+     */
+    private static native boolean nAppend(long h, String delta);
+
     /** 带图生成：prompt 里必须含图片占位符（marker），imagePath 是手机上图片的绝对路径。 */
     private static native void nGenerateImg(long h, String prompt, String imagePath, int maxTokens,
                                             float temp, float topP, int topK, float repeatPenalty, int seed);
@@ -41,6 +47,11 @@ public final class LlmEngine {
 
     /** 模型要求的音频采样率（拿不到返回 0）。 */
     private static native int nAudioSampleRate(long h);
+
+    /** 图 + 音频同一轮（仅当投影器同时支持视觉与音频；提示词里两个 marker 先图后音）。 */
+    private static native void nGenerateMulti(long h, String prompt, String image, float[] pcm,
+                                              int maxTokens, float temp, float topP, int topK,
+                                              float repeatPenalty, int seed);
 
     private static native byte[] nSnapshot(long h);
 
@@ -87,9 +98,14 @@ public final class LlmEngine {
         }
     }
 
-    private long handle = 0L;
+    // volatile：生成线程要读它，卸载线程会写它，不加可能读到旧句柄去访问已经释放的内存
+    private volatile long handle = 0L;
     private volatile boolean running = false;
     private volatile String lastError = "";
+    /** 当前句柄是按哪个文件、多大上下文、几个线程加载的：这三样变了必须重载，否则设置改了不生效。 */
+    private volatile String loadedPath = "";
+    private volatile int loadedCtx = 0;
+    private volatile int loadedThreads = 0;
 
     public boolean isLoaded() {
         return handle != 0L;
@@ -124,11 +140,22 @@ public final class LlmEngine {
             lastError = "原生推理库未加载";
             return false;
         }
-        if (handle != 0L) return true;
+        // 已经加载过：同一份模型同一套参数就直接用了；换了模型、或用户改了上下文/线程数，
+        // 必须真的重新加载，否则界面上的设置只是显示，实际还在跑旧的。
+        if (handle != 0L) {
+            boolean same = path != null && path.equals(loadedPath)
+                    && nCtx == loadedCtx && nThreads == loadedThreads;
+            if (same) return true;
+            unload();
+        }
         try {
-            // 批大小按线程数与上下文推导：线程越多、上下文越长，批可以开得越大。
-            int batch = Math.max(128, Math.min(nThreads * 128, 1024));
-            batch = Math.min(batch, Math.max(64, nCtx / 8));
+            // 批大小不能按「线程数 × 128」往大里开。
+            // 8 线程算出来是 1024，一次前向光输出缓冲就要 1024 × 词表(约15万) × 4字节 ≈ 600MB，
+            // 再加中间张量，native 堆会被撑到 5G 以上：4B 模型就把这台 16G 手机推进 swap 抖动，
+            // 实测整机只剩 111MB 可用、swap 吃掉 4.3G，联网一问几分钟吐不出字。
+            // 手机上 256 已经足够把 prefill 跑满带宽，再大只涨内存不涨速度。
+            int batch = Math.max(64, Math.min(nThreads * 32, 256));
+            batch = Math.min(batch, Math.max(32, nCtx / 32));
             try {
                 nSetBatch(batch);
             } catch (Throwable ignored) {
@@ -139,9 +166,15 @@ public final class LlmEngine {
                 return false;
             }
             handle = h;
+            loadedPath = path == null ? "" : path;
+            loadedCtx = nCtx;
+            loadedThreads = nThreads;
             // 拿到真实模型结构：层数/头数/原生上下限/权重体积，后面所有 KV 预算都按它算
             try {
                 ModelProfile.parse(nModelInfo(h));
+                // 记下这份结构属于哪个文件：评估页只按体积±5% 判断「已加载的是不是这个模型」，
+                // 同目录两个差不多大的 gguf 会互相冒认，模型建议就会按错的结构算。
+                ModelProfile.path = loadedPath;
             } catch (Throwable ignored) {
             }
             return true;
@@ -152,12 +185,48 @@ public final class LlmEngine {
     }
 
     public synchronized void unload() {
+        if (handle == 0L) return;
+        // 正在生成时不能直接释放：生成线程还在用这个句柄，释放后它访问的是已回收的内存，
+        // 表现出来就是随机的闪退。先叫停，等它自己退出；等不到就这次不卸，下次再说。
+        if (running) {
+            try {
+                nCancel(handle);
+            } catch (Throwable ignored) {
+            }
+            long deadline = System.currentTimeMillis() + 3000;
+            while (running && System.currentTimeMillis() < deadline) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException ie) {
+                    break;
+                }
+            }
+            if (running) {
+                lastError = "还在生成，这次先不卸载，避免崩溃";
+                return;
+            }
+        }
         if (handle != 0L) {
+            long rssBefore = Util.rssMb();
             try {
                 nFree(handle);
             } catch (Throwable ignored) {
             }
+            long rssAfter = Util.rssMb();
+            if (rssBefore > 0 && rssAfter > 0) {
+                long freed = rssBefore - rssAfter;
+                // 卸载不能只看「函数返回了」：原生释放可能因为线程/超时变成空操作。
+                // 这里按真实常驻内存变化核对一次，还回去了就记一笔，没还回去也记一笔（下次加载前会再压一次）。
+                App.append("debug_pipeline.txt", "[卸载核对] " + loadedPath + "：常驻 "
+                        + rssBefore + "MB → " + rssAfter + "MB（还回 " + freed + "MB）");
+                if (freed < 64) {
+                    App.append("debug_pipeline.txt", "[卸载核对] 释放量偏小，可能没真正还回内存");
+                }
+            }
             handle = 0L;
+            loadedPath = "";
+            loadedCtx = 0;
+            loadedThreads = 0;
             visionOk = false;
             audioOk = false;
             marker = "";
@@ -248,6 +317,18 @@ public final class LlmEngine {
         }
     }
 
+    /**
+     * 登记「本轮只需要把这段新内容接在缓存后面」，配合 start() 使用。
+     * 不调用它、或调用后原生侧判断接不上，都会自动退回整段重喂，不影响正确性。
+     */
+    public void append(String delta) {
+        if (handle == 0L) return;
+        try {
+            nAppend(handle, delta == null ? "" : delta);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 启动一次后台生成，返回立即。用 poll() 拿增量文本，用 isRunning() 判断结束。 */
     public void start(final String prompt, final int maxTokens, final float temp,
                       final float topP, final int topK, final float repeat, final int seed) {
@@ -269,8 +350,8 @@ public final class LlmEngine {
     }
 
     /**
-     * 统一入口：一轮最多带一种媒体（图或音频）。mtmd 的 KV 里只保留当轮媒体，
-     * 两种一起送没有意义也会浪费内存，这里就按「音频优先」定一个规则，上层负责提示用户。
+     * 统一入口：图音同轮只在「同一个投影器同时支持视觉和音频」（Omni 类）时成立，
+     * 这时两个媒体按「先图后音」一起送；否则按音频优先，另一种媒体由上层转成文字。
      */
     public void startTurn(final String prompt, final String imagePath, final float[] pcm,
                           final int maxTokens, final float temp, final float topP,
@@ -283,9 +364,13 @@ public final class LlmEngine {
             @Override
             public void run() {
                 try {
-                    if (aud != null && hasAudio()) {
+                    boolean hasImg = img != null && img.length() > 0 && hasVision();
+                    boolean hasAud = aud != null && hasAudio();
+                    if (hasImg && hasAud) {
+                        nGenerateMulti(handle, prompt, img, aud, maxTokens, temp, topP, topK, repeat, seed);
+                    } else if (hasAud) {
                         nGenerateAudio(handle, prompt, aud, maxTokens, temp, topP, topK, repeat, seed);
-                    } else if (img != null && img.length() > 0 && hasVision()) {
+                    } else if (hasImg) {
                         nGenerateImg(handle, prompt, img, maxTokens, temp, topP, topK, repeat, seed);
                     } else {
                         nGenerate(handle, prompt, maxTokens, temp, topP, topK, repeat, seed);
