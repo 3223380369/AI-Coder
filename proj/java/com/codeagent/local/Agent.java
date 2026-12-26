@@ -1667,7 +1667,41 @@ public class Agent {
             }
             t = t.substring(0, a) + t.substring(b + close.length());
         }
-        return t.trim();
+        return cleanEcho(t.trim());
+    }
+
+    /**
+     * 去掉答案开头照抄的「格式占位符」。
+     * 系统提示里教模型怎么发命令时写了 <<RESEARCH: …>> 这种形状，有些小模型会把它当答案开头抄一遍
+     * （实测 4B 会在「你好」这种问候前多印一行 [RESEARCH: 具体问题]）。只删开头、只删整行且内容是占位词的，
+     * 正文里正常提到的命令不动，避免把真答案削掉。
+     */
+    static String cleanEcho(String s) {
+        if (s == null || s.length() == 0) return "";
+        String[] lines = s.split("\n", -1);
+        int start = 0;
+        while (start < lines.length) {
+            String ln = lines[start].trim();
+            if (ln.length() == 0) { start++; continue; }
+            String bare = ln.replaceAll("[\\[\\]【】<>《》\\s]", "");
+            int colon = bare.indexOf(':');
+            if (colon <= 0) break;
+            String head = bare.substring(0, colon);
+            String tail = bare.substring(colon + 1);
+            boolean label = head.equals("RESEARCH") || head.equals("FETCH") || head.equals("SEARCH");
+            // 后面必须「只剩占位词」才算照抄；如果还跟着别的话，那是正文，别动。
+            boolean placeholder = tail.equals("具体问题") || tail.equals("网址")
+                    || tail.equals("关键词") || tail.equals("…") || tail.equals("...");
+            if (label && placeholder) { start++; continue; }
+            break;
+        }
+        if (start == 0) return s;
+        StringBuilder sb = new StringBuilder();
+        for (int i = start; i < lines.length; i++) {
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(lines[i]);
+        }
+        return sb.toString().trim();
     }
     private String runRemote() {
         String base = prefs.str(Prefs.K_BASE, "https://api.deepseek.com/v1");

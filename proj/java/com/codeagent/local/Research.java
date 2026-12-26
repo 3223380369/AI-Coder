@@ -1883,17 +1883,20 @@ public class Research {
         String t = stripAbsoluteDate(question);
         // 中文疑问/时间/语气词：只在独立出现时剥掉，不破坏「金价」「现货」这类实体
         String[] cn = {"帮我", "请问", "请", "查一下", "查下", "查询", "搜一下", "搜索", "检索", "告诉我",
-                "是什么", "是多少", "多少钱", "什么", "多少", "怎么样", "怎么", "如何", "为什么",
+                "什么时候", "时候", "是什么", "是多少", "多少钱", "什么", "多少", "怎么样", "怎么", "如何", "为什么",
+                "发布", "推出", "上线",
                 "最新", "今日", "今天", "现在", "目前", "实时", "当前", "此刻", "最近",
                 "以及", "还有", "相关", "信息", "情况", "一下"};
         for (String w : cn) t = t.replace(w, " ");
+        // 点号夹在字母数字之间时是名字的一部分（Qwen3.5 / llama.cpp / node.js / 3.14），不能当分隔符切开
+        t = t.replaceAll("(?<=[A-Za-z0-9])\\.(?=[A-Za-z0-9])", "\u0001");
         // 英文停用词
         String en = "latest|newest|current|today|now|realtime|please|tell|me|about|the|a|an|of|to|in|on|at|for|from|"
                 + "with|by|as|and|or|give|show|find|search|look|up|links?|sources?|info|news|version|release";
         t = t.replaceAll("(?i)\\b(" + en + ")\\b", " ");
         String[] parts = t.split("[\\s，。！？、；：,.!?;:()（）\\[\\]【】\"“”]+");
         for (String p : parts) {
-            String s = p.trim();
+            String s = p.trim().replace('\u0001', '.');
             if (s.length() == 0) continue;
             // 纯符号/纯数字不要
             if (!s.matches(".*[\\p{L}].*")) continue;

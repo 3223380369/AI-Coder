@@ -166,15 +166,18 @@ public final class SelfCheck {
 
             String q2 = "Qwen3.5 4B 什么时候发布";
             List<String> a2 = Research.anchorTerms(q2);
-            boolean ok2 = a2.contains("qwen3.5") && a2.contains("4b")
-                    && !a2.contains("什么时候") && !a2.contains("is");
+            String low2 = a2.toString().toLowerCase(java.util.Locale.US);
+            // 锚词保留原样大小写（Qwen3.5 / 4B），匹配时本来就不分大小写，这里也按不分大小写断言
+            boolean ok2 = low2.contains("qwen3.5") && low2.contains("4b")
+                    && !low2.contains("什么时候") && !low2.contains("时候") && !a2.contains("is");
             sb.append(ok2 ? "PASS " : "FAIL ").append(q2).append(" → ").append(a2).append('\n');
             if (ok2) pass++; else fail++;
 
             String q3 = "llama.cpp 最新 release 版本";
             List<String> a3 = Research.anchorTerms(q3);
-            boolean ok3 = a3.contains("llama.cpp") && !a3.contains("最新")
-                    && !a3.contains("版本") && !a3.contains("release");
+            String low3 = a3.toString().toLowerCase(java.util.Locale.US);
+            boolean ok3 = low3.contains("llama.cpp") && !low3.contains("最新")
+                    && !low3.contains("版本") && !low3.contains("release");
             sb.append(ok3 ? "PASS " : "FAIL ").append(q3).append(" → ").append(a3).append('\n');
             if (ok3) pass++; else fail++;
 
@@ -295,7 +298,30 @@ public final class SelfCheck {
     }
 
     public static String all(Context ctx) {
-        return ledger(ctx) + "\n" + anchors(ctx) + "\n" + ddg(ctx) + "\n" + search(ctx) + "\n" + verify(ctx);
+        return ledger(ctx) + "\n" + anchors(ctx) + "\n" + ddg(ctx) + "\n" + search(ctx) + "\n" + echo(ctx) + "\n" + verify(ctx);
+    }
+
+    /** 答案开头抄占位符的清理：拿真出现过的样例走一遍，看会不会误删正文。 */
+    public static String echo(Context ctx) {
+        StringBuilder sb = new StringBuilder("【答案开头清理】\n");
+        int pass = 0, fail = 0;
+        String[][] cases = {
+                // 应删：模型照抄的格式占位符（实测 4B 出现过这一行）
+                {"[RESEARCH: 具体问题]\n你好！我是 AI 码匠助手。", "你好！我是 AI 码匠助手。"},
+                {"【FETCH: 网址】\n结论：能用。", "结论：能用。"},
+                {"<<SEARCH: 关键词>>\n\n回答如下：好", "回答如下：好"},
+                // 不该动：正文里真的提到命令
+                {"结论：先发 <<RESEARCH: 关键词>> 再回答。", "结论：先发 <<RESEARCH: 关键词>> 再回答。"},
+                {"[RESEARCH: 具体问题] 这样写就能查。", "[RESEARCH: 具体问题] 这样写就能查。"},
+        };
+        for (String[] c : cases) {
+            String got = Agent.cleanEcho(c[0]);
+            boolean ok = got.equals(c[1]);
+            sb.append(ok ? "PASS " : "FAIL ").append("「").append(c[0].replace("\n", "⏎"))
+                    .append("」→「").append(got.replace("\n", "⏎")).append("」\n");
+            if (ok) pass++; else fail++;
+        }
+        return finish(sb, pass, fail);
     }
 
     private static String finish(StringBuilder sb, int pass, int fail) {
