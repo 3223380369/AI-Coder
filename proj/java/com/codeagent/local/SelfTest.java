@@ -27,31 +27,56 @@ public class SelfTest {
     public String code() {
         StringBuilder sb = new StringBuilder("=== 代码运行自检（真实执行）===\n");
         Workspace ws = new Workspace(ctx);
-        if (!new File(ws.dir(), "hello.c").exists()) {
-            ws.writeText("hello.c", "#include <stdio.h>\nint main(){puts(\"c-ok\");return 0;}\n");
-        }
-        if (!new File(ws.dir(), "hello.c").exists()) {
-            sb.append("hello.c → 写入失败，C 路径无法自检\n");
-        }
-        ws.writeText("hello.js", "console.log('js-ok ' + (6*7));\n");
-        CodeRunner cr = new CodeRunner(ctx, ws);
-        String[] names = {"demo.py", "hello.c", "hello.js"};
-        int okCount = 0;
-        for (String n : names) {
-            if (!new File(ws.dir(), n).exists()) {
-                sb.append(n).append(" → 跳过（工作区没有这个文件）\n");
-                continue;
+        // 以前自检直接写 hello.js、还可能跑用户自己的 demo.py，测完也不删：
+        // 既覆盖用户文件，又拿别人的代码当自己的通过依据。现在每个语言用自己的临时文件，
+        // 名字带时间戳不会撞，跑完只删自己建的，并核对真实输出而不是只看退出码。
+        String tag = String.valueOf(System.currentTimeMillis());
+        String cName = "_selftest_" + tag + ".c";
+        String pyName = "_selftest_" + tag + ".py";
+        String jsName = "_selftest_" + tag + ".js";
+        String cMark = "c-ok-" + tag;
+        String pyMark = "py-ok-" + tag;
+        String jsMark = "js-ok-" + tag;
+        java.util.List<String> mine = new java.util.ArrayList<String>();
+        try {
+            if (ws.writeText(cName, "#include <stdio.h>\nint main(){puts(\"" + cMark + "\");return 0;}\n"))
+                mine.add(cName);
+            if (ws.writeText(pyName, "print('" + pyMark + "', 6*7)\n")) mine.add(pyName);
+            if (ws.writeText(jsName, "console.log('" + jsMark + " ' + (6*7));\n")) mine.add(jsName);
+
+            CodeRunner cr = new CodeRunner(ctx, ws);
+            String[] names = {pyName, cName, jsName};
+            String[] marks = {pyMark, cMark, jsMark};
+            int okCount = 0;
+            for (int i = 0; i < names.length; i++) {
+                String n = names[i];
+                if (!new File(ws.dir(), n).exists()) {
+                    sb.append(n).append(" → 跳过（临时文件没写成功）\n");
+                    continue;
+                }
+                long t0 = System.currentTimeMillis();
+                CodeRunner.Result r = cr.run(n, null);
+                long ms = System.currentTimeMillis() - t0;
+                String o = (r.output == null ? "" : r.output).trim().replace("\n", " ⏎ ");
+                // 退出码 0 不等于跑对了：必须看到自己的标记字符串才算这条路径真的通
+                boolean real = r.ok && o.contains(marks[i]);
+                if (real) okCount++;
+                sb.append(n).append(" → ").append(real ? "OK" : (r.ok ? "输出不对" : "FAIL"))
+                        .append(" · ").append(ms).append("ms · ")
+                        .append(o.length() > 220 ? o.substring(0, 220) + "…" : o).append("\n");
+                App.append("debug_run.txt", "[" + n + "] ok=" + r.ok + " real=" + real + " " + ms + "ms\n" + o);
             }
-            long t0 = System.currentTimeMillis();
-            CodeRunner.Result r = cr.run(n, null);
-            long ms = System.currentTimeMillis() - t0;
-            String o = (r.output == null ? "" : r.output).trim().replace("\n", " ⏎ ");
-            if (r.ok) okCount++;
-            sb.append(n).append(" → ").append(r.ok ? "OK" : "FAIL").append(" · ").append(ms).append("ms · ")
-                    .append(o.length() > 220 ? o.substring(0, 220) + "…" : o).append("\n");
-            App.append("debug_run.txt", "[" + n + "] ok=" + r.ok + " " + ms + "ms\n" + o);
+            sb.append("结果：").append(okCount).append("/").append(names.length).append(" 条运行路径通过");
+        } finally {
+            // 只清自己建的文件，不动用户工作区里的任何东西
+            for (String n : mine) {
+                try {
+                    File f = ws.resolve(n);
+                    if (f != null && f.exists()) f.delete();
+                } catch (Throwable ignored) {
+                }
+            }
         }
-        sb.append("结果：").append(okCount).append("/").append(names.length).append(" 条运行路径通过");
         App.dump("debug_run.txt", sb.toString());
         return sb.toString();
     }
@@ -99,8 +124,10 @@ public class SelfTest {
                 + "ls -l /bin/sh /sbin/apk 2>&1; apk --version 2>&1 | head -3", 25000);
         sb.append("2) 基础：\n").append(indent(a[0])).append("   exit=").append(a[1]).append("\n");
 
+        // 不能写成 "apk update | tail -8; echo UPDATE_EXIT=$?"：$? 取的是管道最后一个命令（tail）的
+        // 退出码，恒为 0，断网也会显示「源 ✓」。先把真实退出码记下来，再取日志尾部。
         String[] b = sbx.exec("cat /etc/resolv.conf; echo ---; cat /etc/apk/repositories; echo ---; "
-                + "apk update 2>&1 | tail -8; echo UPDATE_EXIT=$?", 90000);
+                + "apk update > /tmp/upd.log 2>&1; echo UPDATE_EXIT=$?; tail -8 /tmp/upd.log", 90000);
         sb.append("3) 源与 DNS：\n").append(indent(b[0])).append("   exit=").append(b[1]).append("\n");
 
         String[] c = sbx.exec("apk add --no-cache gcc musl-dev > /tmp/apk.log 2>&1; "

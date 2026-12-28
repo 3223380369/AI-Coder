@@ -47,7 +47,9 @@ public final class MediaVideo {
 
     /**
      * 抽帧：maxFrames<=0 时按「时长 + 可用内存」自动决定。
-     * 只抽关键帧附近（OPTION_CLOSEST_SYNC）——手机上解码整段太慢，关键帧足够描述画面。
+     * 取帧用 OPTION_CLOSEST（真正的这一时刻那一帧），不再只用关键帧：关键帧间隔大的视频
+     * 会连着抽到同一帧，时间轴写着 10 秒、画面还是片头。先试精确帧，失败再退回关键帧。
+     * 单帧失败也会记进 err，不再静默少返回几张。
      */
     public static List<File> frames(Context ctx, File video, Info info, int maxFrames, File outDir) {
         List<File> out = new ArrayList<File>();
@@ -68,8 +70,22 @@ public final class MediaVideo {
             r.setDataSource(video.getAbsolutePath());
             for (int k = 0; k < auto; k++) {
                 long t = info.durationMs * (k + 1) / (auto + 1);
-                Bitmap bm = r.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                if (bm == null) continue;
+                Bitmap bm = null;
+                try {
+                    bm = r.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                } catch (Throwable ignored) {
+                }
+                if (bm == null) {
+                    try {
+                        bm = r.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (bm == null) {
+                    info.err = (info.err.length() > 0 ? info.err + "；" : "")
+                            + "第 " + (k + 1) + " 帧（" + hms(t) + "）解不出来";
+                    continue;
+                }
                 // 视觉编码器输入不需要原分辨率：长边压到 768 省内存也更快
                 int longSide = Math.max(bm.getWidth(), bm.getHeight());
                 if (longSide > 768) {
@@ -86,7 +102,8 @@ public final class MediaVideo {
                 bm.recycle();
                 out.add(f);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            info.err = (info.err.length() > 0 ? info.err + "；" : "") + String.valueOf(t.getMessage());
         } finally {
             try {
                 r.release();

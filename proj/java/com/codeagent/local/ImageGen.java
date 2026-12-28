@@ -108,7 +108,7 @@ public class ImageGen {
         r.url = url;
 
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(new Date());
-        String name = "image-" + stamp + ".jpg";
+        String name = uniqueName(ws, "image-" + stamp, ".jpg");
         File out = ws.resolve(name);
         if (out == null) {
             r.error = "文件名不合法";
@@ -138,25 +138,56 @@ public class ImageGen {
                 r.error = "返回内容太小（" + n + " 字节），不像一张图";
                 return r;
             }
+            // 只按字节数验收不够：一段 HTML 错误页、被截断的图都可能超过 512 字节。
+            // 这里真解码一次（只读头部，不做整图缩放开销），解不出来就当失败并删掉。
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try {
+                android.graphics.BitmapFactory.decodeFile(out.getAbsolutePath(), o);
+            } catch (Throwable ignored) {
+            }
+            if (o.outWidth <= 0 || o.outHeight <= 0) {
+                long bad = out.length();
+                out.delete();
+                r.error = "接口返回的不是能解码的图片（" + bad + " 字节"
+                        + (type.length() > 0 && !"null".equals(type) ? "，类型 " + type : "")
+                        + "），已删除，没有当成出图成功";
+                return r;
+            }
             r.ok = true;
             r.file = name;
             r.bytes = n;
-            if (type.toLowerCase(Locale.US).startsWith("image/")) {
-                // 服务端给的是 JPEG/PNG 都可能，按内容类型纠正后缀
-                if (type.toLowerCase(Locale.US).contains("png") && name.endsWith(".jpg")) {
-                    File png = ws.resolve(name.substring(0, name.length() - 4) + ".png");
-                    if (png != null && out.renameTo(png)) {
-                        r.file = png.getName();
-                    }
-                }
+            // 后缀按真实解码出来的类型改，不按服务端自称的类型猜
+            String mime = o.outMimeType == null ? "" : o.outMimeType.toLowerCase(Locale.US);
+            String want = mime.contains("png") ? ".png" : mime.contains("webp") ? ".webp" : ".jpg";
+            if (!name.toLowerCase(Locale.US).endsWith(want)) {
+                File fixed = ws.resolve(name.substring(0, name.lastIndexOf('.')) + want);
+                if (fixed != null && out.renameTo(fixed)) r.file = fixed.getName();
             }
             return r;
         } catch (Exception e) {
+            // 下载中断会留下半截文件，删掉再报错，免得工作区里躺着一张打不开的坏图
+            try {
+                if (out != null && out.exists() && out.length() < 512) out.delete();
+            } catch (Throwable ignored) {
+            }
             r.error = "连接失败：" + e.getMessage();
             return r;
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    /** 同一秒内第二次出图不能覆盖上一张：同名就加 (2)(3)…。 */
+    static String uniqueName(Workspace ws, String base, String ext) {
+        String n = base + ext;
+        int i = 2;
+        while (ws.resolve(n) != null && ws.resolve(n).exists()) {
+            n = base + "(" + i + ")" + ext;
+            i++;
+            if (i > 999) break;
+        }
+        return n;
     }
 
     private static long copy(InputStream in, File out) throws Exception {

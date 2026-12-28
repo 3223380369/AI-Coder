@@ -21,14 +21,67 @@ public class TaskService extends Service {
     private static final int ID = 41;
     private static volatile boolean running = false;
 
-    public static void start(Context c, String text) {
+    /**
+     * 返回「真的发出去了」：抛异常时如实返回 false，调用方不能把状态写成已开启。
+     *
+     * 另外加了一层自愈：系统有时会先抛「不允许后台启动前台服务」，
+     * 过一会儿（比如回到前台再切后台）就允许了。第一次失败不再等于彻底失败，
+     * 会在后台线程再试最多 3 次，并把每次结果写进日志，方便对照真实状态。
+     */
+    public static boolean start(final Context c, final String text) {
         try {
-            Intent i = new Intent(c, TaskService.class);
-            i.putExtra("text", text);
-            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
-            else c.startService(i);
-        } catch (Throwable ignored) {
+            issue(c, text);
+            verifyLater(c, text, 0);
+            return true;
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[前台服务] 首次启动失败：" + t + "，转后台重试");
+            retryLater(c, text, 1);
+            return false;
         }
+    }
+
+    private static void issue(Context c, String text) {
+        Intent i = new Intent(c, TaskService.class);
+        i.putExtra("text", text);
+        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+        else c.startService(i);
+    }
+
+    /** 起来之后核对一次：running 没变成 true 说明通知没能挂上，如实记日志。 */
+    private static void verifyLater(final Context c, final String text, final int round) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(1200);
+                } catch (InterruptedException ignored) {
+                }
+                if (running) return;
+                App.append("debug_pipeline.txt", "[前台服务] 发出去了但没起来（第 " + (round + 1) + " 次）");
+                if (round < 3) retryLater(c, text, round + 1);
+            }
+        }, "task-service-verify").start();
+    }
+
+    private static void retryLater(final Context c, final String text, final int round) {
+        if (round > 3) return;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(600L * round);
+                } catch (InterruptedException ignored) {
+                }
+                try {
+                    issue(c, text);
+                    App.append("debug_pipeline.txt", "[前台服务] 第 " + round + " 次重试已发出");
+                    verifyLater(c, text, round);
+                } catch (Throwable t) {
+                    App.append("debug_pipeline.txt", "[前台服务] 第 " + round + " 次重试失败：" + t);
+                    retryLater(c, text, round + 1);
+                }
+            }
+        }, "task-service-retry").start();
     }
 
     public static void stop(Context c) {

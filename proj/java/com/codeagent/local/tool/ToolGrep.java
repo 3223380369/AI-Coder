@@ -20,12 +20,20 @@ public class ToolGrep implements Tool {
                 + "只搜某个目录写 <<GREP: 关键词 in src>>；要正则就把关键词写成 /正则/";
     }
 
+    public int level() {
+        return 1;
+    }
+
+    public String group() {
+        return "文件";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         String q = arg == null ? "" : arg.trim();
         if (q.length() == 0) return "[工具结果 · GREP]\n要给一个关键词，例如 <<GREP: main>>";
 
         String dir = "";
-        int at = q.toLowerCase().lastIndexOf(" in ");
+        int at = q.toLowerCase(java.util.Locale.US).lastIndexOf(" in ");
         if (at > 0) {
             dir = q.substring(at + 4).trim();
             q = q.substring(0, at).trim();

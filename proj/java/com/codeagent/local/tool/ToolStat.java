@@ -24,6 +24,14 @@ public class ToolStat implements Tool {
                 + "要给用户报大小或行数前必须先跑它";
     }
 
+    public int level() {
+        return 1;
+    }
+
+    public String group() {
+        return "文件";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         File f = c.path(arg);
         if (f == null) return "[工具结果 · STAT]\n路径不合法：" + arg;
@@ -32,12 +40,21 @@ public class ToolStat implements Tool {
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
 
         if (f.isDirectory()) {
-            java.util.List<File> all = c.files(4);
+            // 以前固定只递归 4 层：src/a/b/c/d 里的文件不计入，报出来的大小和文件数是错的。
+            // 现在层数跟着设置走（默认 8），够覆盖常见工程结构。
+            int depth = 8;
+            if (c.prefs != null) {
+                int d = c.prefs.i("stat_depth", 0);
+                if (d > 0) depth = d;
+            }
+            java.util.List<File> all = c.files(depth);
             long sum = 0;
             int n = 0;
             String base = f.getCanonicalPath();
             for (File x : all) {
-                if (x.getCanonicalPath().startsWith(base)) {
+                String xp = x.getCanonicalPath();
+                // 前缀比较必须带分隔符：只看 startsWith，统计 src 目录时会把 src2 里的文件也算进来
+                if (xp.equals(base) || xp.startsWith(base + File.separator)) {
                     sum += x.length();
                     n++;
                 }

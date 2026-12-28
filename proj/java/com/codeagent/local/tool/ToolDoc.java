@@ -19,7 +19,15 @@ public class ToolDoc implements Tool {
     }
 
     public String help() {
-        return "<<DOC: 文件名>> 抽取 Word/Excel/PowerPoint 里的文字与表格内容；PDF 不支持，请先另存为 docx 或 txt";
+        return "<<DOC: 文件名>> 抽取 Word/Excel/PowerPoint 里的文字与表格内容；PDF 不在本工具里抽，PDF 请直接用对话框的附件功能发（会渲成图片交给视觉模型）";
+    }
+
+    public int level() {
+        return 1;
+    }
+
+    public String group() {
+        return "文档";
     }
 
     public String run(ToolCtx c, String arg, String body) throws Exception {
@@ -27,10 +35,10 @@ public class ToolDoc implements Tool {
         if (f == null) return "[工具结果 · DOC]\n路径不合法：" + arg;
         if (!f.isFile()) return "[工具结果 · DOC]\n文件不存在：" + arg + "\n用 FIND 找一下它在哪。";
 
-        String nm = f.getName().toLowerCase();
+        String nm = f.getName().toLowerCase(java.util.Locale.US);
         if (nm.endsWith(".pdf")) {
-            return "[工具结果 · DOC]\nPDF 没法可靠地抽文字（它内部通常没有文字层），这里不硬抽，免得出乱码。"
-                    + "请让用户在电脑上另存为 docx 或 txt 再放进来。";
+            return "[工具结果 · DOC]\nPDF 不在这个工具里抽文字（没有文字层的扫描件会抽出乱码）。"
+                    + "正确做法：让用户在对话框点附件直接发这个 PDF，程序会把前几页渲成图片交给视觉模型看。";
         }
         if (!DocText.supported(nm)) {
             return "[工具结果 · DOC]\n这种格式暂时不支持：" + nm

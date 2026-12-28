@@ -306,9 +306,199 @@ public final class SelfCheck {
         return finish(sb, pass, fail);
     }
 
+    /**
+     * 子模型池账本：把「谁在用、要不要卸、模型和角色名是否同生同死」当成不变量来查。
+     * 这类错平时不报，等到并发派活时才炸（一边生成一边被卸载），所以放进自检里当场看。
+     */
+    public static String pool(Context ctx) {
+        StringBuilder sb = new StringBuilder("【子模型池账本】\n");
+        int pass = 0, fail = 0;
+        ModelPool p = ModelPool.get(ctx);
+        ModelPool again = ModelPool.get(ctx);
+
+        boolean same = p == again;
+        sb.append(same ? "PASS " : "FAIL ").append("全进程只有一个子模型池");
+        if (same) pass++; else fail++;
+        sb.append("\n");
+
+        boolean readersOk = p.readers() >= 0;
+        sb.append(readersOk ? "PASS " : "FAIL ").append("使用者计数不是负数（当前 ")
+                .append(p.readers()).append("）");
+        if (readersOk) pass++; else fail++;
+        sb.append("\n");
+
+        boolean pendOk = !(p.releasePending() && p.readers() == 0);
+        sb.append(pendOk ? "PASS " : "FAIL ")
+                .append("没有「没人用了却还挂着一个待卸载」的情况（挂起=")
+                .append(p.releasePending()).append(" 使用者=").append(p.readers()).append("）");
+        if (pendOk) pass++; else fail++;
+        sb.append("\n");
+
+        boolean pairOk = p.hasActive() == (p.activeRole() != null && p.activeRole().length() > 0);
+        sb.append(pairOk ? "PASS " : "FAIL ").append("模型在场与角色名同生同死（模型=")
+                .append(p.hasActive()).append(" 角色=").append(p.activeRole()).append("）");
+        if (pairOk) pass++; else fail++;
+        sb.append("\n");
+
+        return finish(sb, pass, fail);
+    }
+
     public static String all(Context ctx) {
         return ledger(ctx) + "\n" + anchors(ctx) + "\n" + ddg(ctx) + "\n" + search(ctx) + "\n"
-                + memplan() + "\n" + echo(ctx) + "\n" + verify(ctx);
+                + memplan() + "\n" + pool(ctx) + "\n" + echo(ctx) + "\n" + thinkmark(ctx) + "\n"
+                + verify(ctx) + "\n" + webSnap(ctx) + "\n" + cookieShare(ctx);
+    }
+
+    // ------------------------------------------------------- 网页编号清单自检
+
+    /**
+     * 网页编号清单自检：真的是开一个浏览器、真的跑脚本、真的点、真的填，全程离线。
+     *
+     * 为什么要这条：AI 指使浏览器时，以前只能靠猜 CSS 选择器；改成「给每个能点能填的
+     * 东西挂个编号、说第几号」之后，得有人证明编号确实落到了元素上——列得出来、
+     * 点得动、填得进。所以这里用本地临时页面，一条条断言，不依赖网络也不依赖模型。
+     */
+    public static String webSnap(Context ctx) {
+        StringBuilder sb = new StringBuilder("【网页编号清单】\n");
+        int pass = 0, fail = 0;
+        File html = null;
+        try {
+            MainActivity act = MainActivity.cur;
+            if (act == null) {
+                sb.append("SKIP 界面还没起来，先回主页再自检（这条要真开浏览器）\n");
+                return finish(sb, pass, fail);
+            }
+            html = new File(ctx.getCacheDir(), "selfcheck_page.html");
+            String page = "<!doctype html><meta charset='utf-8'><title>自检页</title>"
+                    + "<h1>自检页</h1>"
+                    + "<button id='b1' onclick=\"document.title='点了二号';\">二号按钮</button>"
+                    + "<a href='#x'>一个链接</a>"
+                    + "<input id='t1' placeholder='在这里输入'>"
+                    + "<select><option>甲</option><option>乙</option></select>";
+            java.io.FileOutputStream os = new java.io.FileOutputStream(html);
+            try {
+                os.write(page.getBytes("UTF-8"));
+            } finally {
+                os.close();
+            }
+
+            com.codeagent.local.tool.WebRender.Result r1 = com.codeagent.local.tool.WebRender.runFile(act, html, false, 20000, "snap");
+            String t1 = r1.text == null ? "" : r1.text;
+            boolean listOk = t1.contains("共 4 个") && t1.contains("1. ") && t1.contains("4. ")
+                    && t1.contains("二号按钮");
+            sb.append(listOk ? "PASS " : "FAIL ")
+                    .append("编号清单列得出来（页面上是按钮、链接、输入框、下拉，共 4 个）：\n")
+                    .append(t1.length() == 0 ? "（空）\n" : t1 + "\n");
+            if (listOk) pass++; else fail++;
+
+            com.codeagent.local.tool.WebRender.Result r2 = com.codeagent.local.tool.WebRender.runFile(act, html, false, 20000,
+                    "snap | type@3=>自检文字 | js:document.querySelector('[data-ca-ref=\"3\"]').value");
+            String n2 = r2.actNote == null ? "" : r2.actNote;
+            boolean typeOk = n2.contains("自检文字");
+            sb.append(typeOk ? "PASS " : "FAIL ")
+                    .append("按编号填字：填第 3 号（输入框）后读回来是「").append(n2).append("」\n");
+            if (typeOk) pass++; else fail++;
+
+            com.codeagent.local.tool.WebRender.Result r3 = com.codeagent.local.tool.WebRender.runFile(act, html, false, 20000,
+                    "snap | click@1 | js:document.title");
+            String n3 = r3.actNote == null ? "" : r3.actNote;
+            boolean clickOk = n3.contains("点了二号");
+            sb.append(clickOk ? "PASS " : "FAIL ")
+                    .append("按编号点击：点第 1 号按钮后页面标题变成「").append(n3).append("」\n");
+            if (clickOk) pass++; else fail++;
+
+            com.codeagent.local.tool.WebRender.Result r4 = com.codeagent.local.tool.WebRender.runFile(act, html, false, 20000, "click@99");
+            String n4 = r4.actNote == null ? "" : r4.actNote;
+            boolean missOk = n4.contains("没有第 99 号");
+            sb.append(missOk ? "PASS " : "FAIL ")
+                    .append("点不存在的编号会说清楚而不是假装成功：「").append(n4).append("」\n");
+            if (missOk) pass++; else fail++;
+        } catch (Throwable t) {
+            sb.append("FAIL 网页编号清单自检异常：").append(t).append('\n');
+            fail++;
+        } finally {
+            try {
+                if (html != null && html.exists()) html.delete();
+            } catch (Throwable ignored) {
+            }
+        }
+        return finish(sb, pass, fail);
+    }
+
+    /**
+     * 登录态共用自检：验「用户在这个 App 的浏览器里登录过，AI 打开同一个站点时看不看得到」。
+     *
+     * 手机上两者其实是同一个 WebView 内核、同一个 Cookie 库（CookieManager 是全进程一份），
+     * 但这事必须拿真跑结果说话：先在统一库里放一张票，看 AI 打开页面时 document.cookie 里有没有；
+     * 再让页面自己写一张票，看统一库里能不能读到。两个方向都通，才叫真的共用。
+     * 全程离线：用一个假的网址身份（selfcheck.local）加载自带 HTML，不发任何网络请求。
+     */
+    public static String cookieShare(Context ctx) {
+        StringBuilder sb = new StringBuilder("【登录态共用】\n");
+        int pass = 0, fail = 0;
+        final String base = "http://selfcheck.local/";
+        android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+        try {
+            MainActivity act = MainActivity.cur;
+            if (act == null) {
+                sb.append("SKIP 界面还没起来，先回主页再自检（这条要真开浏览器）\n");
+                return finish(sb, pass, fail);
+            }
+            cm.setAcceptCookie(true);
+
+            // 一、统一库里放一张票（等同于用户在浏览器里登录后留下的登录票）
+            cm.setCookie(base, "probe=ok123; path=/");
+            String jar = cm.getCookie(base);
+            boolean setOk = jar != null && jar.contains("probe=ok123");
+            sb.append(setOk ? "PASS " : "FAIL ")
+                    .append("统一 Cookie 库里放一张票，读回来是「").append(jar == null ? "（空）" : jar).append("」\n");
+            if (setOk) pass++; else fail++;
+
+            // 二、AI 打开页面时，能不能看到这张票
+            com.codeagent.local.tool.WebRender.Result r1 = com.codeagent.local.tool.WebRender.runHtml(act, base,
+                    "<!doctype html><meta charset='utf-8'><title>票测试</title><body>票测试</body>",
+                    15000, "js:document.cookie");
+            String seen = r1.actNote == null ? "" : r1.actNote;
+            boolean readOk = seen.contains("probe=ok123");
+            sb.append(readOk ? "PASS " : "FAIL ")
+                    .append("AI 打开页面能看见这张票：「").append(seen).append("」")
+                    .append(r1.error == null ? "" : "（说明：" + r1.error + "）").append("\n");
+            if (readOk) pass++; else fail++;
+
+            // 三、反方向：页面里写一张票，统一库要能读到（说明 AI 的操作也会被站点认作已登录）
+            com.codeagent.local.tool.WebRender.Result r2 = com.codeagent.local.tool.WebRender.runHtml(act, base,
+                    "<!doctype html><meta charset='utf-8'><title>写票</title><body>写票</body>",
+                    15000, "js:(document.cookie='pageTicket=abc; path=/', document.cookie)");
+            String jar2 = cm.getCookie(base);
+            boolean backOk = jar2 != null && jar2.contains("pageTicket=abc");
+            sb.append(backOk ? "PASS " : "FAIL ")
+                    .append("页面里写的票回到统一库：「").append(jar2 == null ? "（空）" : jar2).append("」");
+            if (!backOk && r2.actNote != null) sb.append("（页面回话：").append(r2.actNote).append("）");
+            sb.append("\n");
+            if (backOk) pass++; else fail++;
+
+            // 四、设置页那个「看看登录了哪些站」也要真管用：记一个域名，再让它去查
+            WebLogin.noteHost(com.codeagent.local.App.ctx(), base);
+            String st = WebLogin.status(com.codeagent.local.App.ctx());
+            boolean listOk = st.contains("selfcheck.local") && st.contains("带着登录票");
+            sb.append(listOk ? "PASS " : "FAIL ")
+                    .append("设置页能按站点查登录票（记一个域名去查）：")
+                    .append(st.replace("\n", " ")).append("\n");
+            if (listOk) pass++; else fail++;
+
+            // 收尾：把自检放的两张票删掉，别污染用户真实的登录库
+            cm.setCookie(base, "probe=; Max-Age=0; path=/");
+            cm.setCookie(base, "pageTicket=; Max-Age=0; path=/");
+        } catch (Throwable t) {
+            sb.append("FAIL 登录态共用自检异常：").append(t).append('\n');
+            fail++;
+            try {
+                cm.setCookie(base, "probe=; Max-Age=0; path=/");
+                cm.setCookie(base, "pageTicket=; Max-Age=0; path=/");
+            } catch (Throwable ignored) {
+            }
+        }
+        return finish(sb, pass, fail);
     }
 
     /**
@@ -393,6 +583,27 @@ public final class SelfCheck {
         };
         for (String[] c : cases) {
             String got = Agent.cleanEcho(c[0]);
+            boolean ok = got.equals(c[1]);
+            sb.append(ok ? "PASS " : "FAIL ").append("「").append(c[0].replace("\n", "⏎"))
+                    .append("」→「").append(got.replace("\n", "⏎")).append("」\n");
+            if (ok) pass++; else fail++;
+        }
+        return finish(sb, pass, fail);
+    }
+
+    /** 思考开关标记被模型抄进正文的清理：代码块里的不动，正文里的删掉。 */
+    public static String thinkmark(Context ctx) {
+        StringBuilder sb = new StringBuilder("【思考标记清理】\n");
+        int pass = 0, fail = 0;
+        String[][] cases = {
+                {"缓存 /no_think 是一种把结果存在内存里的做法。", "缓存 是一种把结果存在内存里的做法。"},
+                {"no_think 是标记名。", "是标记名。"},
+                {"`no_think` 是一种框架的说法。", "是一种框架的说法。"},
+                {"结论：默认关掉。\n\n```python\nflag = \"/no_think\"\n```\n完", "结论：默认关掉。\n\n```python\nflag = \"/no_think\"\n```\n完"},
+                {"没有标记的正常答案。", "没有标记的正常答案。"},
+        };
+        for (String[] c : cases) {
+            String got = TextKit.stripThinkMarker(c[0]);
             boolean ok = got.equals(c[1]);
             sb.append(ok ? "PASS " : "FAIL ").append("「").append(c[0].replace("\n", "⏎"))
                     .append("」→「").append(got.replace("\n", "⏎")).append("」\n");

@@ -25,6 +25,14 @@ public class ToolSay implements Tool {
                 + "要改语速在设置页调，不要自己编文件名";
     }
 
+    public int level() {
+        return 2;
+    }
+
+    public String group() {
+        return "媒体";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         if (!c.prefs.toolSayOn()) {
             return "[工具结果 · SAY 已被设置关掉]\n设置页「生成与媒体」里把「允许 AI 生成语音文件」关掉了，"
@@ -34,15 +42,19 @@ public class ToolSay implements Tool {
         if (text.length() == 0 && body != null) text = body.trim();
         if (text.length() == 0) return "[工具结果 · SAY]\n要给要读的文字。";
 
-        int max = 600;
+        // 一次能合成多少字不再写死 600：跟「朗读字数上限」同一个设置项，
+        // 用户想让 AI 念长段就调大（0 表示不限），没人愿意被一刀切到 600 字。
+        int max = c.prefs.i(Prefs.K_TTS_MAX_CHARS, 1200);
+        if (max <= 0) max = Integer.MAX_VALUE;
         if (text.length() > max) {
-            return "[工具结果 · SAY]\n一次最多合成 " + max + " 字，你给了 " + text.length()
-                    + " 字。请分段，或先用文字回答。";
+            return "[工具结果 · SAY]\n一次最多合成 " + max + " 字（设置里「朗读字数上限」），你给了 "
+                    + text.length() + " 字。请分段，或先把上限调大，或直接用文字回答。";
         }
 
-        String name = "语音_" + new java.text.SimpleDateFormat("MMdd_HHmmss", Locale.US).format(new java.util.Date()) + ".wav";
-        File out = c.path(name);
+        // 秒级时间戳会撞：同一秒合成两段，第二个把第一个覆盖掉，看起来像少生成了一个。
+        File out = c.uniqueFile("语音_", ".wav");
         if (out == null) return "[工具结果 · SAY]\n输出路径不合法。";
+        String name = c.rel(out);
         c.note("🔊 正在合成语音…");
 
         final CountDownLatch initLatch = new CountDownLatch(1);

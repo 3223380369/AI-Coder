@@ -406,7 +406,7 @@ public class Agent {
                 public void run() {
                     String out;
                     try {
-                        out = new ModelPool(ctx).selfTest();
+                        out = ModelPool.get(ctx).selfTest();
                     } catch (Throwable t) {
                         out = "子智能体自检失败：" + t;
                     }
@@ -607,9 +607,14 @@ public class Agent {
                     long availMb = -1;
                     try { availMb = new DeviceProfile(ctx).availMb; } catch (Throwable ignored) { }
                     lz.onError("这一轮没有拿到答案：" + why);
+                    // 只有真是内存不够才劝「调小上下文 / 换小量化」；
+                    // 架构不支持、权限被收这类失败调上下文一点用都没有，说了只会把人带偏。
+                    boolean memIssue = why.contains("内存") || why.contains("上下文");
                     lz.onNote("模型 " + mn + " · 已加载=" + engine.isLoaded()
                             + " · 可用内存≈" + (availMb > 0 ? availMb + "MB" : "未知")
-                            + "。可先点「设置 → 模型与推理」把上下文调小，或换更小的量化模型再发一次。");
+                            + (memIssue
+                               ? "。可先点「设置 → 模型与推理」把上下文调小，或换更小的量化模型再发一次。"
+                               : "。这不是内存或上下文能解决的，具体原因和下一步动作见上一条提示。"));
                     lz.onAssistantDone("（本轮没有产出内容，已中止。原因见上方提示）");
                 }
                 return;
@@ -826,13 +831,51 @@ public class Agent {
         }
     }
 
-    private boolean ensureModel() {
-        if (engine.isLoaded()) return true;
+    /**
+     * 两个路径是不是同一个文件。
+     * 不能直接用字符串比：同一个模型在设置里可能出现「/sdcard/Download/a.gguf」和
+     * 「/data/user/0/包名/../../../../sdcard/Download/a.gguf」两种写法，字符串不等但其实是一个文件，
+     * 直接比会导致每轮都白重载一次。
+     */
+    static boolean sameFile(String a, String b) {
+        String x = a == null ? "" : a.trim();
+        String y = b == null ? "" : b.trim();
+        if (x.length() == 0 || y.length() == 0) return x.length() == y.length();
+        if (x.equals(y)) return true;
+        try {
+            return new File(x).getCanonicalPath().equals(new File(y).getCanonicalPath());
+        } catch (Throwable t) {
+            try {
+                return new File(x).getAbsolutePath().equals(new File(y).getAbsolutePath());
+            } catch (Throwable t2) {
+                return false;
+            }
+        }
+    }
+
+    private boolean ensureModel() {        // 已经加载了，但要确认加载的正是设置里现在选的那个文件。
+        // 以前只问「有没有加载」，所以：设置里换了模型、当时又在生成、卸载被闸门跳过后，
+        // 下一轮还在用旧模型，界面却显示新模型名字——用户看到的就是「设置了不生效」。
+        if (engine.isLoaded()) {
+            String want = prefs.modelPath();
+            String have = engine.loadedPath();
+            boolean same = sameFile(want, have);
+            if (same) return true;
+            String oldName = new File(have).getName();
+            engine.unload();
+            Listener lc = listener;
+            if (lc != null) lc.onNote("设置里的模型换过了（原来是 " + oldName + "），先把旧的卸掉再装新的");
+            App.append("debug_pipeline.txt", "[模型切换] 已加载 " + have + " → 配置 " + want + "，重载");
+        }
         String path = prefs.modelPath();
         if (path == null || path.length() == 0 || !new File(path).exists()) {
+            // 这两类（没选、文件被删）以前只弹一句提示，现在同样落一份诊断，方便回头查是哪个路径没的
+            String diag = LoadDiag.recordFailed(ctx, path == null ? "" : path,
+                    Math.max(512, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX)),
+                    Math.max(1, prefs.i(Prefs.K_THREADS, 6)), 0, 0, 0, "模型文件不存在");
             Listener l = listener;
             if (l != null) {
-                l.onError("还没有可用模型。请到「设置」选择手机里的 .gguf 模型文件（可先点「下载模型」）。");
+                l.onError("还没有可用模型。请到「设置」选择手机里的 .gguf 模型文件（可先点「下载模型」）。\n" + diag);
             }
             return false;
         }
@@ -841,18 +884,45 @@ public class Agent {
         File mf = new File(path);
         if (!mf.canRead()) {
             Listener lp = listener;
+            String diag = LoadDiag.recordFailed(ctx, path,
+                    Math.max(512, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX)),
+                    Math.max(1, prefs.i(Prefs.K_THREADS, 6)), 0, 0, 0, "没有读取权限");
             String tip = "模型文件读不开：" + path + "\n"
                     + "文件还在，但没有读取权限。手机更新或重装应用后，系统的「访问所有文件」权限会被收回。\n"
-                    + "去「设置 → 模型与推理 → 模型存放位置」，点「去授权」把系统的『所有文件访问』打开，回来再发一次就好。";
+                    + "去「设置 → 模型与推理 → 模型存放位置」，点「去授权」把系统的『所有文件访问』打开，回来再发一次就好。\n"
+                    + diag;
             if (lp != null) lp.onError(tip);
             else setStatus("模型文件没有读取权限");
             return false;
+        }
+        // 文件能读，但不等于还是原来那份：拷贝中断、被别的软件覆盖、存储写坏，都会得到一个
+        // 「体积对、内容错」的 gguf，加载器只会吐一句看不懂的原生报错。加载前先对清单。
+        ModelIntegrity.Status ms = ModelIntegrity.check(mf);
+        if (ms.blocked()) {
+            String diag = LoadDiag.recordFailed(ctx, path,
+                    Math.max(512, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX)),
+                    Math.max(1, prefs.i(Prefs.K_THREADS, 6)), 0, 0, 0, ms.text());
+            String tip = "模型文件校验不通过，没有加载。\n" + ms.text() + "\n"
+                    + "如果这份模型是刚拷进来或刚下完的，多半是文件没写全；重新下载或重新导入即可。\n"
+                    + "如果确认文件是你自己换过的，进「设置 → 模型与推理」点「重新校验」，按现在这份登记。\n"
+                    + diag;
+            Listener lb = listener;
+            if (lb != null) lb.onError(tip);
+            else setStatus("模型文件校验不通过");
+            return false;
+        }
+        if (ms.state == ModelIntegrity.FIRST) {
+            // 老版本下的模型没有清单记录：第一次加载顺手登记，不拦人，但要说一声。
+            ModelIntegrity.record(mf, "首次加载登记", null);
+            Listener ln = listener;
+            if (ln != null) ln.onNote("这份模型以前没登记过校验值，已记下，以后每次加载都会核对。");
         }
         setStatus("加载模型…");
         Listener l2 = listener;
         if (l2 != null) l2.onStatus("正在加载模型，首次加载需要几秒到几十秒…");
         int wantCtx = Math.max(512, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX));
         int th = Math.max(1, prefs.i(Prefs.K_THREADS, 6));
+        long t0 = System.currentTimeMillis();
         boolean ok = loadQuiet(path, wantCtx, th);
         if (!ok && wantCtx > 8192) {
             // 内存不够自动降级，避免直接失败
@@ -864,8 +934,12 @@ public class Agent {
             ok = loadQuiet(path, 4096, th);
         }
         if (!ok) {
+            // 失败原因写进结构化日志，并把「分类 + 怎么修」直接摆给用户看，不再只甩原生库原话
+            String diag = LoadDiag.recordFailed(ctx, path, wantCtx, th, 0, 0,
+                    System.currentTimeMillis() - t0, engine.getLastError());
             Listener l3 = listener;
-            if (l3 != null) l3.onError("模型加载失败：" + engine.getLastError());
+            if (l3 != null) l3.onError("模型加载失败：\n" + diag);
+            else setStatus("模型加载失败：" + engine.getLastError());
             return false;
         }
         // 模型读进来了，核对上下文。
@@ -889,8 +963,10 @@ public class Agent {
                     li2.onNote("模型原生窗口只有 " + nativeCap + "，已按它加载（原设 " + wantCtx + "）");
                 }
                 if (!okN) {
+                    String diag = LoadDiag.recordFailed(ctx, path, nativeCap, th, 0, 0,
+                            System.currentTimeMillis() - t0, engine.getLastError());
                     Listener le = listener;
-                    if (le != null) le.onError("模型加载失败：" + engine.getLastError());
+                    if (le != null) le.onError("模型加载失败：\n" + diag);
                     return false;
                 }
             } else if (li2 != null) {
@@ -937,8 +1013,57 @@ public class Agent {
             }
         } catch (Throwable ignored) {
         }
+        // 加载成功也记一笔：请求值、实际生效值、来源（是不是降级/夹取过）都写下来，
+        // 这样「设置里改了没生效」这类问题下次能直接从日志看出来，不用靠猜。
+        LoadDiag.recordLoaded(ctx, path, wantCtx, th,
+                engine.loadedCtx(), engine.loadedThreads(), engine.loadedBatch(),
+                System.currentTimeMillis() - t0);
+        // 真装下过就记一笔校准值：内存账本的「本机实测」那一行靠它，比公式可信。
+        try {
+            DeviceProfile dp = new DeviceProfile(ctx);
+            MemLedger.rememberSuccess(prefs, GgufMeta.read(path), mf.getName(),
+                    engine.loadedCtx(), engine.loadedThreads(), dp.availMb);
+        } catch (Throwable ignored) {
+        }
         setStatus("模型就绪");
         return true;
+    }
+
+    /**
+     * 性能与内存对照验收（MobiInfer 报告第 3 批）：
+     * 固定输入、冷跑一轮 + 热跑一轮，记首字延迟、生成速率、单步耗时、峰值内存。
+     * 口径写死在 PerfBench 里，换版本、换机器都能直接摆在一起比。
+     */
+    public String perfBench() {
+        String why = PerfBench.blockedWhy();
+        if (why.length() > 0) return why;
+        if (!ensureModel()) {
+            return "模型没加载起来，性能实测没法跑。\n先去「设置 → 模型与推理」下面那行「上次加载」看原因，"
+                    + "或到「设置 → 日志与自检 → 加载诊断」看完整记录。";
+        }
+        String mp = prefs.modelPath();
+        String name = mp == null ? "" : new File(mp).getName();
+        String quant = "";
+        try {
+            GgufMeta gm = GgufMeta.read(mp);
+            quant = gm.quant == null ? "" : gm.quant;
+        } catch (Throwable ignored) {
+        }
+        String params = "模型：" + name + (quant.length() > 0 ? "（" + quant + "）" : "")
+                + " · 上下文 " + engine.loadedCtx() + " · 线程 " + engine.loadedThreads()
+                + " · 批 " + engine.loadedBatch()
+                + " · 可用内存 " + new DeviceProfile(ctx).availMb + " MB";
+        PerfBench.Probe probe = new PerfBench.Probe() {
+            public long availMb() {
+                return new DeviceProfile(ctx).availMb;
+            }
+        };
+        PerfBench.Engine e = new PerfBench.Llm(engine);
+        // 冷跑：刚加载完的第一轮，提示词要从头算一遍，所以首字延迟里含预填充。
+        PerfBench.Turn cold = PerfBench.turn(e, probe, PerfBench.PROMPT);
+        // 热跑：紧接着问同一句。引擎会把上一轮的前缀接着用，所以这一轮才是「纯生成」的速度。
+        PerfBench.Turn hot = PerfBench.turn(e, probe, PerfBench.PROMPT);
+        return PerfBench.report("手机端性能对照", params, cold, hot);
     }
 
     /**
@@ -1663,25 +1788,9 @@ public class Agent {
         return stripThink(out);
     }
 
-    /** 万一模型还是输出了思考块，去掉它只留最终答案。 */
+    /** 万一模型还是输出了思考块，去掉它只留最终答案。清洗规则统一放在 TextKit，界面和接口共用一套。 */
     private static String stripThink(String s) {
-        if (s == null) return "";
-        String open = "<" + "think" + ">";
-        String close = "<" + "/" + "think" + ">";
-        String t = s;
-        // 反复剥离：有些模型会连着开好几个思考块
-        for (int guard = 0; guard < 4; guard++) {
-            int a = t.indexOf(open);
-            if (a < 0) break;
-            int b = t.indexOf(close, a + open.length());
-            if (b < 0) {
-                // 思考块没有闭合：整段都当作思考内容丢掉
-                t = t.substring(0, a);
-                break;
-            }
-            t = t.substring(0, a) + t.substring(b + close.length());
-        }
-        return cleanEcho(t.trim());
+        return cleanEcho(TextKit.cleanModelOutput(s).trim());
     }
 
     /**

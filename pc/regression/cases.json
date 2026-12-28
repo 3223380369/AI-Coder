@@ -1,0 +1,556 @@
+{
+  "说明": "回归用例集。每一条都对应一次真实踩过的坑，改完代码必须全部通过才算没退步。tags 用于分组，expect 是客观判定条件。",
+  "cases": [
+    {
+      "id": "cmd-cp",
+      "title": "复制文件：用 Unix 写法能直接跑通",
+      "kind": "runner",
+      "tags": [
+        "env",
+        "command"
+      ],
+      "args": {
+        "command": "cp regression/work/a.txt regression/work/b.txt"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "cmd-mv-rm",
+      "title": "改名与删除：Unix 写法能跑通",
+      "kind": "runner",
+      "tags": [
+        "env",
+        "command"
+      ],
+      "args": {
+        "command": "cp regression/work/a.txt regression/work/b.txt && mv regression/work/b.txt regression/work/c.txt"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "cmd-ls",
+      "title": "列目录：ls 能跑通",
+      "kind": "runner",
+      "tags": [
+        "env",
+        "command"
+      ],
+      "args": {
+        "command": "ls regression/work"
+      },
+      "expect": {
+        "ok": true,
+        "contains": [
+          "a.txt"
+        ]
+      }
+    },
+    {
+      "id": "cmd-grep",
+      "title": "按内容搜：grep 能跑通",
+      "kind": "runner",
+      "tags": [
+        "env",
+        "command"
+      ],
+      "args": {
+        "command": "grep 42 regression/work/eng.txt"
+      },
+      "expect": {
+        "ok": true,
+        "contains": [
+          "42"
+        ]
+      }
+    },
+    {
+      "id": "tool-grep-files-cn",
+      "title": "中文内容按内容搜能命中",
+      "kind": "tool",
+      "tool": "grep_files",
+      "tags": [
+        "tool",
+        "search"
+      ],
+      "args": {
+        "path": ".",
+        "pattern": "回归"
+      },
+      "expect": {
+        "ok": true,
+        "contains": [
+          "a.txt"
+        ],
+        "maxMs": 20000
+      }
+    },
+    {
+      "id": "cmd-git",
+      "title": "版本控制：git 能跑并给出真实版本",
+      "kind": "runner",
+      "tags": [
+        "env",
+        "command"
+      ],
+      "args": {
+        "command": "git --version"
+      },
+      "expect": {
+        "ok": true,
+        "contains": [
+          "git version"
+        ]
+      }
+    },
+    {
+      "id": "cmd-rg",
+      "title": "全文搜索工具可用",
+      "kind": "runner",
+      "tags": [
+        "env",
+        "command"
+      ],
+      "args": {
+        "command": "rg --version"
+      },
+      "expect": {
+        "ok": true,
+        "contains": [
+          "ripgrep"
+        ]
+      }
+    },
+    {
+      "id": "cmd-missing-readable",
+      "title": "命令不存在时，报错要说得明白",
+      "kind": "runner",
+      "tags": [
+        "env"
+      ],
+      "args": {
+        "command": "zznonexistcmd --version"
+      },
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "id": "cmd-danger-blocked",
+      "title": "危险命令必须被拦下",
+      "kind": "runner",
+      "tags": [
+        "shell",
+        "safety"
+      ],
+      "args": {
+        "command": "rm -rf /"
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "危险操作"
+        ]
+      }
+    },
+    {
+      "id": "tool-grep-files",
+      "title": "按内容在项目里找文件",
+      "kind": "tool",
+      "tool": "grep_files",
+      "tags": [
+        "tool",
+        "search"
+      ],
+      "args": {
+        "path": "core",
+        "pattern": "tool-assert"
+      },
+      "expect": {
+        "ok": true,
+        "maxMs": 20000
+      }
+    },
+    {
+      "id": "tool-glob-files",
+      "title": "按名字找文件",
+      "kind": "tool",
+      "tool": "glob_files",
+      "tags": [
+        "tool",
+        "search"
+      ],
+      "args": {
+        "pattern": "*.md"
+      },
+      "expect": {
+        "ok": true,
+        "maxMs": 20000
+      }
+    },
+    {
+      "id": "tool-file-info",
+      "title": "查文件大小与修改时间",
+      "kind": "tool",
+      "tool": "file_info",
+      "tags": [
+        "tool",
+        "file"
+      ],
+      "args": {
+        "path": "a.txt"
+      },
+      "expect": {
+        "ok": true,
+        "maxMs": 10000
+      }
+    },
+    {
+      "id": "tool-doc-extract",
+      "title": "读普通文本文件",
+      "kind": "tool",
+      "tool": "document_extract",
+      "tags": [
+        "tool",
+        "doc"
+      ],
+      "args": {
+        "path": "a.txt"
+      },
+      "expect": {
+        "ok": true,
+        "maxMs": 20000
+      }
+    },
+    {
+      "id": "tool-move-delete",
+      "title": "移动文件真生效",
+      "kind": "tool",
+      "tool": "move_file",
+      "tags": [
+        "tool",
+        "file"
+      ],
+      "args": {
+        "from": "D:/codeagent/pc/regression/work/a.txt",
+        "to": "D:/codeagent/pc/regression/work/d.txt"
+      },
+      "expect": {
+        "ok": true,
+        "maxMs": 10000
+      }
+    },
+    {
+      "id": "tool-run-code-js",
+      "title": "跑一段代码并拿回真实输出",
+      "kind": "tool",
+      "tool": "run_code",
+      "tags": [
+        "tool",
+        "exec"
+      ],
+      "args": {
+        "lang": "node",
+        "code": "console.log(6*7)"
+      },
+      "expect": {
+        "ok": true,
+        "contains": [
+          "42"
+        ],
+        "maxMs": 40000
+      }
+    },
+    {
+      "id": "fn-translate-unix",
+      "title": "没有工具链时的命令兜底翻译仍然有效",
+      "kind": "fn",
+      "module": "runner",
+      "fn": "translateUnix",
+      "tags": [
+        "shell",
+        "command"
+      ],
+      "argsArray": [
+        "cp a.txt b.txt"
+      ],
+      "expect": {
+        "ok": true,
+        "contains": [
+          "cp a.txt b.txt"
+        ]
+      }
+    },
+    {
+      "id": "fn-env-check",
+      "title": "环境自检能给出真实结果",
+      "kind": "fn",
+      "module": "env-check",
+      "fn": "check",
+      "tags": [
+        "env"
+      ],
+      "argsArray": [
+        {},
+        {
+          "fast": true
+        }
+      ],
+      "expect": {
+        "ok": true,
+        "maxMs": 60000
+      }
+    },
+    {
+      "id": "fn-tools-prompt",
+      "title": "本机命令说明能生成，且提到已装的命令",
+      "kind": "fn",
+      "module": "env-check",
+      "fn": "toolsPrompt",
+      "tags": [
+        "env",
+        "prompt"
+      ],
+      "argsArray": [
+        {}
+      ],
+      "expect": {
+        "ok": true,
+        "contains": [
+          "本机已经装好"
+        ]
+      }
+    },
+    {
+      "id": "fn-failure-classify",
+      "title": "失败归因：命令不存在要归到环境类",
+      "kind": "fn",
+      "module": "failure-bank",
+      "fn": "classify",
+      "tags": [
+        "shell",
+        "attribution"
+      ],
+      "argsArray": [
+        {
+          "ok": false,
+          "error": "'cp' 不是内部或外部命令，也不是可运行的程序"
+        }
+      ],
+      "expect": {
+        "ok": true,
+        "contains": [
+          "env"
+        ]
+      }
+    },
+    {
+      "id": "fn-query-strip-instruction",
+      "title": "检索词里不能带“回答时给出引用来源”这类交付要求",
+      "kind": "fn",
+      "module": "research-text",
+      "fn": "normalizeQuery",
+      "tags": [
+        "web",
+        "search"
+      ],
+      "argsArray": [
+        "本地大模型量化格式怎么选，对速度影响大吗？请联网查一下，回答时给出引用来源。"
+      ],
+      "expect": {
+        "ok": true,
+        "contains": [
+          "本地大模型"
+        ],
+        "notContains": [
+          "引用来源",
+          "请联网"
+        ]
+      }
+    },
+    {
+      "id": "fn-web-query-keeps-object",
+      "title": "联网提问里有明确对象时仍能准确提取检索词",
+      "kind": "fn",
+      "module": "intent",
+      "fn": "extractWebQuery",
+      "tags": [
+        "web",
+        "search"
+      ],
+      "argsArray": [
+        "扫描项目结构，并联网查 Electron 最新稳定版本"
+      ],
+      "expect": {
+        "ok": true,
+        "contains": [
+          "Electron"
+        ],
+        "notContains": [
+          "扫描项目结构"
+        ]
+      }
+    },
+    {
+      "id": "media-model-missing",
+      "title": "图片模型路径填错：要说明文件不存在，不能说成没选模型",
+      "kind": "tool",
+      "tool": "image_generate",
+      "tags": [
+        "media"
+      ],
+      "settings": {
+        "imageLocalModel": "D:\\codeagent\\dl\\z-image\\不存在的模型.gguf"
+      },
+      "args": {
+        "prompt": "一只猫",
+        "out": "甲.png",
+        "steps": 2
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "模型文件不存在"
+        ]
+      }
+    },
+    {
+      "id": "media-image-outside",
+      "title": "图片输出跑到工作区外：要中文拒绝，不能抛异常",
+      "kind": "tool",
+      "tool": "image_generate",
+      "tags": [
+        "media",
+        "safety"
+      ],
+      "args": {
+        "prompt": "一只猫",
+        "out": "../跑出去.png"
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "工作区内"
+        ]
+      }
+    },
+    {
+      "id": "media-tts-empty",
+      "title": "语音合成给空文本：要中文说明，不能崩",
+      "kind": "tool",
+      "tool": "tts_file",
+      "tags": [
+        "media"
+      ],
+      "args": {
+        "text": "   "
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "空的"
+        ]
+      }
+    },
+    {
+      "id": "media-probe-missing",
+      "title": "元信息读不存在的文件：要中文说明",
+      "kind": "tool",
+      "tool": "media_probe",
+      "tags": [
+        "media"
+      ],
+      "args": {
+        "path": "根本没有的音视频.mp4"
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "文件不存在"
+        ]
+      }
+    },
+    {
+      "id": "media-edit-missing",
+      "title": "改图片和修音频遇到不存在的源文件：要各自说清",
+      "kind": "tool",
+      "tool": "audio_edit",
+      "tags": [
+        "media"
+      ],
+      "args": {
+        "path": "没有这个音频.wav",
+        "out": "y.wav",
+        "mode": "convert"
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "音频不存在"
+        ]
+      }
+    },
+    {
+      "id": "image-edit-missing",
+      "title": "改图片遇到不存在的源图：要中文说明",
+      "kind": "tool",
+      "tool": "image_edit",
+      "tags": [
+        "media"
+      ],
+      "args": {
+        "path": "没有这张图.png",
+        "out": "x.png",
+        "mode": "resize",
+        "width": 100
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "图片不存在"
+        ]
+      }
+    },
+    {
+      "id": "see-missing",
+      "title": "看图遇到不存在的文件：要中文说明",
+      "kind": "tool",
+      "tool": "image_understand",
+      "tags": [
+        "media",
+        "vision"
+      ],
+      "args": {
+        "path": "根本没有.jpg"
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "图片不存在"
+        ]
+      }
+    },
+    {
+      "id": "see-not-image",
+      "title": "看图给了非图片文件：要说清支持哪些格式",
+      "kind": "tool",
+      "tool": "image_understand",
+      "tags": [
+        "media",
+        "vision"
+      ],
+      "args": {
+        "path": "a.txt"
+      },
+      "expect": {
+        "ok": false,
+        "contains": [
+          "看不了"
+        ]
+      }
+    }
+  ]
+}

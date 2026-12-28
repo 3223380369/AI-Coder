@@ -58,9 +58,12 @@ public final class ModelCheck {
         long sizeMb = (f.exists() ? f.length() : 0) / (1024 * 1024);
 
         GgufMeta gm = GgufMeta.read(path);
-        // 已加载且确实是同一个文件时才信运行时数据，避免拿上一个模型的结构去评新模型
-        boolean loaded = ModelProfile.known && ModelProfile.sizeBytes > 0
-                && f.exists() && Math.abs(ModelProfile.sizeBytes - f.length()) < f.length() / 20;
+        // 已加载且确实是同一个文件时才信运行时数据，避免拿上一个模型的结构去评新模型。
+        // 先比路径（ModelProfile 现在会记下结构属于哪个文件），路径未知才退回体积±5% 的旧判据。
+        boolean loaded = ModelProfile.known && ModelProfile.sizeBytes > 0 && f.exists()
+                && (ModelProfile.path.length() > 0
+                        ? ModelProfile.path.equals(f.getAbsolutePath())
+                        : Math.abs(ModelProfile.sizeBytes - f.length()) < f.length() / 20);
         int layers = loaded ? ModelProfile.layers : gm.layers;
         int kv = loaded ? ModelProfile.kvBytesPerToken() : gm.kvBytesPerToken();
         int kvHeads = loaded ? ModelProfile.kvHeads : gm.kvHeads;
@@ -85,9 +88,11 @@ public final class ModelCheck {
         boolean mmMismatch = visionBound && mmFam.length() > 0 && mainFam.length() > 0 && !mmFam.equals(mainFam);
         boolean mm = tplMulti || visionBound;
 
-        int nCtx = p.i(Prefs.K_CTX, 0);
-        int nThreads = p.i(Prefs.K_THREADS, 0);
+        // 两个默认值必须和真实运行值一致：以前这里默认 0，设置页会出现「上下文 0 / 0 线程」，
+        // 而实际跑的是 8192 和半个核数，等于给用户看了一组假的运行参数。
         DeviceProfile dp = new DeviceProfile(ctx);
+        int nCtx = p.i(Prefs.K_CTX, Prefs.DEF_CTX);
+        int nThreads = p.i(Prefs.K_THREADS, Math.max(2, dp.cores / 2));
         int kvMb = kv > 0 ? (int) ((long) kv * Math.max(1, nCtx) / (1024 * 1024)) : 0;
         int maxCtx = ctxCap(dp.availMb, dp.totalMb, sizeMb, kv, nativeCtx);
         int ctxFloor = 8192;
@@ -211,12 +216,12 @@ public final class ModelCheck {
     /** 启动时按「真实模型结构 + 当前可用内存」把上下文收口，避免自动匹配把 4G 权重的模型顶到 16k。 */
     public static int clampCtx(Context ctx, Prefs p) {
         String path = p.modelPath();
-        if (path == null || path.length() == 0) return p.i(Prefs.K_CTX, 4096);
+        if (path == null || path.length() == 0) return p.i(Prefs.K_CTX, Prefs.DEF_CTX);
         File f = new File(path);
         GgufMeta gm = GgufMeta.read(path);
-        if (!gm.ok) return p.i(Prefs.K_CTX, 4096);
+        if (!gm.ok) return p.i(Prefs.K_CTX, Prefs.DEF_CTX);
         DeviceProfile dp = new DeviceProfile(ctx);
-        int cur = p.i(Prefs.K_CTX, 4096);
+        int cur = p.i(Prefs.K_CTX, Prefs.DEF_CTX);
         int cap = ctxCap(dp.availMb, dp.totalMb, f.length() / (1024 * 1024), gm.kvBytesPerToken(), gm.ctxTrain);
         if (cap <= 0 || cur <= cap) return cur;
         int[] ladder = {2048, 3072, 4096, 6144, 8192, 12288, 16384, 20480, 24576, 32768};
@@ -224,11 +229,13 @@ public final class ModelCheck {
         for (int v : ladder) {
             if (v <= cap) pick = v;
         }
-        p.setI(Prefs.K_CTX, pick);
+        // 不再偷偷改用户的上下文设置。参数是用户自己定的，这里只算出一个「撑得住」的建议值，
+        // 记一条日志，设置页会照着这条提示把按钮亮出来让人自己决定。
         App.append("debug_pipeline.txt", "[上下文] " + new File(path).getName() + " 权重 "
                 + (f.length() / (1024 * 1024)) + "MB · KV " + (gm.kvBytesPerToken() / 1024)
-                + "KB/token · 可用 " + dp.availMb + "MB → 最多 " + cap + "，从 " + cur + " 收到 " + pick);
-        return pick;
+                + "KB/token · 可用 " + dp.availMb + "MB → 这份内存最多 " + cap
+                + "，当前设置 " + cur + "（超出，建议降到 " + pick + "，未自动修改）");
+        return cur;
     }
 
     private static Cand thisCand(String name, long sizeMb, int layers, int kv, int nativeCtx,
@@ -263,25 +270,40 @@ public final class ModelCheck {
 
     /** 同目录里挑一个比当前分数更高、且按 8192 上下文装得下的模型。 */
     private static String betterThan(Context ctx, long availMb, Cand cur) {
-        File dir = new File(ctx.getFilesDir(), "models");
-        File[] fs = dir.listFiles();
-        if (fs == null) return null;
+        // 以前只看 filesDir/models 一层、最多 8 个候选，模型放在子目录或超过 8 个就永远「没有更合适的」。
+        // 现在递归扫（和模型管理页一致），候选不写死个数，只给一个读头部的时间预算，避免卡界面。
+        List<File> all = new ArrayList<File>();
+        for (File d : ModelDir.all(ctx)) collectModels(d, 0, all);
         List<Cand> list = new ArrayList<Cand>();
-        for (File f : fs) {
-            if (!f.isFile() || !f.getName().toLowerCase(java.util.Locale.US).endsWith(".gguf")) continue;
-            String low = f.getName().toLowerCase(java.util.Locale.US);
-            if (low.startsWith("mmproj")) continue;
+        List<File> pre = new ArrayList<File>();
+        for (File f : all) {
             if (f.getName().equals(cur.name)) continue;
+            pre.add(f);
+        }
+        final long aim = availMb;
+        java.util.Collections.sort(pre, new java.util.Comparator<File>() {
+            public int compare(File a, File b) {
+                long da = Math.abs(a.length() / (1024 * 1024) - aim);
+                long db = Math.abs(b.length() / (1024 * 1024) - aim);
+                return Long.compare(da, db);
+            }
+        });
+        final long budgetMs = 2500;
+        long t0 = System.currentTimeMillis();
+        int read = 0;
+        for (File f : pre) {
+            if (++read > 4 && System.currentTimeMillis() - t0 > budgetMs) break;
             GgufMeta m = GgufMeta.read(f.getAbsolutePath());
             if (!m.ok) continue;
             String tp = m.templateKind;
             boolean mm = m.multimodal;
+            String low = f.getName().toLowerCase(java.util.Locale.US);
             boolean coder = low.contains("coder") || low.contains("code") || low.contains("deepseek");
             int mb = m.sizeMb();
             int kv = m.kvBytesPerToken();
             int wantCtx = 8192;
             if (m.ctxTrain > 0 && m.ctxTrain < wantCtx) wantCtx = m.ctxTrain;
-            int s = quickScore(mb, m.layers, wantCtx, m.ctxTrain, tp, mm, coder, availMb);
+            int s = quickScore(mb, m.layers, wantCtx, m.ctxTrain, tp, mm, coder, availMb, kv);
             Cand c = new Cand();
             c.name = f.getName();
             c.mb = mb;
@@ -315,18 +337,39 @@ public final class ModelCheck {
         return sb.toString();
     }
 
+    /** 递归收集 models 目录下的候选权重（跳过投影器 / 向量 / whisper），深度与模型管理页一致。 */
+    private static void collectModels(File dir, int depth, List<File> out) {
+        if (dir == null || depth > 6) return;
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            if (f.isDirectory()) {
+                collectModels(f, depth + 1, out);
+                continue;
+            }
+            String low = f.getName().toLowerCase(java.util.Locale.US);
+            if (!low.endsWith(".gguf")) continue;
+            if (low.startsWith("mmproj") || low.contains("mmproj")) continue;
+            if (low.contains("embed") || low.contains("bge") || low.contains("gte")
+                    || low.contains("m3e") || low.contains("text2vec") || low.contains("whisper")) continue;
+            out.add(f);
+        }
+    }
+
     /** 候选用同一套口径快速打分（不依赖 UI 文案）。 */
     private static int quickScore(int mb, int layers, int ctx, int nativeCtx, String tpl,
-                                  boolean mm, boolean coder, long availMb) {
+                                  boolean mm, boolean coder, long availMb, int kvBytes) {
         if (layers <= 0) return 1;
         int s = 3;
         if (mm) s -= 1;
         if (nativeCtx > 0 && nativeCtx < 8192) s -= 1;
         if (mb < 1500) s -= 1;
-        if (mb >= 2500) s += 0;
         if ("none".equals(tpl)) s -= 1;
         if (coder) s += 1;
-        if (mb > availMb) s -= 1;
+        // 权重之外还要算这 8192 上下文的 KV：以前只拿权重和可用内存比，
+        // 结果是「权重装得下但一开长上下文就 OOM」的模型也被推荐。
+        long kvMb = kvBytes > 0 ? (long) kvBytes * Math.max(1, ctx) / (1024 * 1024) : 0;
+        if (mb + kvMb > availMb) s -= 1;
         if (s < 1) s = 1;
         if (s > 5) s = 5;
         return s;

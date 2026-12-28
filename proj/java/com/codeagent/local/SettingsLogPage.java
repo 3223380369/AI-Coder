@@ -26,6 +26,9 @@ final class SettingsLogPage {
         void clearLogs();
 
         void onLogsCleared();
+
+        /** 共存压测：能真跑的两路真跑，吃原生库的三路只算准入账。 */
+        void runMemStress();
     }
 
     private final Context ctx;
@@ -150,6 +153,25 @@ final class SettingsLogPage {
             }
         }));
         body.addView(logRow5);
+        LinearLayout logRowLoad = new LinearLayout(ctx);
+        logRowLoad.setOrientation(LinearLayout.HORIZONTAL);
+        logRowLoad.addView(ui.button("加载诊断", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.showLog(LoadDiag.LOG);
+            }
+        }));
+        logRowLoad.addView(ui.button("模型校验", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.showLog(ModelIntegrity.LOG);
+            }
+        }));
+        body.addView(logRowLoad);
+        body.addView(ui.hint("「加载诊断」记的是模型加载这件事本身：失败原因分类（文件缺失 / 权限 / 文件损坏 / 校验不符 / 内存不够 / 推理库不支持 / 超时）、"
+                + "每个参数「请求 → 生效 → 来源」，以及一条你自己能做的修复动作。加载没成功时先看这里。"));
+        body.addView(ui.hint("「模型校验」记的是每次下载/导入/加载时对清单的结果：登记了什么、和清单差在哪。"
+                + "换过模型文件后，去「模型与推理 → 重新校验」按新文件重新登记。"));
 
         body.addView(ui.groupLabel("本机自检（不需要模型）"));
         body.addView(ui.hint("点一下就在手机上真跑：账本读写/预算复位、锚定分词、DDG 解包与可达性、"
@@ -197,6 +219,25 @@ final class SettingsLogPage {
             }
         }));
         body.addView(row6);
+        body.addView(ui.groupLabel("共存压测（内存压力下谁先撑不住）"));
+        body.addView(ui.hint("语音合成 + 音乐合成会当场真跑一遍（这两路不依赖原生库，任何机器都能跑）；"
+                + "聊天 / 语音识别 / 本地图片生成要 arm64 原生库，这里只按真实文件与现有公式算出「起它要多少内存」，"
+                + "再和当前可用内存对账，说清还能不能再起一路、真不够时先退谁。"));
+        LinearLayout rowStress = new LinearLayout(ctx);
+        rowStress.setOrientation(LinearLayout.HORIZONTAL);
+        rowStress.addView(ui.button("跑一次共存压测", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.runMemStress();
+            }
+        }));
+        rowStress.addView(ui.button("压测记录", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.showLog(MemStress.LOG);
+            }
+        }));
+        body.addView(rowStress);
         selfCheckOut = ui.hint("还没跑。");
         selfCheckOut.setTextSize(12f);
         body.addView(selfCheckOut);

@@ -23,6 +23,14 @@ public class ToolEdit implements Tool {
                 + "old 必须与文件里的原文完全一致且只出现一次，只改一小段时用它，别整文件重写";
     }
 
+    public int level() {
+        return 2;
+    }
+
+    public String group() {
+        return "文件";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         File f = c.path(arg);
         if (f == null) return "[工具结果 · EDIT]\n路径不合法（不能为空、不能带 .. 或盘符）：" + arg;

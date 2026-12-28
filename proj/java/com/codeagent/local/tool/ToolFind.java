@@ -20,12 +20,20 @@ public class ToolFind implements Tool {
                 + "要在指定子目录里找就写 <<FIND: *.py in src>>";
     }
 
+    public int level() {
+        return 1;
+    }
+
+    public String group() {
+        return "文件";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         String q = arg == null ? "" : arg.trim();
         if (q.length() == 0) return "[工具结果 · FIND]\n要给出要找的名字，例如 <<FIND: *.py>>";
 
         String dir = "";
-        int at = q.toLowerCase().lastIndexOf(" in ");
+        int at = q.toLowerCase(java.util.Locale.US).lastIndexOf(" in ");
         if (at > 0) {
             dir = q.substring(at + 4).trim();
             q = q.substring(0, at).trim();
@@ -38,7 +46,7 @@ public class ToolFind implements Tool {
 
         boolean wild = q.indexOf('*') >= 0 || q.indexOf('?') >= 0;
         Pattern p = wild ? Tools.glob(q) : null;
-        String needle = q.toLowerCase();
+        String needle = q.toLowerCase(java.util.Locale.US);
 
         List<File> all = c.files(14);
         StringBuilder sb = new StringBuilder();
@@ -51,11 +59,12 @@ public class ToolFind implements Tool {
             } catch (Throwable t) {
                 continue;
             }
-            if (!pth.startsWith(basePath)) continue;
+            // 前缀比较必须带上分隔符：只看 startsWith，工作区里的 src 目录会把 src2 的文件也算进来
+            if (!pth.equals(basePath) && !pth.startsWith(basePath + File.separator)) continue;
             String rel = c.rel(f);
             String name = f.getName();
             boolean hit = p != null ? (p.matcher(name).matches() || p.matcher(rel).matches())
-                    : name.toLowerCase().contains(needle);
+                    : name.toLowerCase(java.util.Locale.US).contains(needle);
             if (!hit) continue;
             if (n < 200) {
                 sb.append("· ").append(rel).append("（").append(human(f.length())).append("）\n");

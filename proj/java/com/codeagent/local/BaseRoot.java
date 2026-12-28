@@ -25,6 +25,22 @@ public class BaseRoot {
     public static final String DIR_NAME = "rootfs-ubuntu";
     public static final String URL_DEFAULT =
             "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-arm64.tar.gz";
+    public static final String URL_AMD64 =
+            "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-amd64.tar.gz";
+
+    /**
+     * 按本机架构给默认下载地址：双 ABI 包里两套 proot 都带了，底座也得配对，
+     * 否则在 x86_64 模拟器上下 arm64 的 Ubuntu 底座，解压完整套都跑不起来。
+     */
+    public static String defaultUrl() {
+        try {
+            String[] abis = android.os.Build.SUPPORTED_ABIS;
+            String a = (abis != null && abis.length > 0 && abis[0] != null) ? abis[0] : "";
+            if (a.startsWith("x86")) return URL_AMD64;
+        } catch (Throwable ignored) {
+        }
+        return URL_DEFAULT;
+    }
 
     public interface Progress {
         /** stage：给用户看的中文阶段说明；total<=0 表示未知总长。 */
@@ -66,10 +82,20 @@ public class BaseRoot {
         File[] fs = d.listFiles();
         if (fs == null) return 0;
         java.util.ArrayDeque<File> q = new java.util.ArrayDeque<File>();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
         for (File f : fs) q.add(f);
+        // 底座里全是 proot 的软链接，有链接指回上层目录时这种遍历会永远跑不完。
+        // 用真实路径去重，再兜一个总数上限，遇到异常目录也能收手。
+        int guard = 0;
         while (!q.isEmpty()) {
+            if (++guard > 200000) break;
             File f = q.poll();
             if (f.isDirectory()) {
+                try {
+                    if (!seen.add(f.getCanonicalPath())) continue;
+                } catch (Throwable t) {
+                    continue;
+                }
                 File[] kids = f.listFiles();
                 if (kids != null) for (File k : kids) q.add(k);
             } else {
@@ -92,26 +118,42 @@ public class BaseRoot {
             throw new Exception("存储空间不足：至少还要 300 MB 可用，现在只剩 " + (free / 1048576) + " MB");
         }
 
-        download(c, tar, url == null || url.trim().length() == 0 ? URL_DEFAULT : url.trim(), p);
+        download(c, tar, url == null || url.trim().length() == 0 ? defaultUrl() : url.trim(), p);
 
         if (p != null) p.on("正在解压（这一步最慢，别退出）…", -1, -1);
-        if (dir.exists()) deleteTree(dir);
-        dir.mkdirs();
-        InputStream in = new GZIPInputStream(new java.io.FileInputStream(tar), 65536);
+        // 不能"先删旧的再解新的"：解压中途失败（断网、空间不够、tar 坏）就把用户原来能用的底座
+        // 一起弄没了。改成解到同级的临时目录，校验通过后再原子换位，失败只清临时目录。
+        File staging = new File(parent, DIR_NAME + ".new");
+        if (staging.exists()) deleteTree(staging);
+        staging.mkdirs();
+        InputStream in = new java.io.BufferedInputStream(new java.io.FileInputStream(tar), 65536);
         try {
-            Sandbox.extractTarGz(in, dir);
+            Sandbox.extractTarGz(in, staging);
         } finally {
             try {
                 in.close();
             } catch (Throwable ignored) {
             }
         }
-        Sandbox.chmodTree(dir);
-        initRoot(dir);
-        if (!looksUsable(dir)) {
-            deleteTree(dir);
-            throw new Exception("解压后没找到可用的 shell 或 apt，判为失败，已清掉半成品（可再试一次）");
+        Sandbox.chmodTree(staging);
+        initRoot(staging);
+        if (!looksUsable(staging)) {
+            deleteTree(staging);
+            throw new Exception("解压后没找到可用的 shell 或 apt，判为失败，已清掉这次的半成品（原有底座没动，可再试一次）");
         }
+        // 校验通过才换位：旧目录改名留底 → 新的就位 → 删掉旧的
+        File old = new File(parent, DIR_NAME + ".old");
+        if (old.exists()) deleteTree(old);
+        if (dir.exists() && !dir.renameTo(old)) {
+            deleteTree(staging);
+            throw new Exception("旧底座改名失败（可能有进程占着），这次不改动它，请稍后重试");
+        }
+        if (!staging.renameTo(dir)) {
+            if (old.exists()) old.renameTo(dir);   // 换位失败就把旧的放回去
+            deleteTree(staging);
+            throw new Exception("新底座就位失败，已恢复原底座");
+        }
+        if (old.exists()) deleteTree(old);
         // 装好就删掉压缩包，省一份空间；下次重装再下。
         try {
             tar.delete();
@@ -136,7 +178,23 @@ public class BaseRoot {
             if (code == 206) {
                 String cr = conn.getHeaderField("Content-Range");
                 total = parseTotal(cr, have);
+                // 服务器说「从 have 开始没内容了」：说明本地这份已经下全，只是还没解压。
+                // 以前这种情况会拿到 0 字节然后判「下载不完整」，怎么点都装不上。
+                if (total > 0 && have >= total) {
+                    if (p != null) p.on("压缩包已完整（" + (have / 1048576) + " MB），直接解压", have, have);
+                    return;
+                }
                 append = true;
+            } else if (code == 416) {
+                // 本地这份已经等于或超过服务器上的长度（上次下完没解压，再点一次就会拿到 416）。
+                // 以前直接判「下载失败：服务器返回 416」，用户永远装不上。
+                if (have > 10L * 1024 * 1024) {
+                    if (p != null) p.on("压缩包已在本地（" + (have / 1048576) + " MB），直接解压", have, have);
+                    return;
+                }
+                // 本地那份是坏的（比服务器还大），删掉重下
+                tar.delete();
+                throw new Exception("本地压缩包异常，已删除，请再点一次重新下载");
             } else if (code == 200) {
                 have = 0;
                 total = conn.getContentLength();
@@ -175,6 +233,12 @@ public class BaseRoot {
             if (size < 10L * 1024 * 1024) {
                 throw new Exception("下载不完整（只有 " + (size / 1048576) + " MB），再点一次会从断点接着下");
             }
+            // 拿到服务器声明的总长就按它验收：断在 99% 的包大小也过 10MB 门槛，
+            // 不比对总长会把它当完整包去解压，最后在 tar 里报一坨莫名其妙的错。
+            if (total > 0 && size < total) {
+                throw new Exception("下载没下完（" + (size / 1048576) + " / " + (total / 1048576)
+                        + " MB），再点一次会从断点接着下");
+            }
             if (p != null) p.on("下载完成", size, size);
         } finally {
             if (conn != null) conn.disconnect();
@@ -209,15 +273,49 @@ public class BaseRoot {
         // 24.04 的 base 用 deb822 格式（ubuntu.sources）；这里统一改写成传统源，兼容性最好。
         File deb822 = new File(dir, "etc/apt/sources.list.d/ubuntu.sources");
         if (deb822.exists()) deb822.delete();
-        writeFile(new File(dir, "etc/apt/sources.list"),
-                "deb http://ports.ubuntu.com/ubuntu-ports noble main restricted universe multiverse\n"
-                        + "deb http://ports.ubuntu.com/ubuntu-ports noble-updates main restricted universe multiverse\n"
-                        + "deb http://ports.ubuntu.com/ubuntu-ports noble-security main restricted universe multiverse\n");
+        writeAptSources(dir, false);
         File profile = new File(dir, "etc/profile");
         writeFile(profile, "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
                 + "export HOME=/root\n");
         File marker = new File(dir, ".ok3");
         writeFile(marker, "ok");
+    }
+
+    /** 本机是不是 x86（模拟器 / 少数平板）。x86 必须用 archive.ubuntu.com，ports 上没有 amd64 索引。 */
+    public static boolean isX86() {
+        try {
+            String[] abis = android.os.Build.SUPPORTED_ABIS;
+            String a = (abis != null && abis.length > 0 && abis[0] != null) ? abis[0] : "";
+            return a.startsWith("x86");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * 写 apt 源。这里以前是写死 ports.ubuntu.com/ubuntu-ports 的，两个坑：
+     * 1）端口站只有 arm 系（arm64/armhf/riscv64），x86 上 apt-get update 全 404，
+     *    接着 apt-get install python3 就报 "Unable to locate package python3"——看起来像"装不了 python3"，
+     *    实际是源地址和架构不匹配；
+     * 2）ports.ubuntu.com 在国内直连慢，30 秒超时是常态，用户会以为卡死。
+     * 所以默认走国内镜像（arm 用 ubuntu-ports，x86 用 ubuntu），失败再由调用方切官方源兜底。
+     */
+    public static void writeAptSources(File dir, boolean officialFallback) throws Exception {
+        boolean x86 = isX86();
+        String host;
+        if (officialFallback) {
+            host = x86 ? "http://archive.ubuntu.com/ubuntu" : "http://ports.ubuntu.com/ubuntu-ports";
+        } else {
+            host = x86 ? "http://mirrors.aliyun.com/ubuntu" : "http://mirrors.aliyun.com/ubuntu-ports";
+        }
+        File f = new File(dir, "etc/apt/sources.list");
+        writeFile(f, "deb " + host + " noble main restricted universe multiverse\n"
+                + "deb " + host + " noble-updates main restricted universe multiverse\n"
+                + "deb " + host + " noble-security main restricted universe multiverse\n");
+        // 源文件换过，apt 的缓存索引必须作废，否则还会拿旧源的结果
+        deleteTree(new File(dir, "var/lib/apt/lists"));
+        new File(dir, "var/lib/apt/lists/partial").mkdirs();
+        new File(dir, "var/cache/apt/archives/partial").mkdirs();
     }
 
     /** DNS：24.04 的 base 里 resolv.conf 是指向 /run/systemd/... 的符号链接，直接写会写到不存在的位置，先删链接。 */

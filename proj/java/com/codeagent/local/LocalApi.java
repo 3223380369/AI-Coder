@@ -176,7 +176,11 @@ public class LocalApi {
                 throw new HttpServer.ApiError("NO_MODEL", 404, "没有选中的模型文件");
             }
             if (!engine.isLoaded() || !path.equals(host.loadedPath())) {
-                engine.unload();
+                // 换模型前必须先真卸掉；卸不掉（另一路还在生成）就如实报忙，
+                // 绝不能在半旧半新的状态上直接 load。
+                if (!engine.unload()) {
+                    throw new HttpServer.ApiError("BUSY", 503, "引擎还在生成，换模型这次没做成，稍后再试");
+                }
                 host.loadedPath("");
                 long needMb = Math.max(300, new File(path).length() / (1024 * 1024)
                         + (long) prefs.i(Prefs.K_CTX, Prefs.DEF_CTX) / 1024 * 24);
@@ -185,8 +189,18 @@ public class LocalApi {
                     throw new HttpServer.ApiError("OOM", 507,
                             "可用内存 " + avail + "MB，装不下约 " + needMb + "MB（权重+KV）");
                 }
+                // 界面走的那条加载链路会对清单；接口这条路同一个引擎、同一份文件，也要对一遍，
+                // 否则从这里进来就能绕开校验。
+                ModelIntegrity.Status ms = ModelIntegrity.check(new File(path));
+                if (ms.blocked()) {
+                    throw new HttpServer.ApiError("CHECKSUM", 422, ms.text().replace('\n', ' '));
+                }
                 if (!engine.load(path, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX), prefs.i(Prefs.K_THREADS, 6))) {
-                    throw new HttpServer.ApiError("LOAD_FAIL", 500, "模型加载失败：" + engine.getLastError());
+                    // 接口这条路的失败也进同一份加载诊断：不然只有界面走的那次有记录，用 API 调用时查不到原因
+                    int ctxWant = prefs.i(Prefs.K_CTX, Prefs.DEF_CTX);
+                    String diag = LoadDiag.recordFailed(a, path, ctxWant, prefs.i(Prefs.K_THREADS, 6),
+                            0, 0, 0, engine.getLastError());
+                    throw new HttpServer.ApiError("LOAD_FAIL", 500, diag.replace('\n', ' '));
                 }
                 host.loadedPath(path);
                 host.httpLoadedOnly(true);
@@ -222,7 +236,7 @@ public class LocalApi {
                 throw new HttpServer.ApiError("TIMEOUT", 504,
                         "生成超时（" + (capMs / 1000) + " 秒），已取消；部分内容没有返回");
             }
-            return out == null ? "" : out;
+            return out == null ? "" : TextKit.cleanModelOutput(out);
         }
     }
 
@@ -235,7 +249,11 @@ public class LocalApi {
         synchronized (lock) {
             if (!host.httpLoadedOnly() || !engine.isLoaded()) return false;
             String name = host.loadedPath();
-            engine.unload();
+            if (!engine.unload()) {
+                // 还有一路在生成：这次不卸，等下一轮看门狗再试，别把状态改乱
+                App.append("debug_http.txt", "[HTTP] 空闲卸载跳过：引擎仍在生成");
+                return false;
+            }
             host.loadedPath("");
             host.httpLoadedOnly(false);
             App.append("debug_http.txt", "[HTTP] 空闲卸载：" + name);

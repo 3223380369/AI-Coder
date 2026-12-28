@@ -1,0 +1,657 @@
+package com.codeagent.local;
+
+import android.content.Context;
+import android.util.DisplayMetrics;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.nio.charset.Charset;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
+
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+
+public final class Util {
+
+    public static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
+
+    private Util() {
+    }
+
+    public static int dp(Context c, float v) {
+        if (c == null) return (int) v;
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        return (int) (v * dm.density + 0.5f);
+    }
+
+    public static String humanSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0);
+        return String.format(java.util.Locale.US, "%.2f GB", bytes / 1073741824.0);
+    }
+
+    public static String truncate(String s, int max) {
+        if (s == null) return "";
+        if (s.length() <= max) return s;
+        return s.substring(0, max) + "\n…（已截断）";
+    }
+
+    // ---------------------------------------------------------------- file io
+
+    public static String readText(File f) {
+        if (f == null || !f.exists()) return "";
+        try (FileInputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), Charset.forName("UTF-8"));
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    public static boolean writeText(File f, String text) {
+        try {
+            File p = f.getParentFile();
+            if (p != null && !p.exists()) p.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                out.write(text.getBytes(Charset.forName("UTF-8")));
+                out.flush();
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ 代理
+    // 手机网络把绝大多数域名掐断时，唯一自救办法是走代理（Clash/v2ray 的本地 HTTP 口）。
+    // 这里自己实现最小可用的一套：普通请求走 java.net.Proxy；手写 socket 那条路走 CONNECT 隧道。
+    private static volatile String proxyHost = "";
+    private static volatile int proxyPort = 0;
+
+    public static void configureProxy(String hp) {
+        proxyHost = "";
+        proxyPort = 0;
+        if (hp == null) return;
+        String s = hp.trim();
+        if (s.length() == 0) return;
+        s = s.replace("http://", "").replace("https://", "").replace("socks5://", "").replace("socks://", "");
+        int i = s.lastIndexOf(':');
+        if (i <= 0) return;
+        try {
+            String h = s.substring(0, i).trim();
+            int p = Integer.parseInt(s.substring(i + 1).trim());
+            if (h.length() > 0 && p > 0 && p < 65536) {
+                proxyHost = h;
+                proxyPort = p;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean proxyOn() {
+        return proxyHost.length() > 0 && proxyPort > 0;
+    }
+
+    /** 自动探测本机常见代理口（Clash/v2ray 默认 7890/7891/10808…），探到就返回 "host:port"。 */
+    public static String detectProxy() {
+        int[] ports = {7890, 7891, 7892, 1080, 10808, 10809, 8080, 8888, 2080};
+        for (int p : ports) {
+            try {
+                Socket s = new Socket();
+                s.connect(new InetSocketAddress("127.0.0.1", p), 700);
+                s.close();
+                return "127.0.0.1:" + p;
+            } catch (Throwable ignored) {
+            }
+        }
+        return "";
+    }
+
+    public static String proxyDesc() {
+        return proxyOn() ? (proxyHost + ":" + proxyPort) : "";
+    }
+
+    /** 开一个到目标的 socket：配了代理就先对代理发 CONNECT 建隧道。 */
+    private static Socket openRaw(String host, int port, int timeoutMs) throws Exception {
+        if (!proxyOn()) {
+            Socket s = new Socket();
+            s.connect(new InetSocketAddress(host, port), timeoutMs);
+            return s;
+        }
+        Socket s = new Socket();
+        s.connect(new InetSocketAddress(proxyHost, proxyPort), timeoutMs);
+        s.setSoTimeout(timeoutMs);
+        String req = "CONNECT " + host + ":" + port + " HTTP/1.1\r\n"
+                + "Host: " + host + ":" + port + "\r\n\r\n";
+        OutputStream os = s.getOutputStream();
+        os.write(req.getBytes(Charset.forName("UTF-8")));
+        os.flush();
+        // 读代理回的第一行：HTTP/1.1 200 Connection established
+        StringBuilder head = new StringBuilder();
+        InputStream is = s.getInputStream();
+        int c;
+        while ((c = is.read()) >= 0) {
+            head.append((char) c);
+            if (head.length() >= 4 && head.substring(head.length() - 4).equals("\r\n\r\n")) break;
+            if (head.length() > 400) break;
+        }
+        if (!head.toString().startsWith("HTTP/1.1 200") && !head.toString().startsWith("HTTP/1.0 200")) {
+            try {
+                s.close();
+            } catch (Throwable ignored) {
+            }
+            throw new java.net.ConnectException("代理拒绝 CONNECT：" + Util.truncate(head.toString(), 80));
+        }
+        return s;
+    }
+
+    // ------------------------------------------------------------------ http
+
+    // 站点熔断表：手机网络常把某些域名（非 Bing）的 TLS 全部掐断，表现是
+    // SSLHandshakeException / 连接超时，每次都要白等 10 秒。某个域名一旦失败，
+    // 5 分钟内不再尝试，把时间省给还能通的站点。熔断纯属“本轮运行时”状态，
+    // 手机网络恢复（或换网络）后自动过期，不会永久封死。
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> DEAD_HOSTS =
+            new java.util.concurrent.ConcurrentHashMap<String, Long>();
+    private static final long DEAD_COOLDOWN_MS = 5 * 60 * 1000L;
+
+    public static String hostOf(String url) {
+        try {
+            return new URL(url).getHost().toLowerCase(java.util.Locale.US);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    public static boolean hostDead(String url) {
+        String h = hostOf(url);
+        if (h.length() == 0) return false;
+        Long t = DEAD_HOSTS.get(h);
+        if (t == null) return false;
+        if (System.currentTimeMillis() - t > DEAD_COOLDOWN_MS) {
+            DEAD_HOSTS.remove(h);
+            return false;
+        }
+        return true;
+    }
+
+    public static void markHostDead(String url) {        String h = hostOf(url);
+        if (h.length() == 0) return;
+        DEAD_HOSTS.put(h, System.currentTimeMillis());
+    }
+
+    /** 诊断要把每条都真测一遍：先清空熔断表，否则会看到一堆「通 0 字 0ms」的假结果。 */
+    public static void clearDead() {
+        DEAD_HOSTS.clear();
+    }
+
+    public static int deadHostCount() {
+        long now = System.currentTimeMillis();
+        int n = 0;
+        for (Long t : DEAD_HOSTS.values()) if (now - t <= DEAD_COOLDOWN_MS) n++;
+        return n;
+    }
+
+    public static String httpGet(String url, Map<String, String> headers, int timeoutMs, int maxBytes)
+            throws Exception {
+        if (hostDead(url)) return null;
+        return httpRequest(url, "GET", headers, null, timeoutMs, maxBytes);
+    }
+
+    /**
+     * 用 DNS-over-HTTPS 把域名解析成真实 IP。
+     *
+     * 有些手机（含本地「预测 DNS」和运营商拦截）会把域名解析到 198.18.x.x 这类假地址，
+     * 连过去直接 connection closed，表现就是 SSLHandshakeException —— 明明电脑能打开。
+     * 走 DoH 绕开系统 DNS，才能拿到真地址。
+     */
+    public static String dohResolve(String host) {
+        if (host == null || host.length() == 0) return null;
+        String[] urls = {
+                "https://dns.alidns.com/resolve?name=" + urlEncode(host) + "&type=A",
+                "https://1.1.1.1/dns-query?name=" + urlEncode(host) + "&type=A",
+                "https://dns.google/resolve?name=" + urlEncode(host) + "&type=A",
+        };
+        for (String u : urls) {
+            try {
+                Map<String, String> h = new java.util.HashMap<String, String>();
+                h.put("Accept", "application/dns-json");
+                String body = httpGet(u, h, 8000, 65536);
+                if (body == null) continue;
+                // 阿里 DoH 的格式是 {"type":1,"data":"151.101.0.223"}，Cloudflare/Google 是 {"ip":"…"}
+                Matcher m = Pattern.compile("\"ip\"\\s*:\\s*\"([0-9a-fA-F.:]+)\"").matcher(body);
+                if (m.find()) return m.group(1);
+                Matcher m2 = Pattern.compile("\"data\"\\s*:\\s*\"(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})\"")
+                        .matcher(body);
+                if (m2.find()) return m2.group(1);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 先自己解析出 IP，再用这个 IP 建 TLS 连接，SNI 仍然填真实域名。
+     * 系统 DNS 被污染 / 被劫持时，这是唯一还能抓到正文的路。
+     */
+    public static String httpGetPinned(String urlStr, String ip, Map<String, String> headers,
+                                       int timeoutMs, int maxBytes) throws Exception {
+        if (hostDead(urlStr)) return null;
+        try {
+            return pinned(urlStr, ip, headers, timeoutMs, maxBytes);
+        } catch (Exception e) {
+            // TLS 被掐断 / 连接超时 → 判定这个域名在这段时间不可用
+            if (e instanceof javax.net.ssl.SSLException || e instanceof SocketTimeoutException
+                    || e instanceof java.net.ConnectException) {
+                markHostDead(urlStr);
+            }
+            throw e;
+        }
+    }
+
+    private static String pinned(String urlStr, String ip, Map<String, String> headers,
+                                 int timeoutMs, int maxBytes) throws Exception {
+        URL u = new URL(urlStr);
+        String host = u.getHost();
+        boolean https = "https".equalsIgnoreCase(u.getProtocol());
+        int port = u.getPort() > 0 ? u.getPort() : (https ? 443 : 80);
+        String path = u.getFile();
+        if (path.length() == 0) path = "/";
+
+        // 配了代理就走代理的 CONNECT 隧道（这时 ip 参数没意义，直接用域名）；
+        // 没配代理才用「自己解析出的 IP + 真实 SNI」这条抢修路线。
+        Socket raw = proxyOn() ? openRaw(host, port, timeoutMs) : new Socket();
+        if (!proxyOn()) {
+            raw.connect(new InetSocketAddress(ip, port), timeoutMs);
+        }
+        raw.setSoTimeout(timeoutMs);
+        Socket sock = raw;
+        if (https) {
+            SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
+            SSLSocket s = (SSLSocket) f.createSocket(raw, host, port, true);
+            s.setSoTimeout(timeoutMs);
+            s.startHandshake();
+            sock = s;
+        }
+        try {
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host).append("\r\n");
+            req.append("User-Agent: ").append(UA).append("\r\n");
+            req.append("Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\n");
+            req.append("Accept-Language: zh-CN,zh;q=0.9,en;q=0.8\r\n");
+            req.append("Accept-Encoding: gzip\r\n");
+            req.append("Connection: close\r\n");
+            if (headers != null) {
+                for (Map.Entry<String, String> e : headers.entrySet()) {
+                    req.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
+                }
+            }
+            req.append("\r\n");
+            OutputStream os = sock.getOutputStream();
+            os.write(req.toString().getBytes(Charset.forName("UTF-8")));
+            os.flush();
+
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            InputStream is = sock.getInputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            int total = 0;
+            int cap = maxBytes > 0 ? maxBytes : 1200000;
+            while ((n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                total += n;
+                if (total >= cap) break;
+            }
+            byte[] all = bos.toByteArray();
+            int he = indexOfHeaderEnd(all);
+            if (he < 0) return "";
+            String head = new String(all, 0, he, Charset.forName("ISO-8859-1"));
+            int bodyStart = he + 4;
+            boolean chunked = head.toLowerCase().contains("transfer-encoding: chunked");
+            boolean gzip = head.toLowerCase().contains("content-encoding: gzip");
+            String cs = "UTF-8";
+            Matcher mc = Pattern.compile("(?i)charset=([^\\s;]+)").matcher(head);
+            if (mc.find()) cs = mc.group(1).replace("\"", "").trim();
+            byte[] body;
+            if (bodyStart >= all.length) {
+                body = new byte[0];
+            } else if (chunked) {
+                body = deChunk(all, bodyStart);
+            } else {
+                body = new byte[all.length - bodyStart];
+                System.arraycopy(all, bodyStart, body, 0, body.length);
+            }
+            if (gzip && body.length > 0) {
+                try {
+                    GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(body));
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] b2 = new byte[8192];
+                    int n2;
+                    while ((n2 = gz.read(b2)) > 0) out.write(b2, 0, n2);
+                    body = out.toByteArray();
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                return new String(body, Charset.forName(cs));
+            } catch (Throwable t) {
+                return new String(body, Charset.forName("UTF-8"));
+            }
+        } finally {
+            try {
+                sock.close();
+            } catch (Throwable ignored) {
+            }
+            try {
+                raw.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static int indexOfHeaderEnd(byte[] b) {
+        for (int i = 0; i + 3 < b.length; i++) {
+            if (b[i] == 13 && b[i + 1] == 10 && b[i + 2] == 13 && b[i + 3] == 10) return i;
+        }
+        return -1;
+    }
+
+    private static byte[] deChunk(byte[] all, int start) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int p = start;
+        while (p < all.length) {
+            int lineEnd = -1;
+            for (int i = p; i + 1 < all.length; i++) {
+                if (all[i] == 13 && all[i + 1] == 10) {
+                    lineEnd = i;
+                    break;
+                }
+            }
+            if (lineEnd < 0) break;
+            String szLine = new String(all, p, lineEnd - p, Charset.forName("ISO-8859-1")).trim();
+            int semi = szLine.indexOf(';');
+            if (semi > 0) szLine = szLine.substring(0, semi);
+            int sz;
+            try {
+                sz = Integer.parseInt(szLine.trim(), 16);
+            } catch (Throwable t) {
+                break;
+            }
+            p = lineEnd + 2;
+            if (sz <= 0) break;
+            int end = Math.min(p + sz, all.length);
+            out.write(all, p, end - p);
+            p = end + 2;
+        }
+        return out.toByteArray();
+    }
+
+    public static String httpPost(String url, Map<String, String> headers, String body,
+                                  int timeoutMs, int maxBytes) throws Exception {
+        return httpRequest(url, "POST", headers, body, timeoutMs, maxBytes);
+    }
+
+    private static String httpRequest(String urlStr, String method, Map<String, String> headers,
+                                      String body, int timeoutMs, int maxBytes) throws Exception {
+        if (hostDead(urlStr)) return null;
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            if (proxyOn()) {
+                java.net.Proxy pr = new java.net.Proxy(java.net.Proxy.Type.HTTP,
+                        new InetSocketAddress(proxyHost, proxyPort));
+                conn = (HttpURLConnection) url.openConnection(pr);
+            } else {
+                conn = (HttpURLConnection) url.openConnection();
+            }
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestMethod(method);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", UA);
+            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+            conn.setRequestProperty("Accept-Encoding", "gzip");
+            if (headers != null) {
+                for (Map.Entry<String, String> e : headers.entrySet()) {
+                    conn.setRequestProperty(e.getKey(), e.getValue());
+                }
+            }
+            if (body != null) {
+                conn.setDoOutput(true);
+                byte[] b = body.getBytes(Charset.forName("UTF-8"));
+                conn.setRequestProperty("Content-Length", String.valueOf(b.length));
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(b);
+                    os.flush();
+                }
+            }
+            int code = conn.getResponseCode();
+            InputStream is = (code >= 400) ? conn.getErrorStream() : conn.getInputStream();
+            if (is == null) return "";
+            String enc = conn.getContentEncoding();
+            if (enc != null && enc.toLowerCase().contains("gzip")) is = new GZIPInputStream(is);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            int total = 0;
+            while ((n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                total += n;
+                if (maxBytes > 0 && total >= maxBytes) break;
+            }
+            is.close();
+            String ctype = conn.getContentType();
+            String cs = "UTF-8";
+            if (ctype != null) {
+                Matcher m = Pattern.compile("charset=([^\\s;]+)").matcher(ctype.toLowerCase());
+                if (m.find()) {
+                    String cand = m.group(1).replace("\"", "").trim();
+                    if (cand.length() > 0) cs = cand;
+                }
+            }
+            String out;
+            try {
+                out = new String(bos.toByteArray(), Charset.forName(cs));
+            } catch (Throwable t) {
+                out = new String(bos.toByteArray(), Charset.forName("UTF-8"));
+            }
+            return out;
+        } catch (Exception e) {
+            // 手机会掐断部分域名的 TLS：失败就记住，短时间内不再白等
+            if (e instanceof javax.net.ssl.SSLException || e instanceof SocketTimeoutException
+                    || e instanceof java.net.ConnectException || e instanceof java.net.UnknownHostException) {
+                markHostDead(urlStr);
+            }
+            throw e;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    public static void download(String urlStr, File dest, Progress p) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            if (proxyOn()) {
+                java.net.Proxy pr = new java.net.Proxy(java.net.Proxy.Type.HTTP,
+                        new InetSocketAddress(proxyHost, proxyPort));
+                conn = (HttpURLConnection) url.openConnection(pr);
+            } else {
+                conn = (HttpURLConnection) url.openConnection();
+            }
+            conn.setConnectTimeout(30000);
+            conn.setReadTimeout(60000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", UA);
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (code >= 400) throw new Exception("HTTP " + code);
+            long total = conn.getContentLength();
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream out = new FileOutputStream(dest)) {
+                byte[] buf = new byte[65536];
+                int n;
+                long done = 0;
+                long last = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    done += n;
+                    long now = System.currentTimeMillis();
+                    if (p != null && now - last > 300) {
+                        last = now;
+                        p.onProgress(done, total);
+                    }
+                }
+                out.flush();
+            }
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    public interface Progress {
+        void onProgress(long done, long total);
+    }
+
+    // -------------------------------------------------------------- html text
+
+    public static String htmlToText(String html) {
+        if (html == null) return "";
+        String s = html;
+        try {
+            s = s.replaceAll("(?is)<script[^>]*>.*?</script>", " ");
+            s = s.replaceAll("(?is)<style[^>]*>.*?</style>", " ");
+            s = s.replaceAll("(?is)<noscript[^>]*>.*?</noscript>", " ");
+            s = s.replaceAll("(?is)<!--.*?-->", " ");
+            s = s.replaceAll("(?i)<br\\s*/?>", "\n");
+            s = s.replaceAll("(?i)</(p|div|li|tr|h1|h2|h3|h4|h5|h6|section|article|pre|blockquote)>", "\n");
+            s = s.replaceAll("(?i)<(p|div|li|tr|h1|h2|h3|h4|h5|h6|section|article|pre|blockquote)[^>]*>", "\n");
+            s = s.replaceAll("(?i)</t[dh]>", "\t");
+            s = s.replaceAll("(?s)<[^>]+>", "");
+            s = unescape(s);
+            s = s.replace('\u00a0', ' ');
+            s = s.replaceAll("[ \\t\\x0B\\f\\r]+", " ");
+            s = s.replaceAll(" *\\n *", "\n");
+            s = s.replaceAll("\\n{3,}", "\n\n");
+            return s.trim();
+        } catch (Throwable t) {
+            return s;
+        }
+    }
+
+    /**
+     * 必应结果页的链接常常是 https://www.bing.com/ck/a?...&u=a1<base64url>… 这种跳转壳，
+     * 不解码的话：① 所有结果被归一化成同一个 bing.com 域名，去重后只剩一条；
+     * ② 抓页抓到的是必应跳转页而不是正文。这里把 u= 参数里的真实地址解出来。
+     */
+    public static String decodeBingRedirect(String url) {
+        if (url == null) return "";
+        if (!url.contains("bing.com/ck/a")) return url;
+        try {
+            Matcher m = Pattern.compile("[?&]u=a1([A-Za-z0-9_\\-]+)").matcher(url);
+            if (!m.find()) return url;
+            String b = m.group(1).replace('-', '+').replace('_', '/');
+            int pad = (4 - b.length() % 4) % 4;
+            for (int i = 0; i < pad; i++) b = b + "=";
+            byte[] raw = android.util.Base64.decode(b, android.util.Base64.DEFAULT);
+            String real = new String(raw, Charset.forName("UTF-8"));
+            if (real.startsWith("http")) return real;
+        } catch (Throwable ignored) {
+        }
+        return url;
+    }
+
+    public static String unescape(String s) {        if (s == null) return "";
+        String r = s;
+        r = r.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'")
+                .replace("&amp;", "&");
+        try {
+            Matcher m = Pattern.compile("&#(x?)([0-9a-fA-F]+);").matcher(r);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                String v;
+                try {
+                    int cp = m.group(1).length() > 0
+                            ? Integer.parseInt(m.group(2), 16)
+                            : Integer.parseInt(m.group(2));
+                    v = new String(Character.toChars(cp));
+                } catch (Throwable t) {
+                    v = "";
+                }
+                m.appendReplacement(sb, Matcher.quoteReplacement(v));
+            }
+            m.appendTail(sb);
+            r = sb.toString();
+        } catch (Throwable ignored) {
+        }
+        return r;
+    }
+
+    public static String urlEncode(String s) {
+        try {
+            return java.net.URLEncoder.encode(s, "UTF-8");
+        } catch (Throwable t) {
+            return s;
+        }
+    }
+
+    public static List<String> listDir(File dir) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        File[] fs = dir == null ? null : dir.listFiles();
+        if (fs == null) return out;
+        java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        });
+        for (File f : fs) out.add(f.getName() + (f.isDirectory() ? "/" : ""));
+        return out;
+    }
+
+    public static String safeName(String name) {
+        if (name == null) return "";
+        String n = name.trim();
+        n = n.replace('\\', '/');
+        int i = n.lastIndexOf('/');
+        if (i >= 0) n = n.substring(i + 1);
+        n = n.replaceAll("[\\r\\n\\t]", "");
+        n = n.replaceAll("[:*?\"<>|]", "_");
+        if (n.equals(".") || n.equals("..")) n = "";
+        return n;
+    }
+}

@@ -25,10 +25,13 @@ import java.util.zip.ZipFile;
  */
 public class DocText {
 
+    /** 单个 zip 元件（一份 XML）最多读这么多字节，防止超大表格/文档把内存吃光。 */
+    private static final long MAX_ENTRY = 24L * 1024 * 1024;
+
     /** 只认这些扩展名，其它一律交给调用方去拒绝。 */
     public static boolean supported(String fileName) {
         if (fileName == null) return false;
-        String n = fileName.toLowerCase();
+        String n = fileName.toLowerCase(java.util.Locale.US);
         return n.endsWith(".docx") || n.endsWith(".xlsx") || n.endsWith(".pptx")
                 || n.endsWith(".txt") || n.endsWith(".md") || n.endsWith(".csv")
                 || n.endsWith(".json") || n.endsWith(".log");
@@ -36,7 +39,7 @@ public class DocText {
 
     /** 抽出全文（不截断），失败抛异常由调用方转成给模型看的话。 */
     public static String extract(File f) throws Exception {
-        String nm = f.getName().toLowerCase();
+        String nm = f.getName().toLowerCase(java.util.Locale.US);
         String text;
         if (nm.endsWith(".docx")) {
             text = docx(f);
@@ -59,8 +62,15 @@ public class DocText {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            return new String(bos.toByteArray(), "UTF-8");
+            long total = 0;
+            boolean cut = false;
+            while ((n = in.read(buf)) > 0 && total < MAX_ENTRY) {
+                bos.write(buf, 0, n);
+                total += n;
+            }
+            if (total >= MAX_ENTRY) cut = true;
+            String s = new String(bos.toByteArray(), "UTF-8");
+            return cut ? s + "\n…（文本太长，只读了前 24MB）" : s;
         } finally {
             in.close();
         }
@@ -83,23 +93,50 @@ public class DocText {
         ZipFile z = new ZipFile(f);
         try {
             Enumeration<? extends ZipEntry> en = z.entries();
-            TreeMap<String, String> slides = new TreeMap<String, String>();
+            List<String> names = new ArrayList<String>();
             while (en.hasMoreElements()) {
                 ZipEntry e = en.nextElement();
                 String n = e.getName();
-                if (n.startsWith("ppt/slides/slide") && n.endsWith(".xml")) {
-                    slides.put(n, read(z, e));
-                }
+                if (n.startsWith("ppt/slides/slide") && n.endsWith(".xml")) names.add(n);
             }
+            // 按幻灯片里的数字排，不能按字符串排：字符串排会把 slide10 排到 slide2 前面，
+            // 十页以上的 PPT 抽出来顺序就是乱的。
+            sortByNumber(names);
             int i = 1;
-            for (String k : slides.keySet()) {
-                String xml = slides.get(k).replace("</a:p>", "\n");
+            for (String k : names) {
+                ZipEntry e = z.getEntry(k);
+                if (e == null) continue;
+                String xml = read(z, e).replace("</a:p>", "\n");
                 sb.append("\n—— 第 ").append(i++).append(" 页 ——\n").append(texts(xml, "a:t"));
             }
         } finally {
             z.close();
         }
         return sb.toString();
+    }
+
+    /** 取文件名里最后一段连续数字（slide12.xml → 12），没有数字就当 0。 */
+    private static int numOf(String name) {
+        int end = name.lastIndexOf('.');
+        if (end < 0) end = name.length();
+        int i = end - 1;
+        while (i >= 0 && Character.isDigit(name.charAt(i))) i--;
+        if (i == end - 1) return 0;
+        try {
+            return Integer.parseInt(name.substring(i + 1, end));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static void sortByNumber(List<String> names) {
+        java.util.Collections.sort(names, new java.util.Comparator<String>() {
+            public int compare(String a, String b) {
+                int x = numOf(a), y = numOf(b);
+                if (x != y) return x < y ? -1 : 1;
+                return a.compareTo(b);
+            }
+        });
     }
 
     private static String xlsx(File f) throws Exception {
@@ -115,18 +152,20 @@ public class DocText {
                 }
             }
             Enumeration<? extends ZipEntry> en = z.entries();
-            TreeMap<String, String> sheets = new TreeMap<String, String>();
+            List<String> names = new ArrayList<String>();
             while (en.hasMoreElements()) {
                 ZipEntry e = en.nextElement();
                 String n = e.getName();
-                if (n.startsWith("xl/worksheets/sheet") && n.endsWith(".xml")) {
-                    sheets.put(n, read(z, e));
-                }
+                if (n.startsWith("xl/worksheets/sheet") && n.endsWith(".xml")) names.add(n);
             }
+            // 同样按数字排：sheet10 不能跑到 sheet2 前面，否则工作表顺序和 Excel 里对不上
+            sortByNumber(names);
             int idx = 1;
-            for (String k : sheets.keySet()) {
+            for (String k : names) {
+                ZipEntry ze = z.getEntry(k);
+                if (ze == null) continue;
                 sb.append("\n—— 工作表 ").append(idx++).append(" ——\n");
-                String xml = sheets.get(k);
+                String xml = read(z, ze);
                 Matcher row = Pattern.compile("<row[^>]*>(.*?)</row>", Pattern.DOTALL).matcher(xml);
                 while (row.find()) {
                     StringBuilder line = new StringBuilder();
@@ -240,8 +279,21 @@ public class DocText {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            return new String(bos.toByteArray(), "UTF-8");
+            long total = 0;
+            boolean cut = false;
+            while ((n = in.read(buf)) > 0) {
+                // 单个 XML 元件的上限：一张几万行的 Excel 表格其 sheet xml 能到几百 MB，
+                // 整份读进内存会直接把进程顶崩（低内存机上就是闪退）。
+                if (total + n > MAX_ENTRY) {
+                    bos.write(buf, 0, (int) Math.max(0, MAX_ENTRY - total));
+                    cut = true;
+                    break;
+                }
+                bos.write(buf, 0, n);
+                total += n;
+            }
+            String s = new String(bos.toByteArray(), "UTF-8");
+            return cut ? s + "\n…（文件太大，这一部分已截断）" : s;
         } finally {
             in.close();
         }

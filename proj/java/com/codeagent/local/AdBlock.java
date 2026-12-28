@@ -198,14 +198,16 @@ public class AdBlock {
                 if (!s.startsWith("||")) continue;
                 // uBO/AdGuard 的域名规则常带 $third-party、$script 这类选项；
                 // 只取域名部分再判，不要把整条规则扔掉（否则线上规则大半进不来）。
-                int dollar = s.indexOf('$');
-                if (dollar > 2) s = s.substring(0, dollar);
+                // 带 $third-party / $script 这类选项的规则：选项本身决定「只挡第三方」或「只挡脚本」，
+                // 我们还不支持按选项判。以前是先切掉 $ 后面、再判断「有没有 $」，第二步永远为假，
+                // 于是这些规则被当成「无条件屏蔽整站」，把第一方请求也挡了（登录、图片全挂）。
+                // 现在直接跳过，宁缺勿错杀。
+                if (s.indexOf('$') > 2) continue;
                 int caret = s.indexOf('^');
                 String host = caret > 2 ? s.substring(2, caret) : "";
                 if (host.length() < 4) continue;
-                if (host.contains("/") || host.contains("*") || host.contains("$")
+                if (host.contains("/") || host.contains("*")
                         || host.contains("|") || host.contains("?")) continue;
-                if (s.indexOf('$') >= 0) continue;           // 带选项的规则先不处理
                 if (allow) allowHosts.add(host.toLowerCase(Locale.US));
                 else {
                     blockHosts.add(host.toLowerCase(Locale.US));
@@ -216,7 +218,7 @@ public class AdBlock {
             String src = online.isFile() && online.length() > 1024
                     ? "内置 + 线上 " + (online.length() / 1024) + "KB" : "仅内置";
             lastStatus = src + " · 域名 " + blockHosts.size() + " 条 · 修饰 "
-                    + (cssGeneric.size() + cssByDomain.size()) + " 组 · 白名单 " + allowHosts.size();
+                    + cssRuleCount() + " 条 · 白名单 " + allowHosts.size();
             Log.d("AdBlock", "规则载入：网络 " + net + " 条，修饰 " + css + " 条，白名单 " + allowHosts.size());
             App.append("debug_adblock.txt", "net=" + net + " css=" + css + " allow=" + allowHosts.size()
                     + " generic=" + cssGeneric.size() + " domains=" + cssByDomain.size());
@@ -298,7 +300,11 @@ public class AdBlock {
     }
 
     public synchronized int cssRuleCount() {
-        return cssGeneric.size() + cssByDomain.size();
+        // 以前是「全局选择器数 + 有规则的域名数」，把站点数当规则数报。
+        // 现在按真实规则条数算：全局选择器 + 每个域名的选择器逐条累加。
+        int n = cssGeneric.size();
+        for (List<String> l : cssByDomain.values()) if (l != null) n += l.size();
+        return n;
     }
 
     // ------------------------------------------------------------------ 网络层
@@ -471,7 +477,7 @@ public class AdBlock {
     // ------------------------------------------------------------------ 规则进化
 
     /** 同一选择器在同一站点累计命中 3 次，就升级为该站点的持久规则。 */
-    public void learn(String domain, String json) {
+    public synchronized void learn(String domain, String json) {
         if (domain == null || json == null || json.length() == 0) return;
         if (json.length() > 4000) json = json.substring(0, 4000);
         try {

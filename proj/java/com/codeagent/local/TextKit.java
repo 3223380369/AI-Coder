@@ -22,8 +22,12 @@ public class TextKit {
         for (String ln : lines) {
             String s = ln.trim();
             if (s.length() == 0) continue;
-            if (s.length() < 12) continue;
-            if (s.startsWith("http") || s.startsWith("©") || s.contains("登录") || s.contains("注册")) continue;
+            // 短行、带“登录/注册”的行不一律丢：发布说明里“v2.3 修复登录问题”“注册入口改版”
+            // 这种短事实句被清掉，证据就凭空少了。只有“纯导航短句”才算噪音。
+            boolean factual = s.matches(".*\\d.*");
+            if (s.length() < 12 && !factual) continue;
+            if (s.startsWith("http") || s.startsWith("©")) continue;
+            if ((s.contains("登录") || s.contains("注册")) && s.length() <= 30 && !factual) continue;
             if (isJunkLine(s)) continue;
             if (isTemplateJunk(s)) continue;
             // 一行里链接/按钮特别密集，基本是导航或推荐位
@@ -76,8 +80,10 @@ public class TextKit {
         for (String k : inj) {
             int i = t.indexOf(k);
             while (i >= 0) {
-                int end = Math.min(t.length(), i + k.length() + 60);
-                t = t.substring(0, i) + "…" + t.substring(end);
+                // 只把注入词本身换成省略号，后面的正文一个字都不动。
+                // 以前连同后面 60 个字一起删，讲提示词注入的技术文档会被削成碎片，
+                // 明明是一手好材料，进证据包却看不懂了。
+                t = t.substring(0, i) + "…" + t.substring(i + k.length());
                 i = t.indexOf(k, i + 1);
             }
         }
@@ -173,10 +179,17 @@ public class TextKit {
         if (hit == 0) return 0;
         if (question != null && question.length() >= 4 && low.contains(question.toLowerCase(Locale.US).trim())) s += 3;
         if (p.length() >= 150 && p.length() <= 600) s += 0.8;
-        // 问的是某个具体版本：不含这个版本号的段落基本不是答案，直接压到最低
+        // 问的是某个具体版本：不含这个版本号的段落基本不是答案，直接压到最低。
+        // 这里只能压一次：以前是在循环里对每个版本号都乘 0.3，问到两个号就变成 0.09，
+        // 段落被压到几乎没有分，明明相关也被筛掉了。
+        boolean missVer = false;
         for (String t : terms) {
-            if (t.length() >= 3 && t.matches("\\d+\\.\\d+.*") && !p.contains(t)) s *= 0.3;
+            if (t.length() >= 3 && t.matches("\\d+\\.\\d+.*") && !p.contains(t)) {
+                missVer = true;
+                break;
+            }
         }
+        if (missVer) s *= 0.3;
         s *= factFactor(p, question);
         return s;
     }
@@ -271,8 +284,9 @@ public class TextKit {
         for (java.util.Iterator<Research.Ev> it = pool.iterator(); it.hasNext(); ) {
             Research.Ev e = it.next();
             String t = (e.text == null ? "" : e.text).replaceAll("\\s+", " ").trim().toLowerCase(Locale.US);
+            // 键里带上正文前 64 字：只靠 hashCode 的话，两段不同的正文撞了哈希会被当成重复删掉。
             String key = (e.url == null ? "" : e.url) + "#" + Integer.toHexString(t.hashCode())
-                    + "#" + t.length();
+                    + "#" + t.length() + "#" + (t.length() > 64 ? t.substring(0, 64) : t);
             if (!seen.add(key)) {
                 it.remove();
                 removed++;
@@ -298,5 +312,94 @@ public class TextKit {
             if (c >= 6) break;
         }
         return c;
+    }
+
+    /**
+     * 输出清洗总入口：先去掉思考块，再去掉被照抄的思考开关标记。
+     * 界面和本机接口都走这一个函数，免得两边清洗规则不一样、一边干净一边脏。
+     */
+    public static String cleanModelOutput(String s) {
+        return stripThinkMarker(stripThinkBlock(s));
+    }
+
+    /** 流式显示用：清洗后再把半截标记切掉，免得打字过程中闪出半个标记。 */
+    public static String streamView(String s) {
+        String t = cleanModelOutput(s);
+        String[] heads = {"/no_think", "no_think"};
+        for (String h : heads) {
+            for (int n = h.length() - 1; n >= 2; n--) {
+                if (t.endsWith(h.substring(0, n))) {
+                    t = t.substring(0, t.length() - n);
+                    break;
+                }
+            }
+        }
+        // 结尾可能是半截思考块开标签
+        String open = "<" + "think" + ">";
+        for (int n = open.length() - 1; n >= 1; n--) {
+            if (t.endsWith(open.substring(0, n))) {
+                t = t.substring(0, t.length() - n);
+                break;
+            }
+        }
+        return t;
+    }
+
+    /** 去掉 &lt;think&gt;…&lt;/think&gt; 整块；没有闭合的从开头一直砍到结尾。 */
+    public static String stripThinkBlock(String s) {
+        if (s == null || s.length() == 0) return "";
+        String open = "<" + "think" + ">";
+        String close = "<" + "/" + "think" + ">";
+        String t = s;
+        for (int guard = 0; guard < 8; guard++) {
+            int a = t.indexOf(open);
+            if (a < 0) break;
+            int b = t.indexOf(close, a + open.length());
+            if (b < 0) {
+                t = t.substring(0, a);
+                break;
+            }
+            t = t.substring(0, a) + t.substring(b + close.length());
+        }
+        return t.replaceAll("^\\s+", "");
+    }
+
+    /**
+     * 去掉模型把「思考开关标记」照抄进正文的残留。
+     *
+     * 背景：关闭思考模式时，拼提示词会在用户内容后面追加一个开关标记。
+     * 小模型常把它当正文抄出来，实测 0.8B 会输出「缓存 /no_think 是一种…」，
+     * 接口返回里也带着它，客户端看到的就是脏字符。
+     *
+     * 只删代码块外面的独立标记，代码块里的原样保留——
+     * 用户真在讨论这个标记本身时，代码块里那份不能被吃掉。
+     */
+    public static String stripThinkMarker(String s) {
+        if (s == null || s.length() == 0) return "";
+        String[] parts = s.split("```", -1);
+        StringBuilder out = new StringBuilder(s.length());
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) out.append("```");
+            // 奇数段是代码块内容，原样留着
+            if (i % 2 == 1) {
+                out.append(parts[i]);
+            } else {
+                out.append(stripMarkerInPlain(parts[i]));
+            }
+        }
+        // 删完可能留下连续空格和行首空行，收一下
+        String r = out.toString().replaceAll("[ \\t]{2,}", " ").replaceAll("\\n{3,}", "\n\n");
+        return r.replaceAll("^[ \\t]*\\n+", "").trim();
+    }
+
+    private static String stripMarkerInPlain(String t) {
+        if (t.indexOf("no_think") < 0) return t;
+        // 被反引号包起来的整词：连着反引号一起删，免得留下空的反引号对
+        String r = t.replace("`/no_think`", "").replace("`no_think`", "");
+        // 带斜杠的标记：任何位置都算残留（正文里正常不会出现以斜杠开头的英文标识）
+        r = r.replace("/no_think", "");
+        // 不带斜杠的：只删被空白或标点包住的独立词，避免削掉标识符里的片段
+        r = r.replaceAll("(?m)(^|[\\s，。、：；`（()）])(no_think)(?=$|[\\s，。、：；`（()）])", "$1");
+        return r;
     }
 }

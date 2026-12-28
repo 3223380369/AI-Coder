@@ -33,6 +33,8 @@ public class MarkdownView extends LinearLayout {
     private static final Pattern INLINE_LINK = Pattern.compile("\\[([^\\]]{1,80})\\]\\((https?://[^)\\s]{1,300})\\)");
     private static final Pattern BOLD = Pattern.compile("\\*\\*([^*]{1,200})\\*\\*");
     private static final Pattern CODE = Pattern.compile("`([^`\\n]{1,300})`");
+    /** 有序列表：原来在逐行循环里 new 这个 Pattern，长回答几千行就要编译几千次。 */
+    private static final Pattern ORDERED = Pattern.compile("^(\\d{1,2})[.)]\\s+(.*)$");
 
     private LinkHandler linkHandler;
 
@@ -84,7 +86,7 @@ public class MarkdownView extends LinearLayout {
                 i++;
                 continue;
             }
-            Matcher om = Pattern.compile("^(\\d{1,2})[.)]\\s+(.*)$").matcher(trim);
+            Matcher om = ORDERED.matcher(trim);
             if (om.matches()) {
                 flushPara(para);
                 addBullet(om.group(1) + ". " + om.group(2));
@@ -218,64 +220,74 @@ public class MarkdownView extends LinearLayout {
     }
 
     public SpannableStringBuilder inline(String text) {
-        SpannableStringBuilder sb = new SpannableStringBuilder(text);
+        final SpannableStringBuilder sb = new SpannableStringBuilder(text);
         try {
-            Matcher m = CODE.matcher(sb);
-            java.util.ArrayList<int[]> spans = new java.util.ArrayList<>();
-            java.util.ArrayList<String> vals = new java.util.ArrayList<>();
-            while (m.find()) {
-                spans.add(new int[]{m.start(), m.end()});
-                vals.add(m.group(1));
-            }
-            for (int i = spans.size() - 1; i >= 0; i--) {
-                int[] sp = spans.get(i);
-                sb.replace(sp[0], sp[1], vals.get(i));
-                int s = sp[0];
-                int e = s + vals.get(i).length();
-                sb.setSpan(new TypefaceSpan("monospace"), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new BackgroundColorSpan(getResources().getColor(R.color.cardAlt)), s, e,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new ForegroundColorSpan(getResources().getColor(R.color.accent)), s, e,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-            m = BOLD.matcher(sb);
-            java.util.ArrayList<int[]> bs = new java.util.ArrayList<>();
-            java.util.ArrayList<String> bv = new java.util.ArrayList<>();
-            while (m.find()) {
-                bs.add(new int[]{m.start(), m.end()});
-                bv.add(m.group(1));
-            }
-            for (int i = bs.size() - 1; i >= 0; i--) {
-                int[] sp = bs.get(i);
-                sb.replace(sp[0], sp[1], bv.get(i));
-                sb.setSpan(new StyleSpan(Typeface.BOLD), sp[0], sp[0] + bv.get(i).length(),
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-            m = INLINE_LINK.matcher(sb);
-            java.util.ArrayList<int[]> ls = new java.util.ArrayList<>();
-            java.util.ArrayList<String[]> lv = new java.util.ArrayList<>();
-            while (m.find()) {
-                ls.add(new int[]{m.start(), m.end()});
-                lv.add(new String[]{m.group(1), m.group(2)});
-            }
-            for (int i = ls.size() - 1; i >= 0; i--) {
-                int[] sp = ls.get(i);
-                String label = lv.get(i)[0];
-                final String url = lv.get(i)[1];
-                sb.replace(sp[0], sp[1], label);
-                ClickableSpan cs = new ClickableSpan() {
-                    @Override
-                    public void onClick(View widget) {
-                        if (linkHandler != null) linkHandler.onLink(url);
+            // 一轮在「原始文本」上把三类样式全部匹配出来，记原始坐标，最后统一从后往前替换。
+            // 以前是改一轮文本、再拿改过的文本匹配下一轮，坐标已经变了：
+            // 粗体里套行内代码、链接文字带粗体时会互相错位，表现成样式跑到别的字上或整段丢样式。
+            java.util.List<Object[]> found = new java.util.ArrayList<Object[]>();
+            Matcher m = INLINE_LINK.matcher(text);
+            while (m.find()) found.add(new Object[]{m.start(), m.end(), m.group(1), "link", m.group(2)});
+            m = CODE.matcher(text);
+            while (m.find()) found.add(new Object[]{m.start(), m.end(), m.group(1), "code", null});
+            m = BOLD.matcher(text);
+            while (m.find()) found.add(new Object[]{m.start(), m.end(), m.group(1), "bold", null});
+            // 同一段文字只打一种样式，优先级 链接 > 行内代码 > 粗体；重叠的直接丢掉，
+            // 保证按坐标替换时不会互相踩。
+            java.util.List<Object[]> keep = new java.util.ArrayList<Object[]>();
+            String[] order = {"link", "code", "bold"};
+            for (String kind : order) {
+                for (Object[] e : found) {
+                    if (!kind.equals(e[3])) continue;
+                    boolean clash = false;
+                    for (Object[] k : keep) {
+                        if (((Integer) e[0]).intValue() < ((Integer) k[1]).intValue()
+                                && ((Integer) k[0]).intValue() < ((Integer) e[1]).intValue()) {
+                            clash = true;
+                            break;
+                        }
                     }
-
-                    @Override
-                    public void updateDrawState(TextPaint ds) {
-                        ds.setColor(0xFF6FB3FF);
-                        ds.setUnderlineText(true);
-                    }
-                };
-                sb.setSpan(cs, sp[0], sp[0] + label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if (!clash) keep.add(e);
+                }
+            }
+            java.util.Collections.sort(keep, new java.util.Comparator<Object[]>() {
+                public int compare(Object[] a, Object[] b) {
+                    int x = ((Integer) a[0]).intValue();
+                    int y = ((Integer) b[0]).intValue();
+                    if (x != y) return y - x;
+                    return ((Integer) b[1]).intValue() - ((Integer) a[1]).intValue();
+                }
+            });
+            for (Object[] e : keep) {
+                int s = ((Integer) e[0]).intValue();
+                int en = ((Integer) e[1]).intValue();
+                String label = (String) e[2];
+                String kind = (String) e[3];
+                sb.replace(s, en, label);
+                int end = s + label.length();
+                if ("code".equals(kind)) {
+                    sb.setSpan(new TypefaceSpan("monospace"), s, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new BackgroundColorSpan(getResources().getColor(R.color.cardAlt)), s, end,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new ForegroundColorSpan(getResources().getColor(R.color.accent)), s, end,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else if ("bold".equals(kind)) {
+                    sb.setSpan(new StyleSpan(Typeface.BOLD), s, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else {
+                    final String url = (String) e[4];
+                    ClickableSpan cs = new ClickableSpan() {
+                        @Override
+                        public void onClick(View widget) {
+                            if (linkHandler != null) linkHandler.onLink(url);
+                        }
+                        @Override
+                        public void updateDrawState(TextPaint ds) {
+                            ds.setColor(0xFF6FB3FF);
+                            ds.setUnderlineText(true);
+                        }
+                    };
+                    sb.setSpan(cs, s, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
             }
         } catch (Throwable ignored) {
         }

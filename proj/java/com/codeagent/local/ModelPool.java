@@ -26,6 +26,26 @@ public final class ModelPool {
     private LlmEngine active;
     private String activeRole = "";
 
+    /**
+     * 全进程只有一个池。
+     * 以前是每次派活都 new 一个，两个子智能体并发时各自以为「我一个模型」，结果同时加载两个，
+     * 使用者计数也各算各的。现在统一从这里取，谁在用、谁要卸才记得住。
+     */
+    private static ModelPool inst;
+
+    public static synchronized ModelPool get(Context c) {
+        if (inst == null) inst = new ModelPool(c);
+        return inst;
+    }
+    /**
+     * 正在使用当前子模型的调用数。
+     * 加它是因为 runOnce 的生成阶段在锁外面跑：以前第二路进来会直接把模型卸载掉，
+     * 第一路还在生成，底下的上下文就被拆了。现在有人用着就不许卸，等人走完再卸。
+     */
+    private int readers = 0;
+    /** 有人用着的时候来了卸载请求：记下来，最后一个使用者走的时候真正卸。 */
+    private boolean pendingRelease = false;
+
     public ModelPool(Context c) {
         this.ctx = c.getApplicationContext();
         this.prefs = new Prefs(this.ctx);
@@ -44,8 +64,17 @@ public final class ModelPool {
         return activeRole;
     }
 
-    /** 释放子模型，把内存还回去。 */
+    /** 释放子模型，把内存还回去。有人正在生成时先记账，等最后一个使用者走完再真正卸。 */
     public synchronized void release() {
+        if (readers > 0) {
+            pendingRelease = true;
+            return;
+        }
+        doRelease();
+    }
+
+    /** 真正卸载。调用方必须已经确认没有使用者。 */
+    private void doRelease() {
         if (active != null) {
             try {
                 active.unload();
@@ -54,6 +83,33 @@ public final class ModelPool {
         }
         active = null;
         activeRole = "";
+        pendingRelease = false;
+    }
+
+    /** 占用一个使用者名额；当前已有别人在用就返回 false，不做抢占。 */
+    private synchronized boolean beginUse() {
+        if (readers > 0) return false;
+        readers++;
+        return true;
+    }
+
+    /** 使用者退出；最后一个走的人负责把挂起的卸载做掉。 */
+    private synchronized void endUse() {
+        if (readers > 0) readers--;
+        if (readers == 0 && pendingRelease) doRelease();
+    }
+
+    /** 当前有几个调用在用子模型（自检与界面显示用）。 */
+    public synchronized int readers() {
+        return readers;
+    }
+
+    public synchronized boolean releasePending() {
+        return pendingRelease;
+    }
+
+    public synchronized boolean hasActive() {
+        return active != null;
     }
 
     /**
@@ -71,6 +127,12 @@ public final class ModelPool {
             return null;
         }
         if (active != null && role.equals(activeRole)) return active;
+        // 有别的调用正在用当前子模型：不能再卸、也不能共用一个上下文（一份上下文只能一路推理）。
+        if (readers > 0) {
+            lastReason = "上一个子模型还在生成中（角色 " + activeRole
+                    + "，正在使用 " + readers + " 路），等它结束再切子模型";
+            return null;
+        }
         release();
         DeviceProfile dev = new DeviceProfile(ctx);
 
@@ -105,7 +167,13 @@ public final class ModelPool {
         LlmEngine e = new LlmEngine();
         long t0 = System.currentTimeMillis();
         if (!Agent.loadQuiet(e, path, nCtx, threads)) {
-            lastReason = "加载失败：" + e.getLastError();
+            String why = e.getLastError();
+            // 加载失败要把可能已经建了一半的原生上下文收掉，不能留半截占着内存
+            try {
+                e.unload();
+            } catch (Throwable ignored) {
+            }
+            lastReason = "加载失败：" + why;
             return null;
         }
         // 挂投影器：挂了才算真能看图。找不到/挂不上就直接失败，不返回一个「看不见图」的视觉模型。
@@ -234,6 +302,20 @@ public final class ModelPool {
         if (e == null) {
             return "✗ " + role + "：" + lastReason;
         }
+        if (!beginUse()) {
+            return "✗ " + role + "：已有别的调用在用子模型，这一轮不抢";
+        }
+        try {
+            return inner(role, prompt, maxTokens, goal, imagePath, e, t0);
+        } finally {
+            // 先记账卸载（有人用着就挂起），再退使用者名额；最后一个走的把模型真正卸掉
+            release();
+            endUse();
+        }
+    }
+
+    private String inner(String role, String prompt, int maxTokens, String goal, String imagePath,
+                         LlmEngine e, long t0) {
         long tLoad = System.currentTimeMillis() - t0;
         String sys = roleSystem(role);
         if (goal != null && goal.trim().length() > 0) sys += "\n本次任务目的：" + goal.trim();
@@ -264,7 +346,6 @@ public final class ModelPool {
         String out = e.poll();
         long tGen = System.currentTimeMillis() - tg;
         String info = e.modelInfo();
-        release();
         String ans = out == null ? "" : out.trim();
         // 不再写死 600 字：默认原样交回，只有用户在设置里明确填了上限才截断
         int capChars = prefs.i("sub_answer_chars", 0);

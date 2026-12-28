@@ -1,20 +1,26 @@
 #include <jni.h>
 #include <android/log.h>
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "llama.h"
+// 完整 jinja 对话模板渲染（上游 common/jinja）。llama_chat_apply_template 撑不住
+// tools-jinja，只能退回 chatml；这里多一条真渲染的通路，失败才回退旧行为。
+#include "chat_jinja.h"
 // 多模态：llama.cpp 官方的 mtmd（与 Ollama 视觉能力同一个底层）。
 // 文本走原来的纯 token 路径，图片走「位图 → 视觉补丁 → 一次喂进 KV」的路径。
 #include "mtmd.h"
 #include "mtmd-helper.h"
+#include "ggml-backend.h"
 
 #define TAG "llamajni"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  TAG, __VA_ARGS__)
@@ -23,16 +29,107 @@
 static std::mutex g_err_mu;
 static std::string g_last_error;
 
+// 下面 dladdr 要拿一个必定导出的 JNI 符号来定位自身 .so，先声明。
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_codeagent_local_LlmEngine_nLoad(JNIEnv *, jclass, jstring, jint, jint);
+
+// ---------------------------------------------------------------- 后端按设备自动匹配
+// 共享库模式（CODEAGENT_DYNAMIC_BACKENDS=ON）下，CPU 后端不再编进本体，而是随包放
+// 若干份 libggml-cpu-*.so，每份带不同 -march：armv8-a baseline / +dotprod / +i8mm /
+// +sve2 / armv9.2+sme，外加一份 libggml-opencl.so。哪份能在当前 CPU 上跑由 ggml 在
+// 加载时按真实指令集判定，一档不合就跳过，永远不会因为「带了新指令集的库」把老机崩掉。
+// 这个函数负责在第一次用模型前，把同目录下的后端库都登记进来。
+static void load_dl_backends_once() {
+    static std::once_flag flag;
+    std::call_once(flag, [] {
+        Dl_info info;
+        // 用本文件里导出的 JNI 符号定位自身 .so，再从路径取目录（命中率比 getenv 稳）。
+        if (dladdr((void *) &Java_com_codeagent_local_LlmEngine_nLoad, &info) == 0 ||
+            info.dli_fname == nullptr) {
+            LOGE("dl backend: 定位自身 .so 失败，后端只能依赖静态注册");
+            return;
+        }
+        const std::string self = info.dli_fname;
+        const size_t slash = self.find_last_of('/');
+        const std::string dir = (slash == std::string::npos) ? std::string(".") : self.substr(0, slash);
+
+        {   // 探针：OpenCL 驱动与后端 .so 到底能不能开
+            void * ocl = dlopen("libOpenCL.so", RTLD_NOW);
+            if (ocl) LOGI("probe libOpenCL.so: OK %p", ocl);
+            else LOGI("probe libOpenCL.so: FAIL %s", dlerror());
+            for (const char * nm : { "libggml-opencl.so", "libggml-vulkan.so" }) {
+                const std::string full = dir + "/" + nm;
+                void * h = dlopen(full.c_str(), RTLD_NOW | RTLD_GLOBAL);
+                if (h) LOGI("probe %s: OK", nm);
+                else LOGI("probe %s: FAIL %s", nm, dlerror());
+            }
+        }
+
+        ggml_backend_load_all_from_path(dir.c_str());
+
+        const size_t ndev = ggml_backend_dev_count();
+        std::string devs;
+        for (size_t i = 0; i < ndev; ++i) {
+            ggml_backend_dev_t d = ggml_backend_dev_get(i);
+            if (d == nullptr) continue;
+            if (!devs.empty()) devs += ", ";
+            devs += ggml_backend_dev_name(d);
+        }
+        LOGI("dl backend: dir=%s regs=%zu devs=%zu [%s]",
+             dir.c_str(), ggml_backend_reg_count(), ndev, devs.c_str());
+    });
+}
+
+// ---------------------------------------------------------------- 运行期可调项
+// 「适配全网模型」的第一层：加载参数不能写死。同一份 so 要能按机器能力决定
+// GPU 层数、加载方式（mmap / direct-io）、MoE 专家缓存大小、KV 精度。
+// 这些值由 Java 侧在加载前调 nSetRuntime 设置，默认值与旧行为完全一致（纯 CPU、
+// KV=q8_0、加载方式交给 llama.cpp 自动判断），所以即使没有任何模型用上新参数，
+// 行为也不会变。
+static std::atomic<int>   g_ngl{0};         // 卸载到 GPU 的层数（无 GPU 后端时恒为 0）
+static std::atomic<int>   g_load_mode{-1};  // -1 = AUTO，0 NONE，1 MMAP，4 DIRECT_IO
+static std::atomic<int>   g_moe_mb{0};      // MoE 专家缓存（MiB），0 = 关
+static std::atomic<int>   g_moe_cpu_pct{0}; // 缓存未命中时在 CPU 上算的比例（%）
+static std::atomic<int>   g_kv_type{0};     // 0 = q8_0（默认），1 = f16
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_codeagent_local_LlmEngine_nSetRuntime(JNIEnv *, jclass,
+                                               jint ngl, jint load_mode,
+                                               jint moe_mb, jint moe_cpu_pct,
+                                               jint kv_type) {
+    if (ngl >= -1)         g_ngl.store(ngl);
+    if (load_mode >= -1)   g_load_mode.store(load_mode);
+    if (moe_mb >= 0)       g_moe_mb.store(moe_mb);
+    if (moe_cpu_pct >= 0)  g_moe_cpu_pct.store(std::min(100, (int) moe_cpu_pct));
+    if (kv_type >= 0)      g_kv_type.store(kv_type);
+}
+
 // 把 llama.cpp / ggml 自己的日志接到 logcat。
 // 为什么要接：KV 缓存到底分配了多少、每个缓冲多大、上下文被谁截断，这些只有底层自己
 // 报的数字才算数。以前这些日志全丢进 /dev/null，所谓「内存预演」就只能靠公式推，
 // 对不上也没法核。接出来之后，预估和真值能直接摆在一起比。
+// 顺带把「真正的失败原因」留下来：加载失败时 llama.cpp 只会 return nullptr，
+// 理由（未知架构 / 张量缺 / MoE 缓存要 GPU）只出现在它自己这一行日志里，
+// 不留下来就只能对外说「文件损坏」，把人指到错的方向。
+static std::string g_llama_reason;
+
 static void llama_log_to_logcat(enum ggml_log_level level, const char * text, void * /*user*/) {
     if (text == nullptr) return;
     int prio = (level == GGML_LOG_LEVEL_ERROR) ? ANDROID_LOG_ERROR
              : (level == GGML_LOG_LEVEL_WARN) ? ANDROID_LOG_WARN
              : ANDROID_LOG_INFO;
     __android_log_write(prio, "llamacpp", text);
+    if (level == GGML_LOG_LEVEL_ERROR) {
+        std::string s(text);
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+        // 只留「说得清原因」的那一行。llama.cpp 最后还会补一句
+        // "llama_model_load_from_file_impl: failed to load model"，这句什么都不说明，
+        // 留着会把前面那句 "unknown model architecture: 'aion'" 顶掉。
+        if (!s.empty() && s.find("failed to load model") == std::string::npos) {
+            std::lock_guard<std::mutex> lk(g_err_mu);
+            g_llama_reason = s;
+        }
+    }
 }
 
 static void install_llama_log() {
@@ -301,20 +398,62 @@ Java_com_codeagent_local_LlmEngine_nStats(JNIEnv * env, jclass, jlong h) {    En
     return env->NewStringUTF(s.c_str());
 }
 
+// GPU 卸载层数：-1 = 自动（由本函数决定），>=0 = 调用方指定。
+// 自动规则：只要登记到了非 CPU 设备（OpenCL 的 Adreno、Vulkan 的 Mali/Adreno），
+// 就把全部层交给 GPU（999 = 由 llama.cpp 截到实际层数）；一台 GPU 都没有就老老实实 0，
+// 行为和以前完全一致。也不能瞎报：层数报多了会直接分配失败。
+static int resolve_gpu_layers() {
+    const int want = g_ngl.load();
+    if (want >= 0) return want;
+
+    bool has_vulkan = false;
+    std::string seen;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t d = ggml_backend_dev_get(i);
+        if (d == nullptr) continue;
+        const auto type = ggml_backend_dev_type(d);
+        const char * nm = ggml_backend_dev_name(d);
+        const char * desc = ggml_backend_dev_description(d);
+        const char * kind = (type == GGML_BACKEND_DEVICE_TYPE_CPU) ? "CPU"
+                          : (type == GGML_BACKEND_DEVICE_TYPE_GPU) ? "GPU" : "ACCEL";
+        if (!seen.empty()) seen += ", ";
+        seen += std::string(kind) + ":" + (nm ? nm : "?") + "(" + (desc ? desc : "") + ")";
+        // 只认 Vulkan：OpenCL 路径在真机（Adreno）实测解码失败 decode rc=-1、0.3 tok/s，
+        // 在它被真正验证之前不允许自动卸载，避免把手机拖成龟速。
+        if (nm != nullptr && type != GGML_BACKEND_DEVICE_TYPE_CPU && strstr(nm, "Vulkan") != nullptr) {
+            has_vulkan = true;
+        }
+    }
+    LOGI("auto ngl: 后端设备=[%s]", seen.c_str());
+    if (!has_vulkan) {
+        LOGI("auto ngl: 没有 Vulkan 设备，全部层留 CPU（OpenCL 暂不自动卸载）");
+        return 0;
+    }
+    LOGI("auto ngl: 发现 Vulkan 设备，全部层卸载");
+    return 999;
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_codeagent_local_LlmEngine_nLoad(JNIEnv * env, jclass, jstring path, jint n_ctx, jint n_threads) {
     std::string p = jstr(env, path);
     LOGI("load model: %s ctx=%d threads=%d", p.c_str(), n_ctx, n_threads);
 
+    load_dl_backends_once();
     llama_backend_init();
     install_llama_log();
 
     llama_model_params mp = llama_model_default_params();
-    mp.n_gpu_layers = 0;
+    mp.n_gpu_layers = resolve_gpu_layers();
+    if (g_load_mode.load() >= 0) mp.load_mode = (enum llama_load_mode) g_load_mode.load();
 
     llama_model * model = llama_model_load_from_file(p.c_str(), mp);
     if (model == nullptr) {
-        set_err("无法加载模型文件：" + p);
+        std::string why;
+        {
+            std::lock_guard<std::mutex> lk(g_err_mu);
+            why = g_llama_reason;
+        }
+        set_err("无法加载模型文件：" + p + (why.empty() ? "" : "｜底层原话：" + why));
         return 0;
     }
 
@@ -325,8 +464,11 @@ Java_com_codeagent_local_LlmEngine_nLoad(JNIEnv * env, jclass, jstring path, jin
     // 参考公开项目的实测配置：flash attention + KV 量化到 q8_0，
     // KV 内存大约砍半，同样的内存可以开两倍上下文。
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
-    cp.type_k          = GGML_TYPE_Q8_0;
-    cp.type_v          = GGML_TYPE_Q8_0;
+    cp.type_k          = (g_kv_type.load() == 1) ? GGML_TYPE_F16 : GGML_TYPE_Q8_0;
+    cp.type_v          = (g_kv_type.load() == 1) ? GGML_TYPE_F16 : GGML_TYPE_Q8_0;
+    // MoE：把专家留在 host 内存、按需上传，是 16G 级设备跑 35B-A3B 的唯一办法。
+    cp.moe_cache_size      = (size_t) g_moe_mb.load() * 1024ull * 1024ull;
+    cp.moe_cache_cpu_share = (float) g_moe_cpu_pct.load() / 100.0f;
     cp.n_threads       = n_threads;
     cp.n_threads_batch = n_threads;
     cp.no_perf         = true;
@@ -334,7 +476,13 @@ Java_com_codeagent_local_LlmEngine_nLoad(JNIEnv * env, jclass, jstring path, jin
     llama_context * ctx = llama_init_from_model(model, cp);
     if (ctx == nullptr) {
         llama_model_free(model);
-        set_err("创建上下文失败（内存不足？试试把 n_ctx 或模型调小）");
+        std::string why;
+        {
+            std::lock_guard<std::mutex> lk(g_err_mu);
+            why = g_llama_reason;
+        }
+        set_err(std::string("创建上下文失败（内存不足？试试把 n_ctx 或模型调小）")
+                + (why.empty() ? "" : "｜底层原话：" + why));
         return 0;
     }
 
@@ -446,27 +594,58 @@ Java_com_codeagent_local_LlmEngine_nFormatChat(JNIEnv * env, jclass, jlong h,
         msgs[i].content = cs[i].c_str();
     }
 
-    int32_t need = llama_chat_apply_template(tmpl, msgs.data(), (size_t) n,
-                                             add_assistant == JNI_TRUE, buf.data(), (int32_t) buf.size());
+    // 第一条路：用上游完整 jinja 渲染模型自带模板。
+    // 这是「全网模型即插即用」的关键——K2-Horizon / Spark 这类模型的模板里全是
+    // raise_exception、| default(...)、namespace，llama_chat_apply_template 一律返回 <0，
+    // 只能退回 chatml；可它们的词表里没有 <|im_start|>，提示词一错输出就是乱码。
+    std::string out;
+    bool used_jinja = false;
+    if (tmpl != nullptr && *tmpl) {
+        const llama_vocab * voc = llama_model_get_vocab(e->model);
+        llama_token bid = llama_vocab_bos(voc);
+        llama_token eid = llama_vocab_eos(voc);
+        std::string bos = bid >= 0 ? std::string(llama_vocab_get_text(voc, bid)) : std::string();
+        std::string eos = eid >= 0 ? std::string(llama_vocab_get_text(voc, eid)) : std::string();
+        std::string jerr;
+        // 只在分词器自己会加 BOS 时才去掉模板里那个 {{bos_token}}，
+        // 否则会把唯一的 BOS 抹掉——GPT2/BPE 词表（含 qwen2、k2-horizon 这类）
+        // 默认 add_bos=false，抹掉就变成「没有起始符的裸文本」，输出会退化成复读。
+        const bool auto_bos = llama_vocab_get_add_bos(voc);
+        std::string jout = chat_jinja_render(tmpl, rs, cs, add_assistant == JNI_TRUE,
+                                             bos, eos, /*enable_thinking=*/false,
+                                             auto_bos, jerr);
+        if (!jout.empty()) {
+            out = jout;
+            used_jinja = true;
+        } else {
+            LOGI("jinja render failed, fallback to llama_chat_apply_template: %s", jerr.c_str());
+        }
+    }
+
+    // 第二条路：旧行为（简单模板 / jinja 渲染失败时）。保持原样，不改既有模型的结果。
     bool fell_back = false;
-    if (need < 0 && tmpl != nullptr) {
-        // 模型自带模板不受支持时退回 chatml（Qwen 系列都是 chatml 兼容）
-        tmpl = "chatml";
-        fell_back = true;
-        need = llama_chat_apply_template(tmpl, msgs.data(), (size_t) n,
-                                         add_assistant == JNI_TRUE, buf.data(), (int32_t) buf.size());
-    }
-    if (need < 0) return env->NewStringUTF("");
-    if (need > (int32_t) buf.size()) {
-        buf.resize((size_t) need + 16);
-        need = llama_chat_apply_template(tmpl, msgs.data(), (size_t) n,
-                                         add_assistant == JNI_TRUE, buf.data(), (int32_t) buf.size());
+    if (!used_jinja) {
+        int32_t need = llama_chat_apply_template(tmpl, msgs.data(), (size_t) n,
+                                                 add_assistant == JNI_TRUE, buf.data(), (int32_t) buf.size());
+        if (need < 0 && tmpl != nullptr) {
+            // 模型自带模板不受支持时退回 chatml（Qwen 系列都是 chatml 兼容）
+            tmpl = "chatml";
+            fell_back = true;
+            need = llama_chat_apply_template(tmpl, msgs.data(), (size_t) n,
+                                             add_assistant == JNI_TRUE, buf.data(), (int32_t) buf.size());
+        }
         if (need < 0) return env->NewStringUTF("");
+        if (need > (int32_t) buf.size()) {
+            buf.resize((size_t) need + 16);
+            need = llama_chat_apply_template(tmpl, msgs.data(), (size_t) n,
+                                             add_assistant == JNI_TRUE, buf.data(), (int32_t) buf.size());
+            if (need < 0) return env->NewStringUTF("");
+        }
+        out.assign(buf.data(), (size_t) need);
     }
-    std::string out(buf.data(), (size_t) need);
     // 提示词尾部保持模板原样，不再追加任何标签（理由见上面的注释）。
-    LOGI("formatChat: msgs=%d fellBack=%d thinkModel=%d noThink=%d outLen=%zu",
-         (int) n, (int) fell_back, (int) think_model, (int) no_think_on, out.size());
+    LOGI("formatChat: msgs=%d jinja=%d fellBack=%d thinkModel=%d noThink=%d outLen=%zu",
+         (int) n, (int) used_jinja, (int) fell_back, (int) think_model, (int) no_think_on, out.size());
     return env->NewStringUTF(out.c_str());
 }
 
@@ -483,11 +662,11 @@ static bool append_prefill(Engine * e, const std::string & d, int32_t * reused) 
     if (e->cache.empty()) return false;          // 没有历史可接，必须走全量
     std::vector<llama_token> toks(d.size() + 64);
     int n = llama_tokenize(e->vocab, d.c_str(), (int32_t) d.size(), toks.data(),
-                           (int32_t) toks.size(), false, false);
+                           (int32_t) toks.size(), false, true);
     if (n < 0) {
         toks.resize((size_t) (-n) + 8);
         n = llama_tokenize(e->vocab, d.c_str(), (int32_t) d.size(), toks.data(),
-                           (int32_t) toks.size(), false, false);
+                           (int32_t) toks.size(), false, true);
     }
     if (n <= 0) return false;
     toks.resize(n);
@@ -926,11 +1105,59 @@ Java_com_codeagent_local_LlmEngine_nCancel(JNIEnv *, jclass, jlong h) {
 // === 向量模型（embedding）专用引擎 ===
 // 与生成引擎完全分开：独立 model/ctx，n_ctx 只开 512（bge-small-zh 的窗口就是 512），
 // 内存代价约几十 MB，不会挤占生成模型的 KV 空间。
+// 池化方式必须「跟着模型走」，不能跟着我们的习惯走。
+// bge / bge-m3 / mxbai 是 bert 架构、用首 token（CLS）；qwen3-embedding / e5 这类
+// 生成式改造的向量模型用最后 token（LAST），而且要求输入末尾带 <|endoftext|>；
+// 重排模型用 RANK。写死任何一种，另一族就被判死刑——这正是「能加载但算不出向量」的根。
+static std::string meta_str(llama_model * m, const char * key) {
+    char buf[512];
+    int32_t n = llama_model_meta_val_str(m, key, buf, sizeof(buf));
+    if (n < 0) return std::string();
+    return std::string(buf, (size_t) std::min<int32_t>(n, (int32_t) sizeof(buf) - 1));
+}
+
+static int32_t meta_int(llama_model * m, const std::string & key, int32_t dflt) {
+    std::string v = meta_str(m, key.c_str());
+    if (v.empty()) return dflt;
+    if (v == "true") return 1;
+    if (v == "false") return 0;
+    try {
+        return (int32_t) std::stoi(v);
+    } catch (...) {
+        return dflt;
+    }
+}
+
+static const char * pooling_name(enum llama_pooling_type t) {
+    switch (t) {
+        case LLAMA_POOLING_TYPE_NONE: return "none";
+        case LLAMA_POOLING_TYPE_MEAN: return "mean";
+        case LLAMA_POOLING_TYPE_CLS:  return "cls";
+        case LLAMA_POOLING_TYPE_LAST: return "last";
+        case LLAMA_POOLING_TYPE_RANK: return "rank";
+        default: return "unspecified";
+    }
+}
+
+// 读模型自己声明的池化；没有声明时按架构兜底（bert→CLS，t5→MEAN，其余按 LAST）。
+static enum llama_pooling_type pick_pooling(llama_model * m) {
+    std::string arch = meta_str(m, "general.architecture");
+    int32_t v = -1;
+    if (!arch.empty()) v = meta_int(m, arch + ".pooling_type", -1);
+    if (v < 0) v = meta_int(m, "pooling_type", -1);
+    if (v >= 0 && v <= (int32_t) LLAMA_POOLING_TYPE_RANK) return (enum llama_pooling_type) v;
+    if (arch.find("bert") != std::string::npos) return LLAMA_POOLING_TYPE_CLS;
+    if (arch.find("t5") != std::string::npos) return LLAMA_POOLING_TYPE_MEAN;
+    return LLAMA_POOLING_TYPE_LAST;
+}
+
 struct EmbEngine {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
     const llama_vocab * vocab = nullptr;
     int n_embd = 0;
+    enum llama_pooling_type pooling = LLAMA_POOLING_TYPE_MEAN;
+    std::string arch;
     std::mutex mu;
 };
 
@@ -938,7 +1165,9 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_com_codeagent_local_LlmEngine_nLoadEmbed(JNIEnv * env, jclass, jstring path, jint n_ctx, jint n_threads) {
     std::string p = jstr(env, path);
     LOGI("load embed model: %s ctx=%d threads=%d", p.c_str(), n_ctx, n_threads);
+    load_dl_backends_once();
     llama_backend_init();
+    install_llama_log();
 
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
@@ -948,15 +1177,15 @@ Java_com_codeagent_local_LlmEngine_nLoadEmbed(JNIEnv * env, jclass, jstring path
         return 0;
     }
 
+    enum llama_pooling_type pt = pick_pooling(model);
+
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = (uint32_t) (n_ctx <= 0 ? 512 : n_ctx);
     cp.n_batch = (uint32_t) cp.n_ctx;
-    cp.n_ubatch = (uint32_t) std::min<uint32_t>(cp.n_ctx, 1024);
+    // 池化要看到整段序列，ubatch 必须开满，否则长段会被拆批、池化只覆盖最后一批。
+    cp.n_ubatch = (uint32_t) cp.n_ctx;
     cp.embeddings = true;
-    // 池化方式不能指望模型元数据：bge 这类转换模型有的没写 general.pooling，
-    // 写成 UNSPECIFIED 时 llama.cpp 可能按 NONE 处理，拿到的向量全 0（真机上余弦一度全是 0.00）。
-    // 这里明确用 NONE，自己按 token 求均值池化——结果只取决于数值，不取决于元数据写没写。
-    cp.pooling_type = LLAMA_POOLING_TYPE_NONE;
+    cp.pooling_type = pt;
     cp.n_threads = n_threads;
     cp.n_threads_batch = n_threads;
     cp.no_perf = true;
@@ -972,8 +1201,19 @@ Java_com_codeagent_local_LlmEngine_nLoadEmbed(JNIEnv * env, jclass, jstring path
     e->ctx = ctx;
     e->vocab = llama_model_get_vocab(model);
     e->n_embd = llama_model_n_embd(model);
-    LOGI("embed dim = %d", e->n_embd);
+    e->pooling = pt;
+    e->arch = meta_str(model, "general.architecture");
+    LOGI("embed dim=%d pooling=%s arch=%s", e->n_embd, pooling_name(pt), e->arch.c_str());
     return (jlong) e;
+}
+
+/** 诊断：返回「架构|池化|维度」，自检页和日志用，不参与计算。 */
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_codeagent_local_LlmEngine_nEmbedInfo(JNIEnv * env, jclass, jlong h) {
+    EmbEngine * e = (EmbEngine *) h;
+    if (e == nullptr) return nullptr;
+    std::string s = e->arch + "|" + pooling_name(e->pooling) + "|" + std::to_string(e->n_embd);
+    return env->NewStringUTF(s.c_str());
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
@@ -994,6 +1234,15 @@ Java_com_codeagent_local_LlmEngine_nEmbed(JNIEnv * env, jclass, jlong h, jstring
         return nullptr;
     }
     toks.resize(n);
+    // LAST 池化的模型（qwen3-embedding、e5 这类）要求末尾就是 <|endoftext|>/eos 才有正确向量，
+    // 官方用法是「输入文本后面自己拼 <|endoftext|>」。这里在 token 层补上，避免调用方改文本。
+    if (e->pooling == LLAMA_POOLING_TYPE_LAST) {
+        llama_token eos = llama_vocab_eos(e->vocab);
+        if (eos != LLAMA_TOKEN_NULL && (n == 0 || toks[(size_t) n - 1] != eos)) {
+            toks.push_back(eos);
+            n += 1;
+        }
+    }
     int32_t maxn = (int32_t) llama_n_ctx(e->ctx);
     if (n > maxn) {
         toks.resize(maxn);
@@ -1006,34 +1255,59 @@ Java_com_codeagent_local_LlmEngine_nEmbed(JNIEnv * env, jclass, jlong h, jstring
         b.pos[i]       = i;
         b.n_seq_id[i]  = 1;
         b.seq_id[i][0] = 0;
-        b.logits[i]    = 0;
+        // 池化类型不是 NONE 时这一位其实用不到；但 NONE 模式下必须置 1，
+        // 否则 llama.cpp 认为「这些 token 都不要输出」，逐 token 向量一个都不落盘。
+        b.logits[i]    = 1;
     }
     b.n_tokens = n;
 
     jfloatArray out = nullptr;
-    if (llama_decode(e->ctx, b) != 0) {
-        set_err("向量模型推理失败");
+    // 每段文本都是一条独立的序列，位置从 0 开始。上下文是复用的，不先清掉上一段的 KV，
+    // llama_decode 会因为「序列位置不连续」直接返回 -1（位置 Y=0 接不上上次的 X）。
+    if (llama_memory_t mem = llama_get_memory(e->ctx)) {
+        llama_memory_clear(mem, true);
+    }
+    int rc = llama_decode(e->ctx, b);
+    if (rc != 0) {
+        // 把返回码和批次形状一起报出来：-1 参数/形状不合规，-2 计算或显存失败，1 找不到 KV 槽位。
+        LOGE("embed decode rc=%d tokens=%d n_ctx=%u n_ubatch=%u pooling=%s",
+             rc, n, (unsigned) llama_n_ctx(e->ctx), (unsigned) llama_n_ubatch(e->ctx),
+             pooling_name(e->pooling));
+        set_err("向量模型推理失败（rc=" + std::to_string(rc) + "，token=" + std::to_string(n) + "）");
     } else {
-        // 先试整段池化向量；没有就自己把逐 token 向量做均值池化（NONE 模式一定是这种形态）
-        const float * seq = llama_get_embeddings_seq(e->ctx, 0);
-        const float * all = llama_get_embeddings(e->ctx);
         std::vector<float> acc((size_t) e->n_embd, 0.0f);
         bool have = false;
+        const float * seq = llama_get_embeddings_seq(e->ctx, 0);
         if (seq != nullptr) {
+            // 模型/上下文池化（CLS / LAST / MEAN / RANK）会给一整条序列向量
             for (int j = 0; j < e->n_embd; j++) acc[(size_t) j] = seq[j];
             have = true;
-        } else if (all != nullptr) {
-            for (int32_t i = 0; i < n; i++) {
-                const float * row = all + (size_t) i * (size_t) e->n_embd;
-                for (int j = 0; j < e->n_embd; j++) acc[(size_t) j] += row[j];
+        } else {
+            const float * all = llama_get_embeddings(e->ctx);
+            if (all != nullptr && n > 0) {
+                if (e->pooling == LLAMA_POOLING_TYPE_CLS) {
+                    const float * row = all;  // 首 token = [CLS]
+                    for (int j = 0; j < e->n_embd; j++) acc[(size_t) j] = row[j];
+                } else if (e->pooling == LLAMA_POOLING_TYPE_LAST) {
+                    const float * row = all + (size_t) (n - 1) * (size_t) e->n_embd;
+                    for (int j = 0; j < e->n_embd; j++) acc[(size_t) j] = row[j];
+                } else {
+                    for (int32_t i = 0; i < n; i++) {
+                        const float * row = all + (size_t) i * (size_t) e->n_embd;
+                        for (int j = 0; j < e->n_embd; j++) acc[(size_t) j] += row[j];
+                    }
+                    for (int j = 0; j < e->n_embd; j++) acc[(size_t) j] /= (float) n;
+                }
+                have = true;
             }
-            if (n > 0) for (int j = 0; j < e->n_embd; j++) acc[(size_t) j] /= (float) n;
-            have = true;
         }
         double n2 = 0.0;
         if (have) for (int j = 0; j < e->n_embd; j++) n2 += (double) acc[(size_t) j] * acc[(size_t) j];
-        if (!have || n2 < 1e-12) {
-            set_err("向量模型没有输出可用向量（池化结果全 0）");
+        if (!have) {
+            set_err(std::string("向量模型没有输出向量（池化=") + pooling_name(e->pooling) + "，架构=" + e->arch + "）");
+        } else if (n2 < 1e-12) {
+            set_err(std::string("向量模型输出全 0（池化=") + pooling_name(e->pooling) + "，架构=" + e->arch
+                   + "，请检查该模型是否属于向量模型）");
         } else {
             out = env->NewFloatArray((jsize) e->n_embd);
             if (out != nullptr) env->SetFloatArrayRegion(out, 0, (jsize) e->n_embd, acc.data());

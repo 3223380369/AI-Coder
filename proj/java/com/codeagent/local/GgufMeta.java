@@ -49,6 +49,14 @@ public final class GgufMeta {
     public int shortconvLCache = 0;
     public String quant = "";
     public String templateKind = "none";
+    /**
+     * 模型自己声明的池化方式（{arch}.pooling_type 或 pooling_type）：-1 没声明。
+     * 0 none / 1 mean / 2 cls / 3 last / 4 rank。有这一项就说明它是个向量/重排模型，
+     * 而且该怎么取向量由它说了算——不再靠文件名猜、也不该被我们强制成均值池化。
+     */
+    public int poolingType = -1;
+    /** MoE 专家总数（{arch}.expert_count），>0 说明这模型需要专家缓存/分层卸载。 */
+    public int experts = 0;
     public int templateChars = 0;
     public boolean multimodal = false;
     public long fileBytes = 0;
@@ -229,6 +237,10 @@ public final class GgufMeta {
                     m.vocab = readIntByType(raf, type);
                 } else if (key.endsWith(".file_type") && isIntType(type)) {
                     m.quant = quantName(readIntByType(raf, type));
+                } else if ((key.endsWith(".pooling_type") || "pooling_type".equals(key)) && isIntType(type)) {
+                    m.poolingType = readIntByType(raf, type);
+                } else if (key.endsWith(".expert_count") && isIntType(type)) {
+                    m.experts = readIntByType(raf, type);
                 } else if ("tokenizer.chat_template".equals(key) && type == T_STRING) {
                     String tpl = readStr(raf);
                     m.templateChars = tpl == null ? 0 : tpl.length();
@@ -341,7 +353,7 @@ public final class GgufMeta {
     }
 
     private static String pack(GgufMeta m) {
-        return "2|" + (m.ok ? 1 : 0) + "|" + m.layers + "|" + m.kvHeads + "|" + m.qHeads + "|" + m.headDim
+        return "3|" + (m.ok ? 1 : 0) + "|" + m.layers + "|" + m.kvHeads + "|" + m.qHeads + "|" + m.headDim
                 + "|" + m.embd + "|" + m.ctxTrain + "|" + m.vocab + "|" + nz(m.quant) + "|"
                 + nz(m.templateKind) + "|" + m.templateChars + "|" + (m.multimodal ? 1 : 0) + "|"
                 + nz(m.arch) + "|" + m.kLen + "|" + m.vLen + "|" + m.nff + "|" + m.slidingWindow
@@ -349,7 +361,8 @@ public final class GgufMeta {
                 + "|" + m.sharedKvLayers + "|" + m.ssmConvKernel + "|" + m.ssmStateSize
                 + "|" + m.ssmInnerSize + "|" + m.ssmGroupCount + "|" + m.shortconvLCache
                 + "|" + joinArr(m.kvHeadsPerLayer) + "|" + joinArr(m.swaPerLayer)
-                + "|" + joinArr(m.recurrentPerLayer);
+                + "|" + joinArr(m.recurrentPerLayer)
+                + "|" + m.poolingType + "|" + m.experts;
     }
 
     private static String joinArr(int[] a) {
@@ -382,7 +395,7 @@ public final class GgufMeta {
     private static GgufMeta unpack(String s) {
         try {
             String[] p = s.split("\\|", -1);
-            if (p.length < 13 || !"2".equals(p[0])) return null;
+            if (p.length < 13 || !("2".equals(p[0]) || "3".equals(p[0]))) return null;
             GgufMeta m = new GgufMeta();
             m.ok = "1".equals(p[1]);
             m.layers = Integer.parseInt(p[2]);
@@ -414,6 +427,10 @@ public final class GgufMeta {
                 m.kvHeadsPerLayer = splitArr(p[27]);
                 m.swaPerLayer = splitArr(p[28]);
                 m.recurrentPerLayer = splitArr(p[29]);
+            }
+            if (p.length >= 32) {
+                m.poolingType = Integer.parseInt(p[30]);
+                m.experts = Integer.parseInt(p[31]);
             }
             return m;
         } catch (Throwable ignored) {

@@ -377,6 +377,17 @@ public class Prefs {
     public static final String K_VOICE_LEVEL = "voice_level";
     /** 朗读最多念多少字（0 = 不截断）。长答案念到一半就该停，不然一直占着麦克风。 */
     public static final String K_TTS_MAX_CHARS = "tts_max_chars";
+    /** 本机实测的最大成功加载需求（MB）与当时的一行说明：给「内存账本」当校准参照。 */
+    public static final String K_MEM_CALIB_MB = "mem_calib_mb";
+    public static final String K_MEM_CALIB_NOTE = "mem_calib_note";
+    /** 工具开关：本地音乐生成（MUSIC）与「手机下指令、电脑出视频」（VIDEO），默认开。 */
+    public static final String K_TOOL_MUSIC = "tool_music_on";
+    public static final String K_TOOL_VIDEO = "tool_video_on";
+    /** 电脑端地址与令牌：手机要把视频生成派给电脑时用，例如 http://192.168.1.20:11434。 */
+    public static final String K_PC_URL = "pc_url";
+    public static final String K_PC_TOKEN = "pc_token";
+    /** 本地音乐生成的固定种子：-1 = 按描述自动（同描述同秒数得到同一首）。 */
+    public static final String K_MUSIC_SEED = "music_seed";
 
     public boolean voiceHandsFree() {
         return b(K_VOICE_HANDSFREE, false);
@@ -648,6 +659,28 @@ public class Prefs {
     /** 语音合成成文件（SAY）是否可用，默认开。 */
     public boolean toolSayOn() {
         return b(K_TOOL_SAY, true);
+    }
+
+    /** 本地音乐生成（MUSIC）是否可用，默认开。 */
+    public boolean toolMusicOn() {
+        return b(K_TOOL_MUSIC, true);
+    }
+
+    /** 视频生成（派给电脑执行）是否可用，默认开。 */
+    public boolean toolVideoOn() {
+        return b(K_TOOL_VIDEO, true);
+    }
+
+    /** 电脑端接口地址，例如 http://192.168.1.20:11434；空串表示还没配。 */
+    public String pcUrl() {
+        String s = str(K_PC_URL, "");
+        return s == null ? "" : s.trim();
+    }
+
+    /** 电脑端访问令牌（电脑端设了令牌就必须填，否则会被拒）。 */
+    public String pcToken() {
+        String s = str(K_PC_TOKEN, "");
+        return s == null ? "" : s.trim();
     }
 
     /** 允许 AI 动文件（写、改、移动、删、生成媒体文件）是否可用，默认开。 */

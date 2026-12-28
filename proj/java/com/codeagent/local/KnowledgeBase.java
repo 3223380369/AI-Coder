@@ -66,8 +66,26 @@ public final class KnowledgeBase {
         return list == null ? 0 : list.size();
     }
 
+    /** 建索引进行中的计数：重建可能跑几十秒，切后台时要挂前台服务免得被系统回收。 */
+    private static final java.util.concurrent.atomic.AtomicInteger BUILDING =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /** 是否正在重建索引。 */
+    public static boolean building() {
+        return BUILDING.get() > 0;
+    }
+
     /** 建索引：workspace + files/docs 下所有文本文件。向量模型不可用就直接失败并说明原因。 */
     public static Result build(Context c, Progress p) {
+        BUILDING.incrementAndGet();
+        try {
+            return buildInner(c, p);
+        } finally {
+            BUILDING.decrementAndGet();
+        }
+    }
+
+    private static Result buildInner(Context c, Progress p) {
         Result r = new Result();
         if (!Embed.ready()) {
             r.ok = false;
@@ -86,10 +104,19 @@ public final class KnowledgeBase {
             r.msg = "没找到可索引的文本：把 .md/.txt/.py/.java 等文件放进工作区，或点「导入文档」";
             return r;
         }
-        // 增量：先按旧索引的「文件→段」和「路径→mtime」把没改过的文件整段复用
-        java.util.Map<String, Long> oldStamp = readStamps(c);
+        // 增量：先按旧索引的「文件→段」和「路径→mtime」把没改过的文件整段复用。
+        // 但复用有个前提：盘上那些向量必须是「同一个模型、同一个维度」算出来的。
+        // 用户换了向量模型（或换了维度）还拿旧向量来复用，余弦相似度就是两套不同空间的数，
+        // 检索出来的段落看着像随机挑的。签名不一致就整份当没有，全量重算。
+        String sig = Embed.signature();
+        String oldSig = readSignature(c);
+        boolean sameModel = oldSig.length() > 0 && oldSig.equals(sig);
+        if (!sameModel && oldSig.length() > 0) {
+            App.append("debug_pipeline.txt", "[知识库] 向量模型变了（" + oldSig + " → " + sig + "），旧索引不复用");
+        }
+        java.util.Map<String, Long> oldStamp = sameModel ? readStamps(c) : new java.util.HashMap<String, Long>();
         java.util.Map<String, List<Chunk>> bySrc = new java.util.HashMap<String, List<Chunk>>();
-        List<Chunk> previous = load(c);
+        List<Chunk> previous = sameModel ? load(c) : null;
         if (previous != null) {
             for (Chunk ch : previous) {
                 List<Chunk> l = bySrc.get(ch.src);
@@ -105,8 +132,11 @@ public final class KnowledgeBase {
         int segs = 0;
         int reused = 0;
         for (File f : files) {
+            String rel = relName(c, f);
             Long old = oldStamp.get(f.getAbsolutePath());
-            List<Chunk> keep = bySrc.get(f.getName());
+            // 认文件必须用相对路径：工作区和文档目录里很可能各有一个 README.md，
+            // 只按文件名认，重建索引时会把 A 的段落当成 B 的复用，检索出来的内容是错的。
+            List<Chunk> keep = bySrc.get(rel);
             if (old != null && old == f.lastModified() && keep != null && !keep.isEmpty()) {
                 out.addAll(keep);
                 segs += keep.size();
@@ -124,7 +154,7 @@ public final class KnowledgeBase {
                 float[] v = Embed.vec(part);
                 if (v == null) continue;
                 Chunk ch = new Chunk();
-                ch.src = f.getName();
+                ch.src = rel;
                 ch.text = part;
                 ch.v = v;
                 out.add(ch);
@@ -140,22 +170,50 @@ public final class KnowledgeBase {
         // 编号固定下来，方便回答里引用 [K3] 这种
         for (int i = 0; i < out.size(); i++) out.get(i).id = i + 1;
         boolean saved = save(c, out);
+        if (!saved) {
+            // 写盘失败就别再写「这些文件已索引」的戳：写了的话下次重建会以为它们没变、
+            // 直接复用内存里那批段落，而盘上其实没有索引，重启后知识库永远是空的。
+            r.ok = false;
+            r.chunks = out.size();
+            r.files = files.size();
+            r.msg = "索引算完了但写盘失败（" + out.size() + " 段 / " + files.size() + " 个文件）："
+                    + "请检查存储空间后重试；本次结果只在当前会话有效";
+            App.dump("debug_pipeline.txt", "[知识库] " + r.msg);
+            return r;
+        }
         saveStamps(c, newStamp);
+        writeSignature(c, sig);
         synchronized (KnowledgeBase.class) {
             mem = out;
             memStamp = file(c).lastModified();
         }
-        r.ok = saved;
+        r.ok = true;
         r.chunks = out.size();
         r.files = files.size();
-        r.msg = (saved ? "索引完成：" : "索引算完了但写盘失败：")
-                + out.size() + " 段 / " + files.size() + " 个文件 / " + Embed.dim() + " 维"
+        r.msg = "索引完成：" + out.size() + " 段 / " + files.size() + " 个文件 / " + Embed.dim() + " 维"
                 + "（分块 " + chunk + " · 重叠 " + overlap + " · 复用未改文件 " + reused + "）";
-        if (saved) {
-            Util.writeText(metaFile(c), r.msg + "\n时间 " + new java.util.Date() + "\n目录：工作区 + files/docs");
-            App.dump("debug_pipeline.txt", "[知识库] " + r.msg);
-        }
+        Util.writeText(metaFile(c), r.msg + "\n向量模型 " + sig + "\n时间 " + new java.util.Date()
+                + "\n目录：工作区 + files/docs");
+        App.dump("debug_pipeline.txt", "[知识库] " + r.msg);
         return r;
+    }
+
+    /** 索引是用哪个向量模型算的（文件名|维度），存在 kb_sig.txt。 */
+    private static String readSignature(Context c) {
+        try {
+            File f = new File(c.getFilesDir(), "kb_sig.txt");
+            if (!f.exists()) return "";
+            return Util.readText(f).trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static void writeSignature(Context c, String sig) {
+        try {
+            Util.writeText(new File(c.getFilesDir(), "kb_sig.txt"), sig == null ? "" : sig);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static java.util.Map<String, Long> readStamps(Context c) {
@@ -196,12 +254,44 @@ public final class KnowledgeBase {
         }
     }
 
+    /**
+     * 文件在应用私有目录里的相对路径：索引里用它当来源标识，
+     * 这样工作区和文档目录里的同名文件不会互相冒充。
+     */
+    private static String relName(Context c, File f) {
+        try {
+            String base = c.getFilesDir().getCanonicalPath();
+            String p = f.getCanonicalPath();
+            if (p.startsWith(base)) {
+                String r = p.substring(base.length());
+                while (r.startsWith("/") || r.startsWith("\\")) r = r.substring(1);
+                if (r.length() > 0) return r;
+            }
+        } catch (Throwable ignored) {
+        }
+        return f.getName();
+    }
+
     private static void collect(File dir, List<File> out, int depth, long maxFile) {
-        if (dir == null || !dir.exists() || depth > 3) return;
+        // 以前写死 3 层：文档夹在 docs/2026/项目/某类/ 下面就永远进不了知识库，而且界面上不说。
+        // 现在层数跟着设置走（默认 8），要更深就在设置里调。
+        int maxDepth = 8;
+        try {
+            android.content.Context c = App.ctx();
+            if (c != null) {
+                int d = new Prefs(c).i("kb_depth", 0);
+                if (d > 0) maxDepth = d;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (dir == null || !dir.exists() || depth > maxDepth) return;
         File[] fs = dir.listFiles();
         if (fs == null) return;
         for (File f : fs) {
+            String nm = f.getName();
             if (f.isDirectory()) {
+                if (nm.equals(".git") || nm.equals("node_modules") || nm.equals(".trash")
+                        || nm.equals("pagecache")) continue;
                 collect(f, out, depth + 1, maxFile);
                 continue;
             }
@@ -211,7 +301,7 @@ public final class KnowledgeBase {
     }
 
     private static boolean textual(String name) {
-        String n = name.toLowerCase();
+        String n = name.toLowerCase(java.util.Locale.US);
         String[] ok = {".md", ".txt", ".py", ".java", ".kt", ".js", ".ts", ".json", ".xml",
                 ".c", ".h", ".cpp", ".hpp", ".html", ".css", ".csv", ".log", ".sh", ".yml", ".yaml", ".toml"};
         for (String s : ok) if (n.endsWith(s)) return true;
@@ -237,10 +327,16 @@ public final class KnowledgeBase {
         return out;
     }
 
+    /**
+     * 索引落盘走「先写临时文件再改名」：直接覆盖的话，写到一半被杀进程（手机很常见）
+     * 会留下半截文件，下次读出来全是坏数据，用户会觉得"我的文档全没了"。
+     */
     private static boolean save(Context c, List<Chunk> list) {
+        File dst = file(c);
+        File tmp = new File(dst.getPath() + ".tmp");
         DataOutputStream o = null;
         try {
-            o = new DataOutputStream(new FileOutputStream(file(c)));
+            o = new DataOutputStream(new FileOutputStream(tmp));
             o.writeUTF("KB1");
             o.writeInt(Embed.dim());
             o.writeInt(list.size());
@@ -251,13 +347,46 @@ public final class KnowledgeBase {
                 for (float x : ch.v) o.writeFloat(x);
             }
             o.flush();
-            return true;
+            o.close();
+            o = null;
+            if (tmp.renameTo(dst)) return true;
+            // rename 会失败（目标被占用、跨挂载点）。原来这里直接返回失败，注释里写的
+            // 「退回到直接覆盖」根本没实现，用户只会看到「索引算完了但写盘失败」。
+            if (dst.exists() && dst.delete() && tmp.renameTo(dst)) return true;
+            try {
+                java.io.FileInputStream in = new java.io.FileInputStream(tmp);
+                try {
+                    java.io.FileOutputStream outF = new java.io.FileOutputStream(dst, false);
+                    try {
+                        byte[] bb = new byte[8192];
+                        int nn;
+                        while ((nn = in.read(bb)) > 0) outF.write(bb, 0, nn);
+                        outF.flush();
+                    } finally {
+                        outF.close();
+                    }
+                } finally {
+                    in.close();
+                }
+                tmp.delete();
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
         } catch (Throwable t) {
             return false;
         } finally {
             try {
                 if (o != null) o.close();
             } catch (Throwable ignored) {
+            }
+            if (tmp.exists() && !tmp.equals(dst)) {
+                // rename 成功时临时文件已经不在了；还留着说明这次没存进去，清掉，
+                // 别让 .tmp 在私有目录里越积越多，也别让下次误读到半截索引。
+                try {
+                    tmp.delete();
+                } catch (Throwable ignored) {
+                }
             }
         }
     }
@@ -302,25 +431,68 @@ public final class KnowledgeBase {
         }
     }
 
-    /** 检索：余弦相似度排序，同一文件最多取 2 段（免得一份文档把名额吃光）。 */
+    /**
+     * 检索：三路合并排序 —— 向量相似度 + 关键词命中 + 同文件相邻段加成。
+     *
+     * <p>只用向量会漏东西：型号、版本号、错误码这类「查得到就是查得到、查不到就是查不到」的词，
+     * 在向量空间里彼此贴得很近，靠余弦分不出来。所以这里把关键词命中单独算一路，
+     * 按 0.7 向量 + 0.3 关键词 合成总分；向量模型不可用时退化成纯关键词，也不再直接返回空。
+     *
+     * <p>同一文件里已经有一段高分时，它前后相邻的段通常是在讲同一件事，给一点加成。
+     * 同一文件最多取 2 段；k 传 0 或负数表示不设上限。
+     */
     public static List<Chunk> search(Context c, String query, int k, double minScore) {
         if (query == null || query.trim().length() == 0) return new ArrayList<Chunk>();
         List<Chunk> all = load(c);
         if (all == null || all.isEmpty()) return new ArrayList<Chunk>();
         float[] qv = Embed.vec(query);
-        if (qv == null) return new ArrayList<Chunk>();
+        List<String> terms = TextKit.terms(query);
+        boolean hasVec = qv != null;
         List<Chunk> hits = new ArrayList<Chunk>();
         for (Chunk ch : all) {
-            double s = Embed.cos(qv, ch.v);
-            if (s >= minScore) {
+            double vec = (hasVec && ch.v != null) ? Embed.cos(qv, ch.v) : 0.0;
+            double kwRaw = terms.isEmpty() ? 0.0 : TextKit.score(ch.text, terms, query);
+            // 关键词原始分没有上界，压到 0–1：命中越多、越集中，越接近 1
+            double kw = kwRaw <= 0 ? 0.0 : 1.0 - Math.exp(-kwRaw / 6.0);
+            double s = hasVec ? (0.70 * vec + 0.30 * kw) : (0.85 * kw);
+            // 强关键词命中（型号、错误码、版本号整串出现）直接放行，不受综合门槛卡住
+            boolean strong = kwRaw >= 6.0;
+            if (s >= minScore || strong) {
                 // 用浅拷贝，避免把分数写回共享缓存
                 Chunk cp = new Chunk();
                 cp.src = ch.src;
                 cp.text = ch.text;
                 cp.v = ch.v;
                 cp.id = ch.id;
-                cp.score = s;
+                cp.score = strong ? Math.max(s, minScore) : s;
                 hits.add(cp);
+            }
+        }
+        // 同文件相邻段加成：先按分排序，再给「邻居已入选」的段加一点，最后重排
+        Collections.sort(hits, new Comparator<Chunk>() {
+            public int compare(Chunk a, Chunk b) {
+                return b.score < a.score ? -1 : (b.score > a.score ? 1 : 0);
+            }
+        });
+        int top = Math.min(hits.size(), Math.max(8, k > 0 ? k * 2 : 8));
+        java.util.Map<String, java.util.List<Integer>> picked = new java.util.HashMap<String, java.util.List<Integer>>();
+        for (int i = 0; i < top; i++) {
+            Chunk ch = hits.get(i);
+            java.util.List<Integer> ids = picked.get(ch.src);
+            if (ids == null) {
+                ids = new ArrayList<Integer>();
+                picked.put(ch.src, ids);
+            }
+            ids.add(ch.id);
+        }
+        for (Chunk ch : hits) {
+            java.util.List<Integer> ids = picked.get(ch.src);
+            if (ids == null) continue;
+            for (Integer id : ids) {
+                if (id != null && Math.abs(id.intValue() - ch.id) == 1) {
+                    ch.score += 0.04;
+                    break;
+                }
             }
         }
         Collections.sort(hits, new Comparator<Chunk>() {
@@ -336,7 +508,7 @@ public final class KnowledgeBase {
             if (cnt >= 2) continue;
             per.put(h.src, cnt + 1);
             out.add(h);
-            if (out.size() >= k) break;
+            if (k > 0 && out.size() >= k) break;
         }
         return out;
     }
@@ -346,7 +518,7 @@ public final class KnowledgeBase {
         StringBuilder sb = new StringBuilder("【本地知识库 · 来自你自己的文档，不是联网结果】\n");
         for (Chunk ch : hits) {
             sb.append("[K").append(ch.id).append("] 《").append(ch.src).append("》")
-                    .append(" 相似度 ").append(String.format(java.util.Locale.US, "%.2f", ch.score))
+                    .append(" 相关度 ").append(String.format(java.util.Locale.US, "%.2f", ch.score))
                     .append("\n").append(ch.text.trim()).append("\n\n");
         }
         sb.append("要求：用到上面内容时在句末写真实编号，例如 [K1]；不要照抄引用占位符；"

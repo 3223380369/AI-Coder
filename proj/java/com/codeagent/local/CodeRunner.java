@@ -58,8 +58,10 @@ public class CodeRunner {
         if (dot >= 0) ext = name.substring(dot + 1).toLowerCase(Locale.US);
 
         String code = inlineCode;
-        if (code == null || code.trim().length() == 0) {
-            File f = ws.resolve(Util.safeName(name));
+        // 代码块优先于文件：inline 为真说明这次要给的是回复里那段代码，不是工作区里的同名文件
+        boolean inline = code != null && code.trim().length() > 0;
+        if (!inline) {
+            File f = ws.resolve(name);
             if (f != null && f.isFile()) code = Util.readText(f);
         }
         if (code == null || code.trim().length() == 0) {
@@ -73,26 +75,97 @@ public class CodeRunner {
                 || name.equalsIgnoreCase("js") || name.equalsIgnoreCase("javascript")) {
             // 先试真正的 Node：能跑 require/fs/fetch，比内置 Rhino 强得多。
             // 沙箱里没有 node 时就按需装一次（走 rootfs 里的 Alpine 镜像，不用用户动手）。
-            Result node = runNode(name);
+            // 代码块必须先落地：以前 inline 时仍按文件名去跑 Node，等于执行磁盘上的旧文件，
+            // 用户贴了新代码却看到旧结果。
+            String jsTarget = name.length() == 0 ? "snippet.js" : name;
+            if (inline) {
+                File tf = ws.resolve("_run_inline.js");
+                if (tf != null && Util.writeText(tf, code)) jsTarget = "_run_inline.js";
+            }
+            Result node = runNode(jsTarget);
             if (node != null) return node;
-            Result rh = runJs(code, name.length() == 0 ? "snippet.js" : name);
+            Result rh = runJs(code, jsTarget);
             rh.output = rh.output + "\n（这次用的是内置 JS 引擎，不支持 require/fetch；"
                     + "联网装好 Node 后同样的文件会自动改用真 Node 跑。）";
             return rh;
         }
         if (ext.equals("html") || ext.equals("htm")) {
             Result r = new Result();
-            r.ok = true;
-            r.output = "这是网页文件，已交给内置预览器渲染（在工作区里打开即可看到效果）。";
+            // 真的在内置浏览器里把这个文件跑一遍（脚本会执行），跑不通就如实报错
+            File page = ws.resolve(name);
+            MainActivity act = MainActivity.cur;
+            if (act == null) {
+                r.ok = false;
+                r.output = "网页没渲染：界面还没起来（应用在后台或刚启动）。文件本身已保存：" + name
+                        + "，回到主页再看一次即可预览。";
+                return r;
+            }
+            com.codeagent.local.tool.WebRender.Result wr =
+                    com.codeagent.local.tool.WebRender.runFile(act, page, false, timeoutMs);
+            r.ok = wr.error == null;
+            if (wr.error != null) {
+                r.output = "网页渲染失败：" + wr.error + "（文件本身已保存：" + name + "）";
+            } else {
+                String head = wr.text == null ? "" : wr.text.trim();
+                if (head.length() > 120) head = head.substring(0, 120) + "…";
+                r.output = "网页已在内置浏览器里真实跑通：正文 " + wr.chars + " 字"
+                        + (head.length() > 0 ? "，开头是：" + head : "（页面没有文字，可能全是画布或图片）");
+            }
             return r;
         }
         if (ext.equals("c")) {
-            return runC(name);
+            // 代码块优先真的落地成文件再编译。以前 inline 的 C 代码被整个丢掉，
+            // 结果去编译工作区里一个不存在的同名文件，等于「贴代码让它跑 C」永远失败。
+            String cTarget = name;
+            if (inline) {
+                File tf = ws.resolve("_run_inline.c");
+                if (tf == null || !Util.writeText(tf, code)) {
+                    Result rc = new Result();
+                    rc.ok = false;
+                    rc.output = "（这段 C 代码写不进工作区，没法编译）";
+                    return rc;
+                }
+                cTarget = "_run_inline.c";
+            }
+            return runC(cTarget);
         }
-        if (ext.equals("py")) {
-            Result r = runShell("python3 " + shellQuote(name), timeoutMs);
-            if (!r.ok && r.output.indexOf("not found") >= 0) {
-                r.output = r.output + "\n提示：沙箱里还没装 Python。发送 <<RUN: apk add python3>> 可以联网安装（约 50MB）。";
+        boolean isPy = ext.equals("py") || name.equalsIgnoreCase("py")
+                || name.equalsIgnoreCase("python") || name.equalsIgnoreCase("python3");
+        if (isPy) {
+            // 只写了「py」或者给的是代码块时，工作区里根本没有这个文件。
+            // 原来的写法直接把名字拼给 python3，代码块等于被丢掉，跑的是一个不存在的文件。
+            String pyTarget = name;
+            boolean fileReady = false;
+            if (!inline && name.indexOf('.') >= 0) {
+                File nf = ws.resolve(name);
+                fileReady = nf != null && nf.isFile();
+            }
+            if (!fileReady) {
+                File tf = ws.resolve("_run_inline.py");
+                if (tf == null || !Util.writeText(tf, code)) {
+                    Result r = new Result();
+                    r.ok = false;
+                    r.output = "（内联代码写不进工作区，没法执行）";
+                    return r;
+                }
+                pyTarget = "_run_inline.py";
+            }
+            Result r = runShell("python3 " + shellQuote(pyTarget), timeoutMs);
+            if (!r.ok && !sandbox.isReady()) {
+                // 沙箱根本没起来（比如模拟器架构不对）时，别再劝用户「联网装 Python」——
+                // 装了也用不上，只会让人以为是自己没装好。
+                r.output = r.output + "\n真实原因：" + sandbox.state();
+            } else if (!r.ok && r.output.indexOf("not found") >= 0) {
+                String how = "ubuntu".equals(sandbox.activeBase())
+                        ? "<<RUN: apt-get install -y python3>>（完整底座，走 apt，约 50MB）"
+                        : "<<RUN: apk add python3>>（精简底座，走 apk，约 50MB）";
+                r.output = r.output + "\n提示：沙箱里还没装 Python。发送 " + how + " 可以联网安装。";
+            }
+            // 原生库和这台机器的架构不匹配（比如 APK 里没有当前 ABI 的那套 proot）时，
+            // 动态链接器只会甩一句 “libtalloc.so not found”，看着像装包问题。这里把真实原因说清楚。
+            if (!r.ok && (r.output.contains("CANNOT LINK EXECUTABLE") || r.output.contains("libtalloc"))) {
+                r.output = r.output + "\n真实原因：" + sandbox.state()
+                        + "\n这台机器上可以先用内置 JavaScript 引擎跑脚本。";
             }
             return r;
         }
@@ -122,7 +195,7 @@ public class CodeRunner {
         if (!sandbox.ensure()) {
             Result r = new Result();
             r.ok = false;
-            r.output = "（Linux 沙箱没起来，无法编译 C）";
+            r.output = "（Linux 沙箱没起来，无法编译 C）\n" + sandbox.state();
             return r;
         }
         if (!sandbox.has("gcc")) {
@@ -145,7 +218,9 @@ public class CodeRunner {
     private Result runJs(final String code, final String filename) {
         final Result r = new Result();
         final StringBuilder sb = new StringBuilder();
-        final long deadline = System.currentTimeMillis() + Math.min(timeoutMs, 60000);
+        // 以前这里还压了一道 60 秒死上限，用户在设置里填的更长也白填。
+        // 超时该由设置决定，这里就用传进来的值。
+        final long deadline = System.currentTimeMillis() + timeoutMs;
 
         ContextFactory factory = new ContextFactory() {
             @Override
@@ -201,21 +276,57 @@ public class CodeRunner {
 
     // --------------------------------------------------------------- shell
 
-    private Result runShell(String cmd, int timeoutMs) {
-        Result r = new Result();
+    /**
+     * 底座不同，装包命令也不同：精简底座是 Alpine（apk），完整底座是 Ubuntu（apt）。
+     * 用户和模型都习惯写 `apk add python3`，在 Ubuntu 底座里会直接 "apk: not found"，
+     * 看起来就像"装不了 python3"。这里把命令翻译成当前底座真正认的那一套。
+     */
+    private String adaptPkgCmd(String cmd) {
+        if (cmd == null) return null;
+        String t = cmd.trim();
+        boolean ubuntu = "ubuntu".equals(sandbox.activeBase());
+        if (ubuntu && t.startsWith("apk add")) {
+            String rest = t.substring("apk add".length()).replace("--no-cache", "").trim();
+            return "export DEBIAN_FRONTEND=noninteractive; apt-get update > /tmp/apk_install.log 2>&1; "
+                    + "apt-get install -y --no-install-recommends " + rest;
+        }
+        if (!ubuntu && (t.startsWith("apt-get install") || t.startsWith("apt install"))) {
+            String rest = t.replaceFirst("apt(-get)?\\s+install", "").replace("-y", "")
+                    .replace("--no-install-recommends", "").trim();
+            return "apk add --no-cache " + rest;
+        }
+        return cmd;
+    }
+
+    private Result runShell(String cmd, int timeoutMs) {        Result r = new Result();
         final StringBuilder sb = new StringBuilder();
         Process p = null;
         boolean inSandbox = false;
         try {
             // 优先跑在自带的 Alpine 沙箱里；环境没准备好时才退回系统 sh。
             inSandbox = sandbox.ensure();
+            if (inSandbox) cmd = adaptPkgCmd(cmd);
             ProcessBuilder pb;
             if (inSandbox) {
                 pb = sandbox.newShell(cmd);
             } else {
-                pb = new ProcessBuilder("/system/bin/sh", "-c", cmd);
+                // 沙箱没起来时的退路：别把 /system/bin/sh 写死（有些 ROM 路径不同、
+                // 装到 x86 模拟器或容器里根本没这个文件），按顺序找一个真能执行的 sh。
+                String sh = null;
+                String[] cands = {"/system/bin/sh", "/bin/sh", "/usr/bin/sh"};
+                for (String c : cands) {
+                    File f = new File(c);
+                    if (f.isFile() && f.canExecute()) {
+                        sh = c;
+                        break;
+                    }
+                }
+                pb = (sh != null)
+                        ? new ProcessBuilder(sh, "-c", cmd)
+                        : new ProcessBuilder("sh", "-c", cmd);
                 pb.directory(ws.dir());
                 pb.redirectErrorStream(true);
+                App.append("debug_pipeline.txt", "[执行器] 沙箱未就绪，退回系统 shell：" + (sh == null ? "PATH 里的 sh" : sh));
             }
             p = pb.start();
             try {
@@ -224,6 +335,7 @@ public class CodeRunner {
             } catch (Exception ignored) {
             }
             final Process fp = p;
+            final boolean[] cut = new boolean[]{false};
             Thread reader = new Thread(new Runnable() {
                 @Override
                 public void run() {
@@ -233,6 +345,7 @@ public class CodeRunner {
                         while ((line = br.readLine()) != null) {
                             synchronized (sb) {
                                 if (sb.length() < outputCap) sb.append(line).append('\n');
+                                else cut[0] = true;
                             }
                         }
                     } catch (Exception ignored) {
@@ -255,9 +368,12 @@ public class CodeRunner {
                 }
             }
             if (!finished) {
-                p.destroy();
+                // 先礼后兵：普通终止对 proot 拉起的子进程树无效，超时就强制杀掉整棵进程树。
+                // 以前只 destroy 顶层进程，里面 fork 出来的 python/node 会继续跑，
+                // 用户看到的是「说超时了，CPU 还在满转」。
+                killTree(p);
                 synchronized (sb) {
-                    sb.append("\n[已超时 ").append(timeoutMs / 1000).append(" 秒，进程被终止]");
+                    sb.append("\n[已超时 ").append(timeoutMs / 1000).append(" 秒，进程树被终止]");
                 }
                 r.ok = false;
             } else {
@@ -267,6 +383,12 @@ public class CodeRunner {
                     synchronized (sb) {
                         sb.append("\n[退出码 ").append(code).append("]");
                     }
+                }
+            }
+            if (cut[0]) {
+                synchronized (sb) {
+                    sb.append("\n[输出超过 ").append(outputCap)
+                            .append(" 字符，后面的内容已截断；需要完整输出请把结果写到文件再 READ]");
                 }
             }
         } catch (Throwable t) {
@@ -287,5 +409,54 @@ public class CodeRunner {
 
     private static String shellQuote(String s) {
         return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    /**
+     * 连同子进程一起杀掉：先按 /proc 递下所有子 pid，逐个 kill，再杀顶层。
+     * 都取自本进程 uid，所以普通应用权限就够；拿不到 /proc 时就只能尽力而为。
+     */
+    private static void killTree(Process p) {
+        try {
+            java.lang.reflect.Method m = p.getClass().getMethod("pid");
+            m.setAccessible(true);
+            Object v = m.invoke(p);
+            if (v instanceof Long) {
+                killChildren(((Long) v).longValue(), 0);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            p.destroy();
+        } catch (Throwable ignored) {
+        }
+        try {
+            p.destroyForcibly();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void killChildren(long pid, int depth) {
+        if (depth > 5) return;
+        try {
+            File t = new File("/proc/" + pid + "/task");
+            File[] tasks = t.listFiles();
+            if (tasks != null) {
+                for (File task : tasks) {
+                    File cf = new File(task, "children");
+                    String s = Util.readText(cf);
+                    if (s == null) continue;
+                    for (String sp : s.trim().split("\\s+")) {
+                        if (sp.length() == 0) continue;
+                        long cp = Long.parseLong(sp);
+                        killChildren(cp, depth + 1);
+                        try {
+                            android.os.Process.killProcess((int) cp);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }

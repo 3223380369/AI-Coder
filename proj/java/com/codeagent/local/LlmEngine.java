@@ -71,6 +71,17 @@ public final class LlmEngine {
 
     static native void nFreeEmbed(long h);
 
+    /** 诊断用：架构|池化方式|维度。池化是模型自己声明的，不再由我们写死。 */
+    static native String nEmbedInfo(long h);
+
+    /**
+     * 运行期加载参数（不写死主机假设）：
+     * ngl=卸载到 GPU 的层数（无 GPU 后端时传 0）、loadMode=-1 自动 / 0 普通 / 1 mmap / 4 direct-io、
+     * moeMb=MoE 专家缓存 MiB（0 关）、moeCpuPct=未命中时 CPU 计算比例、kvType=0 q8_0 / 1 f16。
+     * 缺省值与旧行为一致。
+     */
+    static native void nSetRuntime(int ngl, int loadMode, int moeMb, int moeCpuPct, int kvType);
+
     private static native String nModelInfo(long h);
 
     private static native String nTemplateInfo(long h);
@@ -106,9 +117,30 @@ public final class LlmEngine {
     private volatile String loadedPath = "";
     private volatile int loadedCtx = 0;
     private volatile int loadedThreads = 0;
+    private volatile int loadedBatch = 0;
 
     public boolean isLoaded() {
         return handle != 0L;
+    }
+
+    /** 当前句柄是按哪个模型文件加载的（空串表示没加载）。 */
+    public String loadedPath() {
+        return loadedPath == null ? "" : loadedPath;
+    }
+
+    /** 当前句柄加载时用的上下文长度。 */
+    public int loadedCtx() {
+        return loadedCtx;
+    }
+
+    /** 当前句柄加载时用的线程数。 */
+    public int loadedThreads() {
+        return loadedThreads;
+    }
+
+    /** 加载时实际生效的批大小（自动推导，不写死）：诊断日志里如实写出来。 */
+    public int loadedBatch() {
+        return loadedBatch;
     }
 
     public boolean isRunning() {
@@ -132,6 +164,47 @@ public final class LlmEngine {
             return s == null ? "" : s;
         } catch (Throwable t) {
             return "";
+        }
+    }
+
+    /**
+     * 加载前把运行期参数交给原生层，参数由「模型元数据 + 当前可用内存」算出来，不写死机型。
+     * MoE 模型（元数据里有 expert_count）才开专家缓存：专家权重按需从存储读，缓存占可用内存的
+     * 四分之一、最多 1G；稠密模型一律 0，行为和加这个开关之前完全一样。
+     * 每次决定都写进 debug_pipeline.txt，模型到底按什么参数跑的不用猜。
+     */
+    private void applyRuntime(String path) {
+        int ngl = -1;       // -1 = 自动：原生层按探测到的 GPU 后端决定卸载多少层（没有 GPU 就是 0）
+        int loadMode = -1;  // -1 交给 llama.cpp 自己选（默认 mmap）
+        int moeMb = 0;
+        int moeCpuPct = 50;
+        int kvType = 0;     // 0 = q8_0，和改动前的行为一致
+        try {
+            GgufMeta gm = GgufMeta.read(path);
+            // llama.cpp 的 MoE 专家缓存只实现了「专家留在显存、按需换入」这一条路，
+            // 没有 GPU 后端时 ctx 初始化的原话是 "MoE cache requires a GPU backend"，
+            // 直接加载失败。所以只有真把层卸到 GPU（ngl>0）时才开，否则一律 0。
+            if (gm != null && gm.experts > 0 && ngl > 0) {
+                int avail = 0;
+                try {
+                    android.content.Context c = App.ctx();
+                    if (c != null) avail = (int) new DeviceProfile(c).availMb;
+                } catch (Throwable ignored) {
+                }
+                moeMb = avail > 0 ? Math.min(1024, Math.max(0, avail / 4)) : 0;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            nSetRuntime(ngl, loadMode, moeMb, moeCpuPct, kvType);
+        } catch (Throwable ignored) {
+        }
+        try {
+            App.append("debug_pipeline.txt", "[运行期] ngl=" + ngl
+                    + " 加载方式=" + (loadMode < 0 ? "自动" : String.valueOf(loadMode))
+                    + " MoE缓存=" + moeMb + "MB 未命中走CPU=" + moeCpuPct + "%"
+                    + " KV=" + (kvType == 0 ? "q8_0" : "f16"));
+        } catch (Throwable ignored) {
         }
     }
 
@@ -160,6 +233,7 @@ public final class LlmEngine {
                 nSetBatch(batch);
             } catch (Throwable ignored) {
             }
+            applyRuntime(path);
             long h = nLoad(path, nCtx, nThreads);
             if (h == 0L) {
                 lastError = nLastError();
@@ -169,6 +243,7 @@ public final class LlmEngine {
             loadedPath = path == null ? "" : path;
             loadedCtx = nCtx;
             loadedThreads = nThreads;
+            loadedBatch = batch;
             // 拿到真实模型结构：层数/头数/原生上下限/权重体积，后面所有 KV 预算都按它算
             try {
                 ModelProfile.parse(nModelInfo(h));
@@ -196,27 +271,16 @@ public final class LlmEngine {
         }
     }
 
-    public synchronized void unload() {
-        if (handle == 0L) return;
-        // 正在生成时不能直接释放：生成线程还在用这个句柄，释放后它访问的是已回收的内存，
-        // 表现出来就是随机的闪退。先叫停，等它自己退出；等不到就这次不卸，下次再说。
+    public synchronized boolean unload() {
+        if (handle == 0L) return true;
+        // 正在生成时不能释放：生成线程还在用这个句柄。这里**不再顺手叫停**——
+        // 以前在卸载里先 nCancel 再等，表面上是「安全卸载」，实际效果是把用户正在等的
+        // 那段回答静默截断（界面表现为答到一半突然没了，日志里只有一行卸载记录）。
+        // 现在改成如实拒绝：要中止就由调用方明确调 cancel()，卸载只负责释放。
         if (running) {
-            try {
-                nCancel(handle);
-            } catch (Throwable ignored) {
-            }
-            long deadline = System.currentTimeMillis() + 3000;
-            while (running && System.currentTimeMillis() < deadline) {
-                try {
-                    Thread.sleep(50);
-                } catch (InterruptedException ie) {
-                    break;
-                }
-            }
-            if (running) {
-                lastError = "还在生成，这次先不卸载，避免崩溃";
-                return;
-            }
+            lastError = "还在生成，这次先不卸载";
+            App.append("debug_pipeline.txt", "[卸载闸门] 正在生成，拒绝卸载（不打断回答）");
+            return false;
         }
         if (handle != 0L) {
             long rssBefore = Util.rssMb();
@@ -239,11 +303,13 @@ public final class LlmEngine {
             loadedPath = "";
             loadedCtx = 0;
             loadedThreads = 0;
+            loadedBatch = 0;
             visionOk = false;
             audioOk = false;
             marker = "";
             ModelProfile.clear();
         }
+        return true;
     }
 
     // ---------------------------------------------------------------- 视觉（mmproj）

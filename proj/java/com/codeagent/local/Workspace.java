@@ -36,10 +36,71 @@ public class Workspace {
         return dir;
     }
 
+    /**
+     * 解析工作区里的路径。以前一律 safeName 砍成扁平的单个文件名，
+     * 于是 src/app.py 这种嵌套文件永远读不到、也跑不了（只剩 app.py 能中）。
+     * 现在：先按真实相对路径找，找不到再按文件名在工作区里搜（只接受唯一命中）。
+     * 依然禁止 .. 和盘符，所有结果必须落在工作区里。
+     */
     public File resolve(String name) {
-        String n = Util.safeName(name);
-        if (n.length() == 0) return null;
-        return new File(dir, n);
+        if (name == null) return null;
+        String rel = name.trim().replace('\\', '/');
+        while (rel.startsWith("./")) rel = rel.substring(2);
+        while (rel.startsWith("/")) rel = rel.substring(1);
+        if (rel.length() == 0 || rel.contains("..") || rel.contains(":")) return null;
+        File f = new File(dir, rel);
+        if (f.exists()) {
+            if (inside(f)) return f;
+            return null;
+        }
+        // 相对路径没命中：退回扁平名（老行为，兼容只写文件名的用法）
+        File flat = new File(dir, Util.safeName(rel));
+        if (flat.isFile()) return flat;
+        // 再按文件名在子目录里找一次：模型经常只说文件名，不说目录
+        String base = Util.safeName(rel);
+        File hit = findByName(dir, base, 0);
+        if (hit != null) return hit;
+        // 走到这里说明文件还不存在——这正是「新建 / 写入新文件」的情况。
+        // 以前这里直接返回 null，于是 ws.writeText() 对任何新文件都写不进去：
+        // AI 让写新文件、编辑器「新建文件」、自检写临时文件，全都报写入失败。
+        // 现在给出一个合法落点（仍然必须在工作区里，防越界），由调用方决定创建。
+        if (inside(f)) return f;
+        File flatNew = new File(dir, base);
+        return inside(flatNew) ? flatNew : null;
+    }
+
+    /** 结果必须还在工作区里（防软链/符号跳出去）。 */
+    private boolean inside(File f) {
+        try {
+            String bs = dir.getCanonicalPath();
+            String p = f.getCanonicalPath();
+            return p.equals(bs) || p.startsWith(bs + File.separator);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 按文件名递归找（最多 6 层），只接受唯一命中，多个同名文件不敢乱猜。 */
+    private File findByName(File d, String fileName, int depth) {
+        if (d == null || fileName == null || fileName.length() == 0 || depth > 6) return null;
+        File[] fs = d.listFiles();
+        if (fs == null) return null;
+        File found = null;
+        for (File f : fs) {
+            if (f.isDirectory()) {
+                String nm = f.getName();
+                if (nm.equals(".git") || nm.equals("node_modules") || nm.equals(".trash")) continue;
+                File sub = findByName(f, fileName, depth + 1);
+                if (sub != null) {
+                    if (found != null && !sub.equals(found)) return null; // 多个同名：不乱猜
+                    found = sub;
+                }
+            } else if (fileName.equalsIgnoreCase(f.getName())) {
+                if (found != null) return null;
+                found = f;
+            }
+        }
+        return found;
     }
 
     public String list() {
@@ -78,16 +139,32 @@ public class Workspace {
     }
 
     public String[] names() {
-        File[] fs = dir.listFiles();
-        if (fs == null) return new String[0];
+        // 以前只列根目录，子目录里的文件在编辑器里根本看不见（读得到也打不开）。
+        // 现在递归列出相对路径，最多 6 层、最多 500 条，够用又不至于把界面拖死。
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
-        java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+        collectNames(dir, "", 0, out);
+        java.util.Collections.sort(out, new java.util.Comparator<String>() {
             @Override
-            public int compare(File a, File b) {
-                return a.getName().compareToIgnoreCase(b.getName());
+            public int compare(String a, String b) {
+                return a.compareToIgnoreCase(b);
             }
         });
-        for (File f : fs) if (f.isFile()) out.add(f.getName());
         return out.toArray(new String[0]);
+    }
+
+    private void collectNames(File d, String prefix, int depth, java.util.List<String> out) {
+        if (d == null || depth > 6 || out.size() >= 500) return;
+        File[] fs = d.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            if (out.size() >= 500) return;
+            String nm = f.getName();
+            if (f.isDirectory()) {
+                if (nm.equals(".git") || nm.equals("node_modules") || nm.equals(".trash")) continue;
+                collectNames(f, prefix + nm + "/", depth + 1, out);
+            } else {
+                out.add(prefix + nm);
+            }
+        }
     }
 }

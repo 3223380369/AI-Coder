@@ -240,7 +240,11 @@ public class SessionStore {
             if (!f.exists() || f.length() <= 2) return null;
             JSONArray arr = new JSONArray(Util.readText(f));
             String id = newId();
-            Util.writeText(fileFor(id), arr.toString());
+            // 新会话文件没写成功就不许删回收站原件，否则两边都没了
+            if (!Util.writeText(fileFor(id), arr.toString())) {
+                App.append("debug_pipeline.txt", "[会话] 恢复失败：写新会话文件不成功 " + fileName);
+                return null;
+            }
             JSONObject idx = readIndex();
             JSONArray items = idx.optJSONArray("items");
             if (items == null) items = new JSONArray();
@@ -286,13 +290,17 @@ public class SessionStore {
 
     public synchronized void remove(String id) {
         // 删除前先留一份回收站副本：误删（自己点错/坐标点偏）还能从 sessions/trash 捞回来
+        // 备份写失败就整条中止：备份不成功还照删，等于把用户这条会话直接烧掉。
         try {
             File src = fileFor(id);
             if (src.exists() && src.length() > 2) {
                 File td = new File(dir, "trash");
                 if (!td.exists()) td.mkdirs();
-                Util.writeText(new File(td, id + "-" + System.currentTimeMillis() + ".json"),
-                        Util.readText(src));
+                String body = Util.readText(src);
+                if (!Util.writeText(new File(td, id + "-" + System.currentTimeMillis() + ".json"), body)) {
+                    App.append("debug_pipeline.txt", "[会话] 备份到回收站失败，已中止删除 " + id);
+                    return;
+                }
                 File[] olds = td.listFiles();
                 if (olds != null && olds.length > 20) {
                     java.util.Arrays.sort(olds, new java.util.Comparator<File>() {
@@ -329,8 +337,13 @@ public class SessionStore {
 
     // ---------------------------------------------------------------- 读写
 
+    /**
+     * 会话 id 只可能是「s + 36 进制时间戳」，这里再收一道：任何带斜杠、点号的 id
+     * 都不许拼进路径，免得 index.json 被改坏后写到 sessions 目录外面去。
+     */
     public File fileFor(String id) {
-        return new File(dir, id + ".json");
+        String safe = id == null ? "" : id.replaceAll("[^A-Za-z0-9_-]", "");
+        return new File(dir, safe + ".json");
     }
 
     public JSONArray load(String id) {
@@ -343,7 +356,12 @@ public class SessionStore {
         return new JSONArray();
     }
 
-    public void save(String id, JSONArray arr) {
+    /**
+     * 存一个会话。必须和 remove()/create() 抢同一把锁：以前这里没加锁，
+     * 后台保存和用户删会话同时发生时，index.json 会被后写的那一份整体覆盖，
+     * 删掉的会话可能在列表里复活，或者刚改的标题丢掉。
+     */
+    public synchronized void save(String id, JSONArray arr) {
         if (id == null || id.length() == 0) return;
         try {
             File tmp = new File(dir, id + ".json.tmp");

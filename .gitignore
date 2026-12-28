@@ -35,6 +35,7 @@
 /pc/node_modules/
 /pc/dist/
 /pc/runtime/
+/pc/runtime-optional/
 /pc/tmp/
 /pc/electron.zip
 /pc/*.log

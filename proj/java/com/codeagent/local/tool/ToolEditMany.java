@@ -27,6 +27,14 @@ public class ToolEditMany implements Tool {
                 + "{\"path\":\"文件\",\"old\":\"原文\",\"new\":\"新内容\"}；任一处不成立整批不写盘";
     }
 
+    public int level() {
+        return 2;
+    }
+
+    public String group() {
+        return "文件";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         JSONArray arr = Tools.jsonArray(body);
         if (arr.length() == 0) return "[工具结果 · EDITALL]\n没有给出任何修改项，什么都没做。";

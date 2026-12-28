@@ -152,13 +152,24 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 }
 
                 @Override
-                public void setHttpStatus(String s) {
-                    if (settings != null) settings.setHttpStatus(s);
+                public void setHttpStatus(final String s) {
+                    // 这条回调是从接口的空闲看门狗线程（http-idle）进来的。
+                    // 以前直接改控件，抛 CalledFromWrongThreadException 被静默吞掉，
+                    // 结果「空闲卸载」做完却看不到状态变化，日志里只剩一条异常。
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            if (settings != null) settings.setHttpStatus(s);
+                        }
+                    });
                 }
 
                 @Override
                 public void statusChanged() {
-                    updateStatus();
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            updateStatus();
+                        }
+                    });
                 }
             });
         }
@@ -298,11 +309,12 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
 
         prefs = new Prefs(this);
-        // 百度/搜狗移动页已判定不可用（解析 0 条），旧配置自动迁到 360，避免开局空搜
+        // 百度/搜狗移动页已判定不可用（解析 0 条），这两个引擎早就从设置页里撤掉了；
+        // 老安装里可能还留着旧值，这里顺手迁到必应，避免开局空搜。日志照实写迁到哪儿。
         String oldEngine = prefs.engineName();
         if ("baidu".equals(oldEngine) || "sogou".equals(oldEngine)) {
             prefs.setStr(Prefs.K_ENGINE, "bing");
-            App.append("debug_pipeline.txt", "[搜索] 旧引擎 " + oldEngine + " 已迁到 so360");
+            App.append("debug_pipeline.txt", "[搜索] 旧引擎 " + oldEngine + " 已迁到必应");
         }
         // 代理先于一切网络动作生效（Clash 本地口就是 127.0.0.1:7890）
         Util.configureProxy(prefs.str(Prefs.K_PROXY, ""));
@@ -426,6 +438,8 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             @Override
             public void onClick(View v) {
                 newSession();
+                // 新对话的第一屏给能力面板，而不是一张白纸
+                showCapabilityPanel();
             }
         });
         findViewById(R.id.btnSessions).setOnClickListener(new View.OnClickListener() {
@@ -457,25 +471,29 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         App.boot("onCreate done");
 
         if (agent.history().isEmpty()) {
-            String mp = prefs.modelPath();
-            if (prefs.isLocal() && !mp.isEmpty() && new java.io.File(mp).isFile()) {
-                String nm = new java.io.File(mp).getName().replace(".gguf", "");
-                chat.note("👋 本地模型已就绪：" + nm + "。直接说需求就行——写代码、查资料、改文件都可以；"
-                        + "要换模型或调参数去「设置 → 模型与推理」。");
-            } else if (!prefs.isLocal()) {
-                chat.note("👋 当前走云端 API（" + prefs.str(Prefs.K_RMODEL, "deepseek-chat")
-                        + "）。直接说需求即可；想改成本地 GGUF 去「设置 → 模型与推理」。");
-            } else {
-                chat.note("👋 欢迎使用 AI 码匠。第一步：到「设置 → 模型与推理」下载或导入一个 GGUF 模型，"
-                        + "回来就能在机内推理、联网查资料、直接改文件了。");
-            }
+            showCapabilityPanel();
             if (!LlmEngine.NATIVE_OK) {
-                chat.errorText("警告：当前设备的 CPU 架构不在打包范围内（仅提供 arm64-v8a），本地推理不可用。");
+                chat.errorText("警告：这台设备上本地推理库没有加载成功（APK 里没有匹配当前 CPU 架构的原生库），本地推理不可用。");
             }
         }
         // 从别的应用「分享」进来：开机即接住（点通知栏以外的入口也会走到这里）
         handleShareIntent(getIntent());
         handleWidgetIntent(getIntent());
+
+        // 首次启动：大体积可下载资源（模型权重）不进安装包，装完第一次联网就弹窗自动下。
+        // 原生库/ABI/界面这些不能下载的已经在包里，这里只管权重，补完刷新首屏面板。
+        content.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                FirstRunSetup.maybeRun(MainActivity.this, new Runnable() {
+                    @Override
+                    public void run() {
+                        showCapabilityPanel();
+                        updateStatus();
+                    }
+                });
+            }
+        }, 600);
     }
 
     @Override
@@ -626,8 +644,90 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
     }
 
-    private void switchTab(int i) {
-        tab = i;
+    /** 首屏能力面板：8 项能力全部按真实文件与运行时状态现算，缺哪项就点哪行去补。 */
+    private void showCapabilityPanel() {
+        java.util.List<String[]> rows = new java.util.ArrayList<>();
+        java.util.List<Runnable> acts = new java.util.ArrayList<>();
+
+        String mp = prefs.modelPath();
+        boolean mpOk = exists(mp);
+        if (!prefs.isLocal()) {
+            rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
+                    "当前走云端 API · " + prefs.str(Prefs.K_RMODEL, "deepseek-chat"), "1"});
+        } else {
+            rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
+                    mpOk ? "已就绪 · " + new java.io.File(mp).getName() : "缺主模型 · 点进来选一个 GGUF",
+                    mpOk ? "1" : "0"});
+        }
+        acts.add(page(1));
+
+        String mm = prefs.str(Prefs.K_MMPROJ, "");
+        boolean mmOk = exists(mm);
+        rows.add(new String[]{"🖼", "看懂图片（截图 / 照片 / 图表）",
+                mmOk ? "已就绪 · mtmd 视觉通道" : "缺视觉投影器（mmproj）",
+                mmOk ? "1" : "0"});
+        acts.add(page(1));
+
+        rows.add(new String[]{"🌐", "联网研究", "可用 · Bing 检索 + 证据链", "1"});
+        acts.add(page(2));
+
+        String im = prefs.str("image_local_model", "");
+        String il = prefs.str("image_local_llm", "");
+        String iv = prefs.str("image_local_vae", "");
+        int have = (exists(im) ? 1 : 0) + (exists(il) ? 1 : 0) + (exists(iv) ? 1 : 0);
+        rows.add(new String[]{"🎨", "本地出图（sd.cpp 扩散）",
+                have == 3 ? "已就绪 · 模型 / 文本编码器 / VAE 齐"
+                        : "缺 " + (3 - have) + " 个文件（模型 / 文本编码器 / VAE 三件套）",
+                have == 3 ? "1" : "0"});
+        acts.add(page(13));
+
+        String mu = prefs.str("music_local_model", "");
+        boolean muOk = exists(mu);
+        rows.add(new String[]{"🎵", "本地音乐",
+                muOk ? "已就绪 · 真模型作曲" : "未配模型 · 现在走内置合成（MusicSynth）",
+                muOk ? "1" : "0"});
+        acts.add(page(13));
+
+        String asr = prefs.str(Prefs.K_ASR_MODEL, "");
+        boolean asrOk = exists(asr);
+        rows.add(new String[]{"🎧", "语音转写",
+                asrOk ? "已就绪 · whisper" : "缺 whisper 模型 · 录音只能存不能转写",
+                asrOk ? "1" : "0"});
+        acts.add(page(3));
+
+        String em = prefs.str(Prefs.K_EMBED_MODEL, "");
+        boolean emOk = exists(em);
+        rows.add(new String[]{"🧩", "向量检索 / 知识库",
+                emOk ? "已就绪 · 向量模型在" : "缺向量模型 · 知识库退回关键词检索",
+                emOk ? "1" : "0"});
+        acts.add(page(8));
+
+        boolean boxed = BaseRoot.installed(this);
+        rows.add(new String[]{"🧪", "Linux 沙箱（Node / gcc / python3）",
+                boxed ? "已就绪 · " + BaseRoot.state(this) : "缺底座 · 可一键下载安装",
+                boxed ? "1" : "0"});
+        acts.add(page(4));
+
+        int okn = 0;
+        for (String[] r : rows) if ("1".equals(r[3])) okn++;
+        chat.capabilityPanel("这台手机现在能干什么 · " + okn + "/" + rows.size() + " 就绪", rows, acts);
+    }
+
+    private Runnable page(final int idx) {
+        return new Runnable() {
+            @Override
+            public void run() {
+                switchTab(3);
+                settings.openPage(idx);
+            }
+        };
+    }
+
+    private static boolean exists(String p) {
+        return p != null && p.length() > 0 && new java.io.File(p).isFile();
+    }
+
+    private void switchTab(int i) {        tab = i;
         chat.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         editor.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
         settings.setVisibility(i == 3 ? View.VISIBLE : View.GONE);
@@ -751,13 +851,25 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     private String modelChip() {
         String p = prefs.modelPath();
         if (p == null || p.length() == 0) return "未配置模型";
-        String n = new File(p).getName();
+        // 已就绪时显示「真正装进来的那个文件」，不是设置里选的那个：
+        // 设置里换了模型、当时又在生成，卸载会被闸门跳过，此时界面若照设置显示新名字，
+        // 用户看到的就是「显示新模型、其实还在用旧的」。这里把两个名字都摆出来。
+        String loaded = engine.isLoaded() ? engine.loadedPath() : "";
+        String show = loaded.length() > 0 ? loaded : p;
+        String n = new File(show).getName();
         if (n.toLowerCase(java.util.Locale.US).endsWith(".gguf")) n = n.substring(0, n.length() - 5);
         if (n.length() > 20) n = n.substring(0, 20) + "…";
         if (agent != null && agent.isBusy()) return "🧠 " + n + " · 推理中…";
+        String wantName = new File(p).getName();
+        if (wantName.toLowerCase(java.util.Locale.US).endsWith(".gguf")) {
+            wantName = wantName.substring(0, wantName.length() - 5);
+        }
         if (engine.isLoaded()) {
             String s = "🧠 " + n + " · 已就绪 · ctx " + prefs.i(Prefs.K_CTX, Prefs.DEF_CTX)
                     + " · " + prefs.i(Prefs.K_THREADS, 6) + " 线程";
+            if (!wantName.equals(n)) {
+                s += " · 设置里是 " + wantName + "，下一条消息换";
+            }
             return Util.proxyOn() ? s + " · 代理" : s;
         }
         return "🧠 " + n + " · 待加载（发一句话就会加载）";
@@ -1088,6 +1200,12 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             if (agent != null && agent.isBusy()) return true;
         } catch (Throwable ignored) {
         }
+        // 原生侧这一轮还没吐完也算在用：只看 agent.isBusy() 会漏掉「接口请求正在生成」
+        // 与「已经发出去、正在等第一段字」的那一小段空窗。
+        try {
+            if (engine != null && engine.isRunning()) return true;
+        } catch (Throwable ignored) {
+        }
         try {
             if (LocalApi.busy()) return true;
         } catch (Throwable ignored) {
@@ -1163,11 +1281,18 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     public void unloadModel() {
         // 有接口请求/对话正在用这份权重时不要硬卸：一卸，正在生成的那次就断在半截
         if (engineInUse()) {
+            App.append("debug_pipeline.txt", "[卸载闸门] 有任务在跑，跳过本次卸载（配置已改，下一条消息换模型）");
             Toast.makeText(this, "还有任务在跑（对话/接口），跑完再卸载；已跳过这次卸载",
                     Toast.LENGTH_LONG).show();
             return;
         }
-        engine.unload();
+        boolean ok = engine.unload();
+        if (!ok) {
+            // 走到这里说明刚巧又有一路生成挤进来了：如实说没卸成，不再假装成功。
+            App.append("debug_pipeline.txt", "[卸载闸门] 引擎仍在生成，本次卸载没做成");
+            Toast.makeText(this, "还有回答正在收尾，这次先不卸载；等下一条消息再换", Toast.LENGTH_LONG).show();
+            return;
+        }
         loadedPath = "";
         updateStatus();
         settings.rebuildInfo();
@@ -1690,6 +1815,103 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     @Override
     public void clearLogs() {
         dataOps().clearLogs();
+    }
+
+    /**
+     * 共存压测：语音合成 + 音乐合成当场真跑（不依赖原生库），另外三路只算准入账。
+     * 跑的时候弹等待框；跑完把报告放弹窗，同时已经写进 debug_stress.txt。
+     */
+    @Override
+    public void runMemStress() {
+        final AlertDialog wait = new AlertDialog.Builder(this)
+                .setTitle("正在做共存压测")
+                .setMessage("先算各路要吃多少内存，再让语音合成和音乐合成同时跑一段（约 10 秒）。")
+                .setCancelable(false)
+                .create();
+        wait.show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String out;
+                try {
+                    out = MemStress.report(MainActivity.this, prefs, tts);
+                } catch (Throwable t) {
+                    out = "共存压测没能跑完：" + t;
+                }
+                final String o = out;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            wait.dismiss();
+                        } catch (Throwable ignored) {
+                        }
+                        final android.widget.TextView tv = new android.widget.TextView(MainActivity.this);
+                        tv.setText(o);
+                        tv.setTextSize(12.5f);
+                        tv.setTextIsSelectable(true);
+                        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+                        tv.setPadding(pad, pad, pad, pad);
+                        android.widget.ScrollView sv = new android.widget.ScrollView(MainActivity.this);
+                        sv.addView(tv);
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("共存压测结果")
+                                .setView(sv)
+                                .setPositiveButton("关闭", null)
+                                .show();
+                    }
+                });
+            }
+        }, "mem-stress").start();
+    }
+
+    /**
+     * 性能与内存对照验收：真的加载模型、真的跑两轮（冷 + 热），把四项指标摊给用户看。
+     * 跑的时候弹一个不能误关的等待框；跑完把整段报告放弹窗，同时已经写进 debug_perf.txt。
+     */
+    @Override
+    public void runPerfBench() {
+        String why = PerfBench.blockedWhy();
+        if (why.length() > 0) {
+            new AlertDialog.Builder(this)
+                    .setTitle("性能实测")
+                    .setMessage(why)
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        final AlertDialog wait = new AlertDialog.Builder(this)
+                .setTitle("正在做性能实测")
+                .setMessage("加载模型 → 冷跑一轮 → 热跑一轮。\n第一次可能要等几十秒，别切走。")
+                .setCancelable(false)
+                .create();
+        wait.show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String out;
+                try {
+                    out = agent.perfBench();
+                } catch (Throwable t) {
+                    out = "性能实测没能跑完：" + t;
+                }
+                final String o = out;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            wait.dismiss();
+                        } catch (Throwable ignored) {
+                        }
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("性能实测结果")
+                                .setMessage(o)
+                                .setPositiveButton("知道了", null)
+                                .show();
+                    }
+                });
+            }
+        }, "perf-bench").start();
     }
 
     /** 只清对话：界面 + 内存历史 + chat.json。模型、设置、工作区都不动。 */
@@ -2555,6 +2777,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         } catch (Throwable ignored) {
         }
         try {
+            // 退出时引擎若还在生成，unload 会如实拒绝（不打断），
+            // 所以先明确叫停让推理线程退出，再释放。这里是主动退出，属于该打断的场景。
+            if (engine.isRunning()) engine.cancel();
             engine.unload();
         } catch (Throwable ignored) {
         }

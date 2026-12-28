@@ -60,6 +60,7 @@ public class SettingsWebPage {
     private CheckBox mixedCb;
     private CheckBox tpcCb;
     private CheckBox firstPartyCb;
+    private TextView loginView;
     private TextView srcPrimaryPill;
     private TextView srcAnyPill;
     private CheckBox autoTuneCb;
@@ -159,6 +160,28 @@ public class SettingsWebPage {
         resultsEt = ui.fieldGroup(body, "每次返回结果条数", String.valueOf(prefs.maxResults()),
                 InputType.TYPE_CLASS_NUMBER);
         body.addView(ui.hint("搜索走 App 内置浏览器内核，不需要任何 Key。"));
+        body.addView(ui.groupLabel("登录态共用"));
+        body.addView(ui.hint("要登录才给看的网站：在本程序「浏览器」里登录一次就行，AI 打开同一个站点用的是同一份登录票，"
+                + "不用再登一遍。账号、密码、验证码都由你自己填，AI 不会代填、也不会把登录票导出或外发。"
+                + "想确认这件事是真的：设置 →「日志与自检」→「全部跑一遍」，里面「登录态共用」那一段会当场放一张票、"
+                + "再让 AI 去读，读得到才算通过。"));
+        LinearLayout loginRow = new LinearLayout(ctx);
+        loginRow.setOrientation(LinearLayout.HORIZONTAL);
+        loginRow.addView(ui.button("看看登录了哪些站", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loginView.setText(WebLogin.status(ctx));
+            }
+        }));
+        loginRow.addView(ui.button("清空登录状态", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loginView.setText(WebLogin.clear(ctx));
+            }
+        }));
+        body.addView(loginRow);
+        loginView = ui.hint("还没查。点「看看登录了哪些站」会真的逐个站点去问一次，问到几条就报几条。");
+        body.addView(loginView);
 
         body.addView(ui.groupLabel("广告与垃圾拦截"));
         adRuleView = ui.hint("当前规则：" + AdBlock.ruleStatus());

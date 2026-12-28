@@ -1,0 +1,105 @@
+{
+  "name": "ai-coder-desktop",
+  "productName": "AI码匠",
+  "version": "0.4.21",
+  "description": "AI 码匠 电脑版：内置 llama.cpp 的本地编程助手",
+  "main": "main.js",
+  "author": "AI Coder",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "audit": "node scripts/audit.js",
+    "structure": "node scripts/structure-check.js",
+    "test": "node test/run-all.js",
+    "mcp": "node scripts/mcp-server.js",
+    "tools:regression": "node scripts/tool-regression-live.js",
+    "tools:regression:extended": "node scripts/tool-regression-extended.js",
+    "tools:regression:generative": "node scripts/tool-regression-generative.js",
+    "tools:regression:all": "node scripts/tool-regression-live.js && node scripts/tool-regression-extended.js && node scripts/tool-regression-generative.js",
+    "dist": "electron-builder --win portable",
+    "pack": "electron-builder --dir",
+    "gate": "node regression/gate.js"
+  },
+  "build": {
+    "appId": "com.codeagent.desktop",
+    "productName": "AI码匠",
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "main/**/*",
+      "preload.js",
+      "core/**/*",
+      "tools/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "scripts/**/*",
+      "docs/**/*",
+      "container/**/*",
+      "runtime/**/*",
+      "!runtime/**/*.zip",
+      "!runtime/**/*.part",
+      "!runtime/**/*.gguf",
+      "!runtime/**/*.onnx",
+      "!runtime/**/*.safetensors",
+      "runtime/audio/assets/framework/models/silero_vad/silero_vad_16k.safetensors",
+      "!runtime/**/*.pt",
+      "!runtime/**/*.pth",
+      "!runtime/**/*.tar.bz2",
+      "!runtime/asr/**/model.*",
+      "!models/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime/asr",
+        "to": "runtime/asr"
+      }
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "AI码匠-${version}-win-x64.exe"
+    },
+    "nsis": {
+      "include": "scripts/installer.nsh",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AI码匠",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "AI码匠-${version}-安装版.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "png-to-ico": "^3.0.2"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "pdfjs-dist": "^3.11.174",
+    "sherpa-onnx-node": "^2.0.4"
+  }
+}

@@ -1,0 +1,304 @@
+package com.codeagent.local;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 手机端本地音乐生成：跑真正的大模型，不是规则合成。
+ *
+ * 引擎是 audio.cpp 的命令行（arm64/x86_64 交叉编译进安装包，按原生库目录执行），
+ * 模型是 MusicGen Small（0.4B，文本生音乐，EnCodec 32kHz 解码）。选它是因为
+ * ACE Music 那套 4.9GB / 峰值 13GB 只有电脑跑得动，手机跑不动。
+ *
+ * 和本地出图（ImageLocal）同一套做法：从 nativeLibraryDir 直接执行 lib*.so，
+ * 不经容器、不额外解压。
+ */
+public class MusicLocal {
+
+    /** 打包进安装包的名字：安卓只允许从原生库目录执行代码，所以以 .so 结尾。 */
+    public static final String BIN = "libaudiocppcli.so";
+
+    /** MusicGen 支持的时长上限（0.1–30 秒，按 EnCodec 50fps 对齐）。 */
+    public static final int MAX_SECONDS = 30;
+
+    /** Stable Audio 3 Small 上限 2 分钟。 */
+    public static final int MAX_SECONDS_SA3 = 120;
+
+    /** 按文件名认家族：musicgen 走自回归 LM；stable-audio-3 走 8 步扩散。 */
+    public static String familyOf(File f) {
+        String n = f == null ? "" : f.getName().toLowerCase(Locale.US);
+        if (n.contains("stable-audio") || n.contains("stable_audio") || n.startsWith("sa3")) return "stable_audio";
+        return "musicgen";
+    }
+
+    /** 这个家族的单段上限。 */
+    public static int maxSeconds(String family) {
+        return "stable_audio".equals(family) ? MAX_SECONDS_SA3 : MAX_SECONDS;
+    }
+
+    public static File binary() {
+        android.content.Context c = App.ctx();
+        if (c == null) return null;
+        File f = new File(c.getApplicationInfo().nativeLibraryDir, BIN);
+        return f.exists() ? f : null;
+    }
+
+    /** 用户填的模型优先；没填就在「音乐专用目录」里找名字像 musicgen / stable-audio 的 gguf，不拿别的模型凑数。 */
+    public static File model(Prefs p) {
+        return model(p, 0);
+    }
+
+    /**
+     * wantSeconds > 30 时优先挑能跑长曲的 stable-audio；否则优先挑更快的 musicgen。
+     * 两个家族都在就不互相抢，按需求挑。
+     */
+    public static File model(Prefs p, int wantSeconds) {
+        String m = p.str("music_local_model", "").trim();
+        if (m.length() > 0) {
+            File f = new File(m);
+            return f.isFile() ? f : null;
+        }
+        android.content.Context c = App.ctx();
+        if (c == null) return null;
+        List<File> dirs = new ArrayList<File>();
+        dirs.add(new File(c.getFilesDir(), "models/music"));
+        dirs.add(new File(c.getExternalFilesDir(null), "models/music"));
+        dirs.add(ModelDir.dir(c));
+        File anyHit = null;
+        File want = null;
+        for (File d : dirs) {
+            for (File f : listModels(d)) {
+                if (anyHit == null) anyHit = f;
+                String fam = familyOf(f);
+                boolean longOk = "stable_audio".equals(fam);
+                if (wantSeconds > MAX_SECONDS ? longOk : !longOk) {
+                    if (want == null || f.length() < want.length()) want = f;
+                }
+            }
+        }
+        return want != null ? want : anyHit;
+    }
+
+    /** 递归列出目录下的音乐 gguf（按名字筛，避免误用语言模型）。 */
+    private static List<File> listModels(File dir) {
+        List<File> out = new ArrayList<File>();
+        if (dir == null || !dir.isDirectory()) return out;
+        File[] fs = dir.listFiles();
+        if (fs == null) return out;
+        for (File f : fs) {
+            if (f.isDirectory()) {
+                out.addAll(listModels(f));
+                continue;
+            }
+            String n = f.getName().toLowerCase(Locale.US);
+            if (!n.endsWith(".gguf")) continue;
+            boolean music = n.contains("musicgen") || n.contains("stable-audio") || n.contains("stable_audio")
+                    || n.startsWith("sa3");
+            if (music) out.add(f);
+        }
+        return out;
+    }
+
+    private static File find(File dir) {
+        if (dir == null || !dir.isDirectory()) return null;
+        File[] fs = dir.listFiles();
+        if (fs == null) return null;
+        File best = null;
+        for (File f : fs) {
+            if (f.isDirectory()) {
+                File sub = find(f);
+                if (sub != null) return sub;
+                continue;
+            }
+            String n = f.getName().toLowerCase(Locale.US);
+            if (!n.endsWith(".gguf")) continue;
+            boolean music = n.contains("musicgen") || n.contains("stable-audio") || n.contains("stable_audio")
+                    || n.startsWith("sa3");
+            if (!music) continue;
+            if (best == null || f.length() > best.length()) best = f;
+        }
+        return best;
+    }
+
+    public static String ready(Prefs p) {
+        if (binary() == null) return "这个安装包没带手机本地音乐引擎（libaudiocppcli.so 不在）";
+        if (model(p) == null) {
+            return "还没有音乐模型文件：把 musicgen 或 stable-audio-3 的 .gguf 放进手机 models/music 目录，"
+                    + "或在设置里填绝对路径";
+        }
+        return "";
+    }
+
+    public static boolean available(Prefs p) {
+        return ready(p).length() == 0;
+    }
+
+    /** 结果：ok / file / bytes / seconds / error / engine / elapsedMs */
+    public static Result generate(Workspace ws, Prefs p, String prompt, int seconds) {
+        Result r = new Result();
+        r.engine = "audio.cpp";
+        File bin = binary();
+        if (bin == null) {
+            r.error = "这个安装包里没带手机本地音乐引擎";
+            return r;
+        }
+        File m = model(p, seconds);
+        if (m == null) {
+            r.error = "没有音乐模型文件：把 .gguf 放进手机 models/music 目录，或在设置里填绝对路径";
+            return r;
+        }
+        String pt = prompt == null ? "" : prompt.trim();
+        if (pt.length() == 0) {
+            r.error = "提示词是空的";
+            return r;
+        }
+        String fam = familyOf(m);
+        r.engine = "audio.cpp · " + ("stable_audio".equals(fam) ? "stable-audio-3" : "musicgen");
+        int maxSec = maxSeconds(fam);
+        int sec = seconds <= 0 ? 10 : Math.min(maxSec, Math.max(1, seconds));
+        int threads = Math.max(0, p.i("music_local_threads", 0));
+
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA)
+                .format(new java.util.Date());
+        String name = "music-" + stamp + ".wav";
+        File out = ws.resolve(name);
+        if (out == null) {
+            r.error = "文件名不合法";
+            return r;
+        }
+        if (out.exists()) out.delete();
+
+        List<String> cmd = new ArrayList<String>();
+        cmd.add(bin.getAbsolutePath());
+        cmd.add("--task");
+        cmd.add("gen");
+        cmd.add("--family");
+        cmd.add(fam);
+        cmd.add("--model");
+        cmd.add(m.getAbsolutePath());
+        cmd.add("--backend");
+        cmd.add(p.str("music_local_backend", "cpu"));
+        if (threads > 0) {
+            cmd.add("--threads");
+            cmd.add(String.valueOf(threads));
+        }
+        if ("stable_audio".equals(fam)) {
+            int steps = p.i("music_local_steps", 8);
+            if (steps < 1) steps = 8;
+            cmd.add("--num-inference-steps");
+            cmd.add(String.valueOf(steps));
+        }
+        cmd.add("--text");
+        cmd.add(pt);
+        cmd.add("--duration-seconds");
+        cmd.add(String.valueOf(sec));
+        cmd.add("--out");
+        cmd.add(out.getAbsolutePath());
+
+        long t0 = System.currentTimeMillis();
+        Process proc = null;
+        final StringBuilder sb = new StringBuilder();
+        try {
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.directory(ws.dir());
+            pb.redirectErrorStream(true);
+            pb.environment().put("LD_LIBRARY_PATH", new File(bin.getAbsolutePath()).getParent());
+            proc = pb.start();
+            try {
+                proc.getOutputStream().close();
+            } catch (Throwable ignored) {
+            }
+            final Process fp = proc;
+            Thread t = new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        BufferedReader br = new BufferedReader(new InputStreamReader(fp.getInputStream()));
+                        String ln;
+                        while ((ln = br.readLine()) != null) {
+                            synchronized (sb) {
+                                sb.append(ln).append('\n');
+                                if (sb.length() > 12000) sb.delete(0, sb.length() - 8000);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+
+            int timeoutSec = Math.max(0, p.i("music_local_timeout", 0));
+            if (timeoutSec > 0) {
+                boolean done = proc.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS);
+                if (!done) {
+                    proc.destroy();
+                    proc.destroyForcibly();
+                    out.delete();
+                    r.error = "本地音乐生成超时（超过 " + timeoutSec + " 秒）。最后一段输出：\n" + tail(sb, 12);
+                    return r;
+                }
+            } else {
+                proc.waitFor();
+            }
+            t.join(1500);
+            r.elapsedMs = System.currentTimeMillis() - t0;
+            int code = proc.exitValue();
+            if (code != 0) {
+                out.delete();
+                r.error = "本地音乐引擎退出码 " + code + "。输出：\n" + tail(sb, 14);
+                return r;
+            }
+            if (!out.isFile() || out.length() < 1024) {
+                out.delete();
+                r.error = "引擎跑完了但没有有效音频。输出：\n" + tail(sb, 14);
+                return r;
+            }
+            r.ok = true;
+            r.file = name;
+            r.bytes = out.length();
+            r.seconds = sec;
+            return r;
+        } catch (Throwable e) {
+            if (proc != null) {
+                try {
+                    proc.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+            out.delete();
+            r.error = "本地音乐生成失败：" + e;
+            return r;
+        }
+    }
+
+    /** 取日志最后 n 行（引擎输出很长，报错只给尾巴）。 */
+    private static String tail(StringBuilder sb, int n) {
+        String all;
+        synchronized (sb) {
+            all = sb.toString();
+        }
+        String[] ls = all.trim().split("\n");
+        int from = Math.max(0, ls.length - n);
+        StringBuilder b = new StringBuilder();
+        for (int i = from; i < ls.length; i++) {
+            if (b.length() > 0) b.append('\n');
+            b.append(ls[i]);
+        }
+        return b.toString();
+    }
+
+    /** 结果结构：和 ImageGen.Result 一样简单，只在工具层用。 */
+    public static class Result {
+        public boolean ok;
+        public String file = "";
+        public long bytes;
+        public int seconds;
+        public String error = "";
+        public String engine = "";
+        public long elapsedMs;
+    }
+}

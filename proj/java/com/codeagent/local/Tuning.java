@@ -26,7 +26,7 @@ public final class Tuning {
     }
 
     private int ctx() {
-        return Math.max(1024, prefs.i(Prefs.K_CTX, 16384));
+        return Math.max(1024, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX));
     }
 
     private int maxTok() {
@@ -68,14 +68,14 @@ public final class Tuning {
     /** 重复提问判定的时间窗：上下文越大，一段对话持续得越久，窗口跟着放大（不写死 30 分钟）。 */
     public int dedupMin() {
         int manual = prefs.i("dedup_min", 0);
-        if (manual > 0) return clamp(manual, 1, 720);
+        if (manual > 0) return manual;
         return clamp(ctx() / 1024 + 8, 5, 240);   // 16K→24 分钟，32K→40 分钟
     }
 
     /** 单轮 RESEARCH 次数上限：大机器允许更多补搜，小机器收紧，避免一轮问答拖成十分钟。 */
     public int researchCap() {
         int manual = prefs.i("rs_calls", 0);
-        if (manual > 0) return clamp(manual, 1, 8);
+        if (manual > 0) return manual;
         return clamp(1 + big(), 1, 5);          // 8G→2 · 16G→3 · 32G→4
     }
 
@@ -87,21 +87,21 @@ public final class Tuning {
     /** 工具结果回灌给模型的字符上限（超出会撑爆上下文）。 */
     public int toolOutputCap() {
         int manual = prefs.i(Prefs.K_TOOL_CAP, 0);
-        if (manual > 0) return clamp(manual, 1000, 60000);
+        if (manual > 0) return manual;
         return clamp(prefs.evidenceBudget() * 2, 3000, 30000);
     }
 
     /** 单页正文送入模型的上限（深读时每页抽多少字）。 */
     public int pageChars() {
         int manual = prefs.i(Prefs.K_PAGE_CHARS, 0);
-        if (manual > 0) return clamp(manual, 400, hi(20000, 10000));
+        if (manual > 0) return manual;
         return clamp(prefs.evidenceBudget() / 3, 600, hi(4000, 3000));
     }
 
     /** SEARCH 之后深读几页正文。 */
     public int deepPages() {
         int manual = prefs.i(Prefs.K_DEEP_PAGES, 0);
-        if (manual > 0) return clamp(manual, 1, hi(6, 4));
+        if (manual > 0) return manual;
         return clamp(prefs.drillPages() + 1, 1, hi(4, 2));
     }
 
@@ -119,7 +119,7 @@ public final class Tuning {
     /** 跑一段代码的超时：机器越快给的越短，避免无谓等待。 */
     public int runTimeoutMs() {
         int manual = prefs.i(Prefs.K_RUN_TIMEOUT, 0);
-        if (manual > 0) return clamp(manual, 5000, 900000);
+        if (manual > 0) return manual;
         return clamp(20000 + threads() * 6000, 30000, hi(300000, 120000));
     }
 

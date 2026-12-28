@@ -73,90 +73,126 @@ public class AudioDecode {
                 ? fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
         r.srcRate = srcRate;
 
-        MediaCodec codec = MediaCodec.createDecoderByType(mime);
-        codec.configure(fmt, null, null, 0);
-        codec.start();
+        MediaCodec codec = null;
+        try {
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(fmt, null, null, 0);
+            codec.start();
 
-        final int maxFrames = targetRate * maxSeconds;    // 上限由内存推导，不再写死 6 分钟
-        short[] all = new short[targetRate * Math.min(maxSeconds, 120)];
-        int allLen = 0;
-        int outRate = srcRate;
-        int outCh = channels;
+            short[] all = new short[targetRate * Math.min(maxSeconds, 120)];
+            int allLen = 0;
+            int outRate = srcRate;
+            int outCh = channels;
+            boolean truncated = false;
+            boolean guardHit = false;
 
-        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        boolean inputDone = false, outputDone = false;
-        long guard = System.currentTimeMillis() + 120000;
-        while (!outputDone) {
-            if (System.currentTimeMillis() > guard) break;
-            if (!inputDone) {
-                int inIx = codec.dequeueInputBuffer(10000);
-                if (inIx >= 0) {
-                    ByteBuffer buf = codec.getInputBuffer(inIx);
-                    int n = ex.readSampleData(buf, 0);
-                    if (n < 0) {
-                        codec.queueInputBuffer(inIx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                        inputDone = true;
-                    } else {
-                        long t = ex.getSampleTime();
-                        codec.queueInputBuffer(inIx, 0, n, t, 0);
-                        ex.advance();
-                    }
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inputDone = false, outputDone = false;
+            long guard = System.currentTimeMillis() + 120000;
+            while (!outputDone) {
+                if (System.currentTimeMillis() > guard) {
+                    // 真解不动了才停，并且把这件事写进结果，不静默截断
+                    guardHit = true;
+                    break;
                 }
-            }
-            int outIx = codec.dequeueOutputBuffer(info, 10000);
-            if (outIx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                MediaFormat of = codec.getOutputFormat();
-                if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE))
-                    outRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT))
-                    outCh = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-            } else if (outIx >= 0) {
-                ByteBuffer ob = codec.getOutputBuffer(outIx);
-                if (ob != null && info.size > 0) {
-                    ob.position(info.offset);
-                    ob.limit(info.offset + info.size);
-                    short[] tmp = new short[info.size / 2];
-                    ob.order(ByteOrder.nativeOrder()).asShortBuffer().get(tmp);
-                    // 多声道先混成单声道
-                    if (outCh > 1) {
-                        int frames = tmp.length / outCh;
-                        short[] mono = new short[frames];
-                        for (int i = 0; i < frames; i++) {
-                            int s = 0;
-                            for (int c = 0; c < outCh; c++) s += tmp[i * outCh + c];
-                            mono[i] = (short) (s / outCh);
+                if (!inputDone) {
+                    int inIx = codec.dequeueInputBuffer(10000);
+                    if (inIx >= 0) {
+                        ByteBuffer buf = codec.getInputBuffer(inIx);
+                        int n = ex.readSampleData(buf, 0);
+                        if (n < 0) {
+                            codec.queueInputBuffer(inIx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            long t = ex.getSampleTime();
+                            codec.queueInputBuffer(inIx, 0, n, t, 0);
+                            ex.advance();
                         }
-                        tmp = mono;
                     }
-                    if (allLen + tmp.length > all.length) {
-                        short[] grow = new short[Math.min(maxFrames, (allLen + tmp.length) * 2)];
-                        System.arraycopy(all, 0, grow, 0, allLen);
-                        all = grow;
-                    }
-                    int can = Math.min(tmp.length, all.length - allLen);
-                    System.arraycopy(tmp, 0, all, allLen, can);
-                    allLen += can;
                 }
-                codec.releaseOutputBuffer(outIx, false);
-                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true;
-                if (allLen >= maxFrames) outputDone = true;
+                int outIx = codec.dequeueOutputBuffer(info, 10000);
+                if (outIx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat of = codec.getOutputFormat();
+                    if (of.containsKey(MediaFormat.KEY_SAMPLE_RATE))
+                        outRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                    if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT))
+                        outCh = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                } else if (outIx >= 0) {
+                    ByteBuffer ob = codec.getOutputBuffer(outIx);
+                    if (ob != null && info.size > 0) {
+                        ob.position(info.offset);
+                        ob.limit(info.offset + info.size);
+                        short[] tmp = new short[info.size / 2];
+                        ob.order(ByteOrder.nativeOrder()).asShortBuffer().get(tmp);
+                        // 多声道先混成单声道
+                        if (outCh > 1) {
+                            int frames = tmp.length / outCh;
+                            short[] mono = new short[frames];
+                            for (int i = 0; i < frames; i++) {
+                                int s = 0;
+                                for (int c = 0; c < outCh; c++) s += tmp[i * outCh + c];
+                                mono[i] = (short) (s / outCh);
+                            }
+                            tmp = mono;
+                        }
+                        // 上限按「真实输出采样率 × 允许秒数」算：16k 与 48k 的音源不能用同一个帧数
+                        int capNow = (int) Math.min(24000000L, (long) outRate * maxSeconds);
+                        if (allLen >= capNow) {
+                            truncated = true;
+                            outputDone = true;
+                        } else {
+                            if (allLen + tmp.length > all.length) {
+                                int want = Math.min(capNow, Math.max(allLen + tmp.length, all.length * 2));
+                                short[] grow = new short[want];
+                                System.arraycopy(all, 0, grow, 0, allLen);
+                                all = grow;
+                            }
+                            int can = Math.min(tmp.length, Math.min(all.length - allLen, capNow - allLen));
+                            System.arraycopy(tmp, 0, all, allLen, can);
+                            allLen += can;
+                            if (allLen >= capNow) {
+                                truncated = true;
+                                outputDone = true;
+                            }
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIx, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true;
+                }
+            }
+
+            r.durationMs = (int) (allLen * 1000L / Math.max(1, outRate));
+            float[] f = new float[allLen];
+            for (int i = 0; i < allLen; i++) f[i] = all[i] / 32768f;
+            if (outRate != targetRate) {
+                f = resample(f, outRate, targetRate);
+            }
+            r.pcm16k = f;
+            if (outRate != targetRate) r.note = (r.note.length() > 0 ? r.note + "；" : "")
+                    + outRate + "Hz → " + targetRate + "Hz";
+            if (truncated) r.note = (r.note.length() > 0 ? r.note + "；" : "")
+                    + "音频超过 " + fmtMin(maxSeconds) + "，只保留前 " + fmtMin(maxSeconds);
+            if (guardHit) r.note = (r.note.length() > 0 ? r.note + "；" : "")
+                    + "解码超过 120 秒保护时限，只解到 " + (allLen * 1000L / Math.max(1, outRate) / 1000) + " 秒";
+            return r;
+        } finally {
+            // 解码失败也要放掉解码器与解复用器：这两样是系统独占资源，
+            // 反复失败不释放会让后面所有解码都失败（表现为“文件读不了”）。
+            if (codec != null) {
+                try {
+                    codec.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    codec.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                ex.release();
+            } catch (Throwable ignored) {
             }
         }
-        codec.stop();
-        codec.release();
-        ex.release();
-
-        r.durationMs = (int) (allLen * 1000L / Math.max(1, outRate));
-        float[] f = new float[allLen];
-        for (int i = 0; i < allLen; i++) f[i] = all[i] / 32768f;
-        if (outRate != targetRate) {
-            f = resample(f, outRate, targetRate);
-        }
-        r.pcm16k = f;
-        if (outRate != targetRate) r.note = (r.note.length() > 0 ? r.note + "；" : "")
-                + outRate + "Hz → " + targetRate + "Hz";
-        if (allLen >= maxFrames) r.note = "音频超过 " + fmtMin(maxSeconds) + "，已截断到 " + fmtMin(maxSeconds);
-        return r;
     }
 
     /**

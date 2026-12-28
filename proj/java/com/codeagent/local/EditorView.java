@@ -32,6 +32,10 @@ public class EditorView extends LinearLayout {
     private final ArrayAdapter<String> adapter;
     private String current = "";
     private boolean loading = false;
+    /** 磁盘上那一版的内容；和编辑框不一致就算有未保存改动。 */
+    private String savedText = "";
+    /** 程序自己设定的选中位置。回调可能晚于 loading 复位才到，用它挡掉那次重复打开。 */
+    private int expectPos = -1;
 
     public EditorView(Context c, Workspace ws, Host host) {
         super(c);
@@ -74,6 +78,13 @@ public class EditorView extends LinearLayout {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (loading) return;
+                // refresh() 里已经把文件名主动打开过了；Spinner 的回调有时是排在消息队列里
+                // 稍后才执行的，等它到的时候 loading 已经复位，于是同一个文件被读第二遍，
+                // 用户刚打的字会被磁盘上的旧内容盖掉。
+                if (position == expectPos) {
+                    expectPos = -1;
+                    return;
+                }
                 String name = adapter.getItem(position);
                 if (name != null) openFile(name);
             }
@@ -224,6 +235,7 @@ public class EditorView extends LinearLayout {
                 }
             }
         }
+        expectPos = idx;
         loading = true;
         spinner.setSelection(idx);
         loading = false;
@@ -241,6 +253,7 @@ public class EditorView extends LinearLayout {
         if (keep != null && keep.length() > 0) {
             for (int i = 0; i < adapter.getCount(); i++) {
                 if (keep.equals(adapter.getItem(i))) {
+                    expectPos = i;
                     loading = true;
                     spinner.setSelection(i);
                     loading = false;
@@ -250,10 +263,24 @@ public class EditorView extends LinearLayout {
         }
     }
 
+    /** 编辑框和磁盘内容不一致就是有未保存改动（不能叫 isDirty，那是 View 的既有方法）。 */
+    private boolean isDirtyText() {
+        if (current == null || current.length() == 0) return false;
+        String now = editor.getText().toString();
+        return savedText == null || !savedText.equals(now);
+    }
+
     public void openFile(String name) {
+        // 切文件前先把当前编辑内容存回去：以前直接换文本，没保存的改动就这么没了
+        if (current != null && current.length() > 0 && !current.equals(name) && isDirtyText()) {
+            boolean ok = ws.writeText(current, editor.getText().toString());
+            Toast.makeText(ctx, ok ? "已自动保存 " + current : "自动保存失败，原文件未改动",
+                    Toast.LENGTH_SHORT).show();
+        }
         current = name;
         String text = ws.readText(name);
         editor.setText(text);
+        savedText = text;
         try {
             editor.setSelection(0);
         } catch (Throwable ignored) {
@@ -268,7 +295,10 @@ public class EditorView extends LinearLayout {
         }
         boolean ok = ws.writeText(current, editor.getText().toString());
         Toast.makeText(ctx, ok ? "已保存 " + current : "保存失败", Toast.LENGTH_SHORT).show();
-        if (ok) info.setText(current + " · 已保存 · " + editor.getText().length() + " 字符");
+        if (ok) {
+            savedText = editor.getText().toString();
+            info.setText(current + " · 已保存 · " + editor.getText().length() + " 字符");
+        }
     }
 
     /** 运行当前文件：先把编辑器里的内容落盘，再真跑，输出用可滚动弹窗展示。 */
@@ -277,7 +307,13 @@ public class EditorView extends LinearLayout {
             Toast.makeText(ctx, "先选一个文件（或新建）再运行", Toast.LENGTH_SHORT).show();
             return;
         }
-        ws.writeText(current, editor.getText().toString());
+        // 以前不检查写盘结果：写失败也照样去跑，跑的是磁盘上的旧版本，
+        // 屏幕上的输出和编辑器里的代码对不上，看着像「程序没生效」。
+        if (!ws.writeText(current, editor.getText().toString())) {
+            Toast.makeText(ctx, "保存失败，这次不运行（先看工作区是否可写）", Toast.LENGTH_LONG).show();
+            info.setText(current + " · 保存失败，未运行");
+            return;
+        }
         info.setText(current + " · 已保存并运行…");
         final CodeRunner runner = new CodeRunner(ctx, ws);
         final String name = current;
@@ -336,7 +372,17 @@ public class EditorView extends LinearLayout {
                             Toast.makeText(ctx, "文件名无效", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        ws.writeText(name, "");
+                        // 同名文件不许直接清空：以前「新建」一个已存在的名字，原内容当场就没了
+                        if (ws.resolve(name) != null && ws.resolve(name).exists()) {
+                            Toast.makeText(ctx, "已经有同名文件：" + name
+                                    + "。要改它请直接打开；要另存请换个名字。", Toast.LENGTH_LONG).show();
+                            refresh(name);
+                            return;
+                        }
+                        if (!ws.writeText(name, "")) {
+                            Toast.makeText(ctx, "创建失败（工作区不可写）", Toast.LENGTH_LONG).show();
+                            return;
+                        }
                         refresh(name);
                     }
                 })
@@ -367,15 +413,21 @@ public class EditorView extends LinearLayout {
             return;
         }
         String body = editor.getText().toString();
+        // 以前只发前 2600 字，超出的静默丢掉，用户以为 AI 看了整个文件。
+        // 现在放到 12000 字，并在真的截断时明说截了多少。
+        String sent = body.length() > 12000 ? body.substring(0, 12000) : body;
+        String note = body.length() > 12000
+                ? "\n\n（注意：这个文件共 " + body.length() + " 字，这里只附了前 12000 字，后面部分没有发给你；"
+                  + "需要看完整内容请用 READ 自己读一次。）" : "";
         String prompt = prefix + "文件：" + current + "\n```" + langOf(current) + "\n"
-                + Util.truncate(body, 2600) + "\n```";
+                + sent + "\n```" + note;
         if (host != null) host.askAgent(prompt);
     }
 
     private static String langOf(String name) {
         int i = name.lastIndexOf('.');
         if (i < 0) return "";
-        String ext = name.substring(i + 1).toLowerCase();
+        String ext = name.substring(i + 1).toLowerCase(java.util.Locale.US);
         if (ext.equals("py")) return "python";
         if (ext.equals("js")) return "javascript";
         if (ext.equals("ts")) return "typescript";

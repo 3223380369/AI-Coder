@@ -23,10 +23,18 @@ public class ToolDelete implements Tool {
                 + "<<DEL: 目录 recursive>>";
     }
 
+    public int level() {
+        return 2;
+    }
+
+    public String group() {
+        return "文件";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         String a = arg == null ? "" : arg.trim();
         boolean recursive = false;
-        if (a.toLowerCase().endsWith(" recursive")) {
+        if (a.toLowerCase(java.util.Locale.US).endsWith(" recursive")) {
             recursive = true;
             a = a.substring(0, a.length() - 10).trim();
         }

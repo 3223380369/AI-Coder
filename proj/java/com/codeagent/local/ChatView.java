@@ -670,6 +670,90 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         scrollBottom();
     }
 
+    /**
+     * 首屏能力面板：每行 = {图标, 名称, 状态文字, "1" 就绪 / "0" 缺件}，点一行跳到对应设置页。
+     * 状态由调用方按真实文件与运行时现算，这里只负责画。
+     */
+    public void capabilityPanel(String title, java.util.List<String[]> rows, java.util.List<Runnable> acts) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Util.dp(ctx, 13), Util.dp(ctx, 12), Util.dp(ctx, 13), Util.dp(ctx, 8));
+        GradientDrawable g = round(getResources().getColor(R.color.card), 14);
+        g.setStroke(Util.dp(ctx, 1), getResources().getColor(R.color.cardAlt));
+        box.setBackground(g);
+
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextSize(15f);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setTextColor(getResources().getColor(R.color.text));
+        box.addView(t);
+
+        TextView hint = new TextView(ctx);
+        hint.setText("按这台手机此刻的文件与内存现算，不是写死的。缺哪项就点哪行去补。");
+        hint.setTextSize(11.5f);
+        hint.setTextColor(getResources().getColor(R.color.sub));
+        hint.setPadding(0, Util.dp(ctx, 3), 0, Util.dp(ctx, 4));
+        box.addView(hint);
+
+        for (int i = 0; i < rows.size(); i++) {
+            final String[] r = rows.get(i);
+            final boolean ok = "1".equals(r[3]);
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Util.dp(ctx, 7), 0, Util.dp(ctx, 7));
+
+            TextView ic = new TextView(ctx);
+            ic.setText(r[0]);
+            ic.setTextSize(15f);
+            ic.setWidth(Util.dp(ctx, 30));
+            row.addView(ic);
+
+            LinearLayout mid = new LinearLayout(ctx);
+            mid.setOrientation(LinearLayout.VERTICAL);
+            mid.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView nm = new TextView(ctx);
+            nm.setText(r[1]);
+            nm.setTextSize(13f);
+            nm.setTextColor(getResources().getColor(ok ? R.color.text : R.color.sub));
+            mid.addView(nm);
+
+            TextView st = new TextView(ctx);
+            st.setText(r[2]);
+            st.setTextSize(11.5f);
+            st.setTextColor(getResources().getColor(ok ? R.color.ok : R.color.danger));
+            mid.addView(st);
+            row.addView(mid);
+
+            TextView go = new TextView(ctx);
+            go.setText("›");
+            go.setTextSize(16f);
+            go.setTextColor(getResources().getColor(R.color.sub));
+            row.addView(go);
+
+            if (acts != null && i < acts.size() && acts.get(i) != null) {
+                final Runnable act = acts.get(i);
+                row.setOnClickListener(new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        act.run();
+                    }
+                });
+            }
+            box.addView(row);
+        }
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Util.dp(ctx, 8);
+        box.setLayoutParams(lp);
+        list.addView(box);
+        scrollBottom();
+    }
+
     public void errorText(String text) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
@@ -768,7 +852,7 @@ public class ChatView extends LinearLayout implements Agent.Listener {
         ui.post(new Runnable() {
             @Override
             public void run() {
-                if (streaming) showStream(lastStreamText);
+                if (streaming) showStream(TextKit.streamView(lastStreamText));
             }
         });
     }

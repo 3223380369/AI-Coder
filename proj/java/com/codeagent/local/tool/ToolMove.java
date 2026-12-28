@@ -24,12 +24,20 @@ public class ToolMove implements Tool {
                 + "要覆盖已有文件写成 <<MOVE: a.py -> b.py force>>";
     }
 
+    public int level() {
+        return 2;
+    }
+
+    public String group() {
+        return "文件";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         String a = arg == null ? "" : arg.trim();
         if (a.length() == 0) return "[工具结果 · MOVE]\n写法：<<MOVE: 源 -> 目标>>";
 
         boolean force = false;
-        if (a.toLowerCase().endsWith(" force")) {
+        if (a.toLowerCase(java.util.Locale.US).endsWith(" force")) {
             force = true;
             a = a.substring(0, a.length() - 6).trim();
         }
@@ -65,15 +73,34 @@ public class ToolMove implements Tool {
             return "[工具结果 · MOVE]\n建不了目标目录：" + c.rel(p);
         }
 
+        // 覆盖时先把旧目标改名留底，出事能还原；直接删就再也救不回来了
+        File bak = null;
         if (d.exists() && force) {
-            if (!deleteTree(d)) return "[工具结果 · MOVE]\n目标存在且删不掉，已中止：" + to;
+            bak = new File(d.getParentFile(), d.getName() + ".bak");
+            if (bak.exists() && !deleteTree(bak)) {
+                return "[工具结果 · MOVE 未执行]\n临时备份名被占用且删不掉：" + c.rel(bak);
+            }
+            if (!d.renameTo(bak)) return "[工具结果 · MOVE 未执行]\n目标存在且挪不动，已中止：" + to;
         }
 
-        if (s.renameTo(d)) return "[工具结果 · MOVE]\n已移动：" + from + " -> " + to;
+        if (s.renameTo(d)) {
+            if (bak != null) deleteTree(bak);
+            return "[工具结果 · MOVE]\n已移动：" + from + " -> " + to;
+        }
 
         // 跨分区 renameTo 会失败，退回复制再删
-        if (!copy(s, d)) return "[工具结果 · MOVE]\n移动失败（复制不过去）：" + from;
-        deleteTree(s);
+        if (!copy(s, d)) {
+            if (bak != null) {
+                deleteTree(d);
+                bak.renameTo(d);
+            }
+            return "[工具结果 · MOVE]\n移动失败（复制不过去），目标已还原：" + from;
+        }
+        boolean srcGone = deleteTree(s);
+        if (bak != null) deleteTree(bak);
+        if (!srcGone) {
+            return "[工具结果 · MOVE]\n已复制到 " + to + "，但源文件删不掉（" + c.rel(s) + "）：现在两份都在，源文件要手动清。";
+        }
         return "[工具结果 · MOVE]\n已移动（走复制方式）：" + from + " -> " + to;
     }
 

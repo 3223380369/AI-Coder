@@ -23,5 +23,20 @@ public interface Tool {
     /** 给系统提示词用的一行说明：什么时候该用、参数怎么写。 */
     String help();
 
+    /**
+     * 危险等级：1 = 只看不改（读、搜、列目录）；2 = 会动文件（写、改、移动、删、生成文件）；3 = 联网取外部内容。
+     *
+     * 主循环在真正执行前按这个等级查设置：用户关掉“允许改文件”时，2 级工具一律拒绝执行，
+     * 而不是让模型自己“记得别改”。默认 1，避免新工具不小心被当成安全工具。
+     */
+    default int level() {
+        return 1;
+    }
+
+    /** 分组名，给设置页的工具清单分组显示用。 */
+    default String group() {
+        return "通用";
+    }
+
     String run(ToolCtx c, String arg, String body) throws Exception;
 }

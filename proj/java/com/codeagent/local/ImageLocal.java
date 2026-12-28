@@ -28,7 +28,7 @@ public class ImageLocal {
         return f.exists() ? f : null;
     }
 
-    /** 用户填的模型；没填就去常见目录里找一个能用的。 */
+    /** 用户填的模型；没填就按扩散模型的命名特征去找，不拿聊天模型凑数。 */
     public static File model(Prefs p) {
         String m = p.str("image_local_model", "").trim();
         if (m.length() > 0) {
@@ -37,31 +37,50 @@ public class ImageLocal {
         }
         android.content.Context c = App.ctx();
         if (c == null) return null;
+        // 专用目录优先：models/sd 里放的基本就是扩散模型，通用 models 里九成是聊天/向量模型
         List<File> dirs = new ArrayList<File>();
-        dirs.add(new File(c.getFilesDir(), "models"));
         dirs.add(new File(c.getFilesDir(), "models/sd"));
-        dirs.add(new File(c.getExternalFilesDir(null), "models"));
         dirs.add(new File(c.getExternalFilesDir(null), "models/sd"));
+        dirs.add(new File(c.getFilesDir(), "models"));
+        dirs.add(ModelDir.dir(c));
+        dirs.add(new File(c.getExternalFilesDir(null), "models"));
         for (File d : dirs) {
-            File hit = firstModel(d);
+            File hit = firstModel(d, false);
+            if (hit != null) return hit;
+        }
+        // 通用目录里再按名字认一遍（sd/flux/diffusion/sdxl 之类），认不出就返回 null，
+        // 让调用方如实说「没有扩散模型」——以前会把 qwen 之类的聊天 gguf 当成扩散模型去跑。
+        for (File d : dirs) {
+            File hit = firstModel(d, true);
             if (hit != null) return hit;
         }
         return null;
     }
 
-    private static File firstModel(File dir) {
+    /** 名字像不像扩散模型（sd/flux/diffusion/sdxl/sd15/sd3/turbo…）。 */
+    private static boolean looksDiffusion(String n) {
+        return n.contains("sd") || n.contains("diffus") || n.contains("flux")
+                || n.contains("sdxl") || n.contains("stable") || n.contains("turbo")
+                || n.contains("v1-5") || n.contains("v2-1") || n.contains("juggernaut")
+                || n.contains("dreamshaper");
+    }
+
+    private static File firstModel(File dir, boolean nameMustMatch) {
         if (dir == null || !dir.isDirectory()) return null;
         File[] fs = dir.listFiles();
         if (fs == null) return null;
         File best = null;
         for (File f : fs) {
             if (f.isDirectory()) {
-                File sub = firstModel(f);
+                File sub = firstModel(f, nameMustMatch);
                 if (sub != null) return sub;
                 continue;
             }
             String n = f.getName().toLowerCase(Locale.US);
             if (!(n.endsWith(".safetensors") || n.endsWith(".ckpt") || n.endsWith(".gguf"))) continue;
+            // 聊天/向量模型的 gguf 不能当扩散模型：名字里带这些的一律排除
+            if (n.endsWith(".gguf") && !looksDiffusion(n)) continue;
+            if (nameMustMatch && !looksDiffusion(n)) continue;
             if (best == null || f.length() > best.length()) best = f;
         }
         return best;
@@ -78,7 +97,19 @@ public class ImageLocal {
     }
 
     public static boolean available(Prefs p) {
-        return binary() != null && model(p) != null;
+        // 以前这里只判「有二进制 + 有模型」，不看系统版本，和 ready() 两套口径：
+        // 界面上写着可用、点下去才因为安卓版本低失败。现在统一走 ready()。
+        return ready(p).length() == 0;
+    }
+
+    /** 兼容一个真实存在的构造：SDXL / Flux 这类要分别给扩散主干、文本编码器、VAE。 */
+    private static void addIfExists(List<String> cmd, String flag, String path) {
+        if (path == null) return;
+        String v = path.trim();
+        if (v.length() == 0) return;
+        if (!new File(v).isFile()) return;
+        cmd.add(flag);
+        cmd.add(v);
     }
 
     /** 扩散模型要求尺寸是 64 的倍数；只做对齐，不设上限。 */
@@ -110,7 +141,10 @@ public class ImageLocal {
         int h = align(p.i("image_h", 512), 512);
         int steps = Math.max(1, p.i("image_local_steps", 20));
         int threads = Math.max(0, p.i("image_local_threads", 0));
-        long seed = new Random().nextInt(2000000000);
+        // 种子：设置里填了就用它（同提示词可复现），填 -1 或留空才随机。
+        // 以前完全忽略设置、每次自己随机，和「同设置同结果」的承诺不符。
+        int seedCfg = p.i("image_local_seed", -1);
+        long seed = seedCfg >= 0 ? seedCfg : new Random().nextInt(2000000000);
         String neg = p.str("image_local_negative", "").trim();
 
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA)
@@ -124,8 +158,26 @@ public class ImageLocal {
 
         List<String> cmd = new ArrayList<String>();
         cmd.add(bin.getAbsolutePath());
-        cmd.add("--model");
-        cmd.add(m.getAbsolutePath());
+        // SDXL / Flux 不能只传一个 --model：主权重、文本编码器、VAE 是分开的文件。
+        // 用户在设置里填了这些就用它们；一个都没填才退回单文件模式。
+        String diffusion = p.str("image_local_diffusion", "").trim();
+        if (diffusion.length() > 0 && new File(diffusion).isFile()) {
+            cmd.add("--diffusion-model");
+            cmd.add(diffusion);
+        } else {
+            cmd.add("--model");
+            cmd.add(m.getAbsolutePath());
+        }
+        addIfExists(cmd, "--clip_l", p.str("image_local_clip_l", ""));
+        addIfExists(cmd, "--clip_g", p.str("image_local_clip_g", ""));
+        addIfExists(cmd, "--t5xxl", p.str("image_local_t5xxl", ""));
+        // Z-Image / Qwen-Image / MOSS 这类 DiT 不用 CLIP+T5，而是用一个 LLM 当文本编码器（Qwen3-4B / Qwen3-VL）。
+        addIfExists(cmd, "--llm", p.str("image_local_llm", ""));
+        String loraDir = p.str("image_local_lora_dir", "").trim();
+        if (loraDir.length() > 0 && new File(loraDir).isDirectory()) {
+            cmd.add("--lora-model-dir");
+            cmd.add(loraDir);
+        }
         String vae = p.str("image_local_vae", "").trim();
         if (vae.length() > 0) {
             cmd.add("--vae");
@@ -193,7 +245,9 @@ public class ImageLocal {
             if (timeoutSec > 0) {
                 boolean done = proc.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS);
                 if (!done) {
+                    // 扩散引擎收到普通终止信号常常不退出，会留一个跑满 CPU 的进程。
                     proc.destroy();
+                    proc.destroyForcibly();
                     synchronized (sb) {
                         tail = new StringBuilder(sb);
                     }

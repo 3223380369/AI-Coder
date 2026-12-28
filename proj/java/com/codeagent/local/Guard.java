@@ -36,13 +36,13 @@ public final class Guard {
         } catch (Throwable t) {
             return "URL 格式不合法";
         }
-        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.US);
         if (!"http".equals(scheme) && !"https".equals(scheme)) {
             return "只允许 http/https（收到 " + (scheme.length() == 0 ? "缺少协议" : scheme) + "）";
         }
         String host = u.getHost();
         if (host == null || host.length() == 0) return "URL 没有主机名";
-        String low = host.toLowerCase();
+        String low = host.toLowerCase(java.util.Locale.US);
         if (low.contains("localhost") || low.endsWith(".local") || low.endsWith(".lan")
                 || low.endsWith(".internal")) {
             return "本机/内网域名不抓：" + host;
@@ -62,8 +62,14 @@ public final class Guard {
     }
 
     private static boolean bad(InetAddress a) {
-        return a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress()
-                || a.isAnyLocalAddress() || a.isMulticastAddress();
+        if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress()
+                || a.isAnyLocalAddress() || a.isMulticastAddress()) {
+            return true;
+        }
+        // 安卓上的 IPv6 私有段是 fc00::/7（唯一本地地址），而 isSiteLocalAddress() 只认
+        // 已经废弃的 fec0::/10，不补这一条的话 http://[fd00::1]/ 能直接绕过闸门。
+        byte[] b = a.getAddress();
+        return b != null && b.length == 16 && (b[0] & 0xfe) == 0xfc;
     }
 
     /** 重定向后的最终地址要不要再查一次：HttpURLConnection 会盲跟跳转，必须二次校验。 */

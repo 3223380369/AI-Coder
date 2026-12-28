@@ -182,9 +182,23 @@ public final class Ledger {
 
     private static File fileFor(String question) {
         File d = dir();
-        String key = Integer.toHexString(question.hashCode()) + "-"
-                + Integer.toHexString(question.length());
-        return new File(d, key + ".json");
+        // 以前只用 hashCode + 长度：两个不同问题撞了哈希就会共用同一份账本，
+        // A 问题「搜过什么」会挡住 B 问题的第一次检索。这里换成问题的稳定指纹。
+        return new File(d, fingerprint(question) + ".json");
+    }
+
+    /** 问题的稳定指纹（MD5 前 8 字节），只用来命名文件。 */
+    private static String fingerprint(String q) {
+        String s = q == null ? "" : q.trim();
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(s.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+            return sb.toString();
+        } catch (Throwable t) {
+            return Integer.toHexString(s.hashCode()) + "-" + s.length();
+        }
     }
 
     private void restore() {
@@ -225,6 +239,9 @@ public final class Ledger {
         }
     }
 
+    /** 上次写盘的内容。内容没变就不写，省掉每次打开页面都全量重写 JSON + 扫目录。 */
+    private String lastSaved = "";
+
     private void save() {
         try {
             JSONObject o = new JSONObject();
@@ -245,8 +262,11 @@ public final class Ledger {
             for (String s : missing) ma.put(s);
             o.put("missing", ma);
             o.put("hosts", hosts);
+            String json = o.toString();
+            if (json.equals(lastSaved)) return;
             dir().mkdirs();
-            writeText(file, o.toString());
+            writeText(file, json);
+            lastSaved = json;
             prune();
         } catch (Throwable ignored) {
         }

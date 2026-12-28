@@ -32,6 +32,14 @@ public class ToolImageEdit implements Tool {
                 + "修改已有图片就用它，别重新生成";
     }
 
+    public int level() {
+        return 2;
+    }
+
+    public String group() {
+        return "媒体";
+    }
+
     public String run(ToolCtx c, String arg, String body) throws Exception {
         JSONObject o = Tools.json(body);
         String src = arg != null && arg.trim().length() > 0 ? arg.trim() : o.optString("src", "");
@@ -39,16 +47,30 @@ public class ToolImageEdit implements Tool {
         if (f == null || !f.isFile()) return "[工具结果 · IMGEDIT]\n找不到源图片：" + src;
 
         String op = o.optString("op", "resize").toLowerCase(Locale.US);
+        // 不认识的 op 以前会原样输出一张“成功”的图，等于假成功；这里先挡掉。
+        if (!("crop".equals(op) || "rotate".equals(op) || "gray".equals(op)
+                || "watermark".equals(op) || "resize".equals(op) || "convert".equals(op))) {
+            return "[工具结果 · IMGEDIT]\n不认识的 op：" + op
+                    + "。可用的是 crop / rotate / gray / watermark / resize / convert，没有做任何改动。";
+        }
         Bitmap src0;
         if ("crop".equals(op)) {
-            // 裁剪必须按原图坐标来，一旦预降采样坐标就全错了，所以这里不降
-            src0 = decode(f, 0, 0, 0);
-            if (src0 != null && (long) src0.getWidth() * src0.getHeight() > 60000000L) {
-                src0.recycle();
-                return "[工具结果 · IMGEDIT]\n这张图太大了（超过 6000 万像素），先 resize 到小一点再裁。";
+            // 裁剪必须按原图坐标来，一旦预降采样坐标就全错了，所以这里不降采样。
+            // 但像素数必须在解码之前量：等解完再判就晚了，六千万像素的图光解码就要两百多兆，先 OOM 再说。
+            BitmapFactory.Options probe = new BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), probe);
+            long px = (long) probe.outWidth * (long) probe.outHeight;
+            if (px > 24000000L) {
+                return "[工具结果 · IMGEDIT]\n这张图太大（" + probe.outWidth + "×" + probe.outHeight
+                        + "，约 " + (px / 10000) + " 万像素），裁剪得按原图坐标做，"
+                        + "请先用 resize 缩到两千万像素以内再裁。";
             }
+            src0 = decode(f, 0, 0, 0);
         } else {
-            src0 = decode(f, o.optInt("w", 0), o.optInt("h", 0), 4096);
+            // 以前这里写死 4096：小内存机器上 4096 也会 OOM，大内存机器上又白白降了分辨率。
+            // 现在按这台机器真实的堆上限算一个能安全解码的最长边，不再固定数字。
+            src0 = decode(f, o.optInt("w", 0), o.optInt("h", 0), autoMaxSide());
         }
         if (src0 == null) return "[工具结果 · IMGEDIT]\n这张图解不开（可能不是图片或已损坏）：" + src;
 
@@ -131,6 +153,18 @@ public class ToolImageEdit implements Tool {
         return "[工具结果 · IMGEDIT " + c.rel(dst) + "]\n已生成：" + c.rel(dst)
                 + "（" + out.getWidth() + "×" + out.getHeight() + "，"
                 + Math.max(1, dst.length() / 1024) + " KB，操作 " + op + "）";
+    }
+
+    /**
+     * 按真实可用的堆内存算一个「最长边」上限，而不是写死 4096。
+     * ARGB_8888 每像素 4 字节，取堆上限的 35% 给这张图，剩下的留给后续操作和编码。
+     */
+    private static int autoMaxSide() {
+        long heap = Runtime.getRuntime().maxMemory();
+        long budget = (long) (heap * 0.35);
+        long px = Math.max(1, budget / 4);
+        int side = (int) Math.sqrt((double) px);
+        return Math.max(1024, side);
     }
 
     /**

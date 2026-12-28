@@ -90,8 +90,6 @@ public class BrowserController {
             + "var conf={"
             + "'cn.bing.com':['li.b_algo','h2 a','.b_caption'],"
             + "'www.bing.com':['li.b_algo','h2 a','.b_caption'],"
-            + "'www.baidu.com':['div.c-result','h3 a, h3','[class*=summary-text]'],"
-            + "'www.sogou.com':['div.vrResult','h3.vr-tit a, h3 a','.text-summary'],"
             // 360 手机版：结果块是 div.r-results，链接是 m.so.com/jump?u=<真地址>。
             // 电脑版对无头请求回“访问异常页面”，手机版不拦，中文问句比必应准，和电脑端一套做法。
             + "'m.so.com':['div.r-results','h3 a','.res-desc, .summary, .res-comm-con p, p'],"
@@ -251,6 +249,7 @@ public class BrowserController {
             @Override
             public void onPageStarted(WebView v, String url, android.graphics.Bitmap favicon) {
                 currentUrl = url;
+                WebLogin.noteHost(v.getContext(), url);
                 PageListener l = pageListener;
                 if (l != null) l.onPageStartedLoad(url, "");
             }
@@ -626,9 +625,7 @@ public class BrowserController {
 
     public static String searchUrl(String query, String engine) {
         String q = Util.urlEncode(query);
-        if ("baidu".equals(engine)) return "https://www.baidu.com/s?wd=" + q + "&rn=10";
         if ("ddg".equals(engine)) return "https://lite.duckduckgo.com/lite/?q=" + q;
-        if ("sogou".equals(engine)) return "https://www.sogou.com/web?query=" + q;
         // 360：移动页返回的是 m.so.com/jump?u=<真实地址> 的跳转链，条目结构也比必应简单，
         // 中文结果覆盖比 DDG 好，且不需要科学上网；解析时会把 u= 解开成真实 URL。
         if ("so360".equals(engine)) return "https://m.so.com/s?q=" + q;
