@@ -1,0 +1,22 @@
+warning: no usable GPU found, --gpu-layers option will be ignored
+warning: one possible reason is that llama.cpp was compiled without GPU support
+warning: consult docs/build.md for compilation instructions
+0.00.048.769 I srv  llama_server: initializing ...
+0.00.048.782 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.048.934 I srv  init_listene: The UI is disabled
+0.00.048.934 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.049.054 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.062.882 I srv    load_model: loading model 'D:\codeagent\dl\coder3b.gguf'
+0.00.395.321 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.03.668.205 I cmn          init: llama threadpool init, n_threads = 4
+0.04.611.410 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 4096, kv_unified = 'true'
+0.04.614.927 I srv  server_run_i: model loaded
+0.04.615.021 I srv  server_on_li: listening on http://127.0.0.1:18080
+0.14.217.002 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.14.217.058 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.14.724.392 I slot print_timing: id  0 | task 0 | prompt eval time =     410.15 ms /    33 tokens (   12.43 ms per token,    80.46 tokens per second)
+0.14.724.398 I slot print_timing: id  0 | task 0 |        eval time =      97.12 ms /     2 tokens (   97.12 ms per token,    10.30 tokens per second)
+0.14.724.399 I slot print_timing: id  0 | task 0 |       total time =     507.27 ms /    35 tokens
+0.14.724.401 I slot print_timing: id  0 | task 0 |    graphs reused =          1
+0.14.724.402 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.14.724.423 I slot      release: id  0 | task 0 | stop processing: n_tokens = 34, truncated = 0
