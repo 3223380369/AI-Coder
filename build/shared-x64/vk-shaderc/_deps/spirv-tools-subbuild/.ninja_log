@@ -1,0 +1,21 @@
+# ninja log v5
+1	222	8201811145292152	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-mkdir	c7a30fab8baf2fde
+1	222	8201811145292152	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-mkdir	c7a30fab8baf2fde
+223	64692	8201811789979273	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-download	70f0b3220e8d7e55
+223	64692	8201811789979273	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-download	70f0b3220e8d7e55
+64693	64776	8201811790827201	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-update	95c9d35081547705
+64693	64776	8201811790827201	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-update	95c9d35081547705
+64776	64869	8201811791751147	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-patch	c4337633d678a4e5
+64776	64869	8201811791751147	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-patch	c4337633d678a4e5
+64869	64965	8201811792706129	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-configure	bde0b1f041e3e973
+64869	64965	8201811792706129	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-configure	bde0b1f041e3e973
+64966	65050	8201811793525838	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-build	f5eafa4101865182
+64966	65050	8201811793525838	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-build	f5eafa4101865182
+65051	65129	8201811794355854	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-install	34a4d2d9d918b3d6
+65051	65129	8201811794355854	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-install	34a4d2d9d918b3d6
+65129	65208	8201811795146011	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-test	8cd78058b909b563
+65129	65208	8201811795146011	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-test	8cd78058b909b563
+65208	65311	8201811796165998	CMakeFiles/spirv-tools-populate-complete	a3a9a14a72599c50
+65208	65311	8201811796165998	spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-done	a3a9a14a72599c50
+65208	65311	8201811796165998	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/CMakeFiles/spirv-tools-populate-complete	a3a9a14a72599c50
+65208	65311	8201811796165998	D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-done	a3a9a14a72599c50

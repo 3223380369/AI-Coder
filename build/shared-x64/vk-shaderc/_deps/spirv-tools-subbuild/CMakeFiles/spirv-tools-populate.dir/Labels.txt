@@ -1,0 +1,14 @@
+# Target labels
+ spirv-tools-populate
+# Source files and their labels
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/CMakeFiles/spirv-tools-populate
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/CMakeFiles/spirv-tools-populate.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/CMakeFiles/spirv-tools-populate-complete.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-build.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-configure.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-download.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-install.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-mkdir.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-patch.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-test.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-update.rule

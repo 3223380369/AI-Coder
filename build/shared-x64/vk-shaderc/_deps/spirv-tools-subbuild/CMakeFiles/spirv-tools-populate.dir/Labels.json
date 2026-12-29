@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/CMakeFiles/spirv-tools-populate"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/CMakeFiles/spirv-tools-populate.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/CMakeFiles/spirv-tools-populate-complete.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-build.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-configure.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-download.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-install.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-mkdir.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-patch.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-test.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-tools-subbuild/spirv-tools-populate-prefix/src/spirv-tools-populate-stamp/spirv-tools-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"spirv-tools-populate"
+		],
+		"name" : "spirv-tools-populate"
+	}
+}
