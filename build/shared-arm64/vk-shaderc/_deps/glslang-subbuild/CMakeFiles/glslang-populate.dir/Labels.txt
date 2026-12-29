@@ -1,0 +1,14 @@
+# Target labels
+ glslang-populate
+# Source files and their labels
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/CMakeFiles/glslang-populate
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/CMakeFiles/glslang-populate.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/CMakeFiles/glslang-populate-complete.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-build.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-configure.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-download.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-install.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-mkdir.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-patch.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-test.rule
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-update.rule

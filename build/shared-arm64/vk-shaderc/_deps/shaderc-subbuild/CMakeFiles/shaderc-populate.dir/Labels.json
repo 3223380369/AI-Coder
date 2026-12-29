@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate-complete.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-build.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-configure.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-download.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-install.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-mkdir.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-patch.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-test.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"shaderc-populate"
+		],
+		"name" : "shaderc-populate"
+	}
+}

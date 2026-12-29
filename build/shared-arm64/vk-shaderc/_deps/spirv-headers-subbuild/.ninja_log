@@ -1,0 +1,21 @@
+# ninja log v5
+1	226	8201585132249610	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-mkdir	3dac2a1b6be94189
+1	226	8201585132249610	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-mkdir	3dac2a1b6be94189
+227	2950	8201585159500451	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-download	e065accdda87074b
+227	2950	8201585159500451	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-download	e065accdda87074b
+2951	3030	8201585160300474	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-update	9de105a356645da7
+2951	3030	8201585160300474	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-update	9de105a356645da7
+3030	3108	8201585161080809	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-patch	19eda73244ebd9f5
+3030	3108	8201585161080809	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-patch	19eda73244ebd9f5
+3108	3186	8201585161850830	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-configure	e1530e93216fd53
+3108	3186	8201585161850830	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-configure	e1530e93216fd53
+3186	3265	8201585162640810	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-build	7881d7c02a258c2b
+3186	3265	8201585162640810	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-build	7881d7c02a258c2b
+3265	3341	8201585163412576	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-install	86f0f836f273cc35
+3265	3341	8201585163412576	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-install	86f0f836f273cc35
+3341	3418	8201585164187360	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-test	bc962f803f6de424
+3341	3418	8201585164187360	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-test	bc962f803f6de424
+3418	3521	8201585165200729	CMakeFiles/spirv-headers-populate-complete	5873727b71c1f040
+3418	3521	8201585165200729	spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-done	5873727b71c1f040
+3418	3521	8201585165200729	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/CMakeFiles/spirv-headers-populate-complete	5873727b71c1f040
+3418	3521	8201585165200729	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/spirv-headers-subbuild/spirv-headers-populate-prefix/src/spirv-headers-populate-stamp/spirv-headers-populate-done	5873727b71c1f040

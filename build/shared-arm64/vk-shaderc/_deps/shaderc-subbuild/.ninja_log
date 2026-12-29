@@ -1,0 +1,21 @@
+# ninja log v5
+1	224	8201584127136163	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-mkdir	3c6bb9f62eca8d73
+1	224	8201584127136163	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-mkdir	3c6bb9f62eca8d73
+224	2444	8201584149332845	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-download	34d77f34700b2875
+224	2444	8201584149332845	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-download	34d77f34700b2875
+2444	2522	8201584150122796	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-update	5e098038f51fbc66
+2444	2522	8201584150122796	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-update	5e098038f51fbc66
+2523	2598	8201584150882814	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-patch	1dd90c7470d8df46
+2523	2598	8201584150882814	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-patch	1dd90c7470d8df46
+2598	2674	8201584151653784	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-configure	3c4473ab45585fc7
+2598	2674	8201584151653784	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-configure	3c4473ab45585fc7
+2674	2749	8201584152394717	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-build	2e695d6812860509
+2674	2749	8201584152394717	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-build	2e695d6812860509
+2749	2826	8201584153154709	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-install	25224e3c6a69e83
+2749	2826	8201584153154709	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-install	25224e3c6a69e83
+2826	2900	8201584153904708	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-test	8b1d11031f51bd02
+2826	2900	8201584153904708	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-test	8b1d11031f51bd02
+2900	2996	8201584154874729	CMakeFiles/shaderc-populate-complete	4228cdde87709a71
+2900	2996	8201584154874729	shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-done	4228cdde87709a71
+2900	2996	8201584154874729	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate-complete	4228cdde87709a71
+2900	2996	8201584154874729	D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-done	4228cdde87709a71

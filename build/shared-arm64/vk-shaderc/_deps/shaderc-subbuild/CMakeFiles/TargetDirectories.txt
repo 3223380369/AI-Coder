@@ -1,0 +1,3 @@
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate.dir
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/edit_cache.dir
+D:/codeagent/build/shared-arm64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/rebuild_cache.dir
