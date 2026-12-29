@@ -1,0 +1,61 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="sub_vision_path"></string>
+    <string name="max_steps">6</string>
+    <string name="remote_model">deepseek-chat</string>
+    <string name="remote_base">https://api.deepseek.com/v1</string>
+    <boolean name="subagent_on" value="false" />
+    <string name="rs_cache_min">0</string>
+    <boolean name="purify" value="true" />
+    <string name="sub_ctx">4096</string>
+    <string name="model_path">/storage/emulated/0/Download/gguf/Qwen3-4B-Instruct-2507-Q4_K_M.gguf</string>
+    <boolean name="auto_tune" value="true" />
+    <string name="dedup_min">0</string>
+    <string name="rs_rounds">3</string>
+    <string name="top_p">0.9</string>
+    <string name="mode">local</string>
+    <string name="rv_ev_total">24000</string>
+    <string name="rs_src_mode">preferPrimary</string>
+    <string name="rs_fan">3</string>
+    <string name="max_tokens">2048</string>
+    <string name="sub_reader_path"></string>
+    <string name="mmproj_path"></string>
+    <string name="rs_par">0</string>
+    <boolean name="web_mixed_content" value="true" />
+    <boolean name="rs_first" value="true" />
+    <boolean name="no_think" value="true" />
+    <string name="proxy"></string>
+    <string name="idle_min">5</string>
+    <string name="rs_calls">0</string>
+    <boolean name="idle_unload" value="true" />
+    <string name="sub_planner_path"></string>
+    <string name="rv_search_wait">0</string>
+    <string name="seed">42</string>
+    <string name="vid_frames">0</string>
+    <string name="rs_segs">6</string>
+    <boolean name="purify_strict" value="true" />
+    <boolean name="tuned_once" value="true" />
+    <string name="page_cache_min">360</string>
+    <boolean name="web_third_party_cookie" value="true" />
+    <string name="rs_timeout">22000</string>
+    <string name="sub_vision_mmproj_path"></string>
+    <string name="engine">bing</string>
+    <string name="gen_timeout">0</string>
+    <string name="repeat">1.1</string>
+    <string name="rs_drill">1</string>
+    <boolean name="vision_on" value="true" />
+    <string name="max_results">5</string>
+    <boolean name="allow_write" value="true" />
+    <string name="temp">0.7</string>
+    <string name="sys_extra"></string>
+    <boolean name="ddg_ok" value="false" />
+    <string name="sub_coder_path"></string>
+    <boolean name="http_on" value="true" />
+    <string name="rs_budget">4000</string>
+    <string name="threads">4</string>
+    <string name="n_ctx">8192</string>
+    <string name="rv_seg">2000</string>
+    <int name="http_port" value="11434" />
+    <string name="remote_key"></string>
+    <string name="searx_base">http://127.0.0.1:8080</string>
+</map>

@@ -1,0 +1,14 @@
+const paths = require('D:/codeagent/pc/core/paths.js');
+const ep = require('D:/codeagent/pc/core/engine-packs.js');
+const fs = require('fs');
+const a = 'D:/codeagent/build/wsA';
+const b = 'D:/codeagent/build/wsB';
+fs.rmSync(a, { recursive: true, force: true });
+fs.rmSync(b, { recursive: true, force: true });
+fs.mkdirSync(a, { recursive: true });
+fs.mkdirSync(b, { recursive: true });
+console.log('工作区设成 A → ' + paths.resolveWorkspace({ workspace: a }));
+console.log('工作区设成 B → ' + paths.resolveWorkspace({ workspace: b }));
+console.log('没设工作区时回落到：' + paths.resolveWorkspace({}));
+const act = ep.activate({ id: 'cpu' });
+console.log('切回内置 CPU 运行时 → 写回的显卡后端：' + (act && act.patch ? act.patch.gpuBackend : JSON.stringify(act)));

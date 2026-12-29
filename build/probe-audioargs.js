@@ -1,0 +1,14 @@
+const ae = require('D:/codeagent/pc/core/audio-engine.js');
+const fs = require('fs');
+const dir = 'D:/codeagent/build/audiotest';
+fs.rmSync(dir, { recursive: true, force: true });
+fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(dir + '/vad.bin', 'x');
+fs.writeFileSync(dir + '/a.wav', 'x');
+const s = { asrVadModel: dir + '/vad.bin', asrModel: '', asrBackend: 'cpu' };
+const vad = ae.resolveVadModel(s, {});
+const built = ae.buildSpeechArgs('asr', s, { language: 'zh' }, { audio: dir + '/a.wav', textOut: dir + '/a.txt', vadModel: vad });
+const line = built.argv.join(' ');
+console.log('静音检测模型设置 → 解析到的文件：' + vad);
+console.log('引擎参数里是否带该文件：' + (line.indexOf(vad) >= 0 ? '是' : '否'));
+console.log('参数：' + line);

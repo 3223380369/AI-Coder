@@ -1,0 +1,105 @@
+{
+  "问题": "Windows 上 llama.cpp 用 Vulkan 编译报错 怎么解决",
+  "通道": [
+    "bing",
+    "so",
+    "csdn",
+    "juejin",
+    "ddg",
+    "hn",
+    "stackoverflow",
+    "github",
+    "arxiv",
+    "openalex",
+    "pubmed",
+    "searxng"
+  ],
+  "结果": [
+    {
+      "mode": "preferPrimary",
+      "用时秒": 15,
+      "条数": 4,
+      "items": [
+        {
+          "url": "https://github.com/ggml-org/llama.cpp",
+          "title": "ggml-org/llama.cpp · LLM inference in C/C++",
+          "source": "github",
+          "转述站": false
+        },
+        {
+          "url": "https://github.com/ikawrakow/ik_llama.cpp",
+          "title": "ikawrakow/ik_llama.cpp · llama.cpp fork with additional SOTA quants and improved performance",
+          "source": "github",
+          "转述站": false
+        },
+        {
+          "url": "https://github.com/go-skynet/go-llama.cpp",
+          "title": "go-skynet/go-llama.cpp · LLama.cpp golang bindings",
+          "source": "github",
+          "转述站": false
+        },
+        {
+          "url": "https://github.com/keldenl/gpt-llama.cpp",
+          "title": "keldenl/gpt-llama.cpp · A llama.cpp drop-in replacement for OpenAI's GPT endpoints, allowing GPT-powered apps to run off local llama.cpp models instead of OpenAI.",
+          "source": "github",
+          "转述站": false
+        }
+      ],
+      "提示": [
+        "DuckDuckGo：This operation was aborted",
+        "通道回来的内容与问题对不上，已整批剔除：bing",
+        "已剔除跑题结果 5 条"
+      ]
+    },
+    {
+      "mode": "any",
+      "用时秒": 5,
+      "条数": 6,
+      "items": [
+        {
+          "url": "https://github.com/ggml-org/llama.cpp",
+          "title": "ggml-org/llama.cpp · LLM inference in C/C++",
+          "source": "github",
+          "转述站": false
+        },
+        {
+          "url": "https://blog.csdn.net/gitblog_07748/article/details/148525355?ops_request_misc=elastic_search_misc&request_id=6bd0e99b5c4f4d01a66fcada9d160cee&biz_id=0",
+          "title": "llama.cpp AMD显卡快速部署完整指南",
+          "source": "csdn",
+          "转述站": true
+        },
+        {
+          "url": "https://blog.csdn.net/weixin_27734811/article/details/166311343?ops_request_misc=elastic_search_misc&request_id=6bd0e99b5c4f4d01a66fcada9d160cee&biz_id=0",
+          "title": "Windows 上编译 llama.cpp 完整指南：MinGW、CMake 与 GPU 后端配置",
+          "source": "csdn",
+          "转述站": true
+        },
+        {
+          "url": "https://github.com/ikawrakow/ik_llama.cpp",
+          "title": "ikawrakow/ik_llama.cpp · llama.cpp fork with additional SOTA quants and improved performance",
+          "source": "github",
+          "转述站": false
+        },
+        {
+          "url": "https://juejin.cn/post/7622865725825990710",
+          "title": "【保姆级实测】llama.cpp Windows 免编译极速部署：下载、运行与核心参数全解析",
+          "source": "juejin",
+          "转述站": true
+        },
+        {
+          "url": "https://juejin.cn/post/7678253285121540123",
+          "title": "12G显存笔记本实战部署DeepSeek-V4 MoE 16B：llama.cpp Vulkan编译+显存极限调优避坑指南",
+          "source": "juejin",
+          "转述站": true
+        }
+      ],
+      "提示": [
+        "DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过）",
+        "通道回来的内容与问题对不上，已整批剔除：bing",
+        "已剔除跑题结果 5 条",
+        "抓取失败：blog.csdn.net（HTTP 521）",
+        "抓取失败：blog.csdn.net（HTTP 521）"
+      ]
+    }
+  ]
+}

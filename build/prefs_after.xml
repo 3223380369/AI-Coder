@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="max_tokens">3072</string>
+    <string name="rs_budget">9000</string>
+    <string name="rs_segs">10</string>
+    <string name="rs_drill">2</string>
+    <string name="threads">6</string>
+    <string name="n_ctx">16384</string>
+    <boolean name="tuned_once" value="true" />
+    <string name="sub_ctx">4096</string>
+    <string name="rs_rounds">3</string>
+</map>

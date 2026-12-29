@@ -1,0 +1,100 @@
+
+===== [日期] 今天几号
+路由：事实直答（日期）
+耗时：4ms  条目：0
+
+===== [日期误伤] 今天适合去爬山吗
+路由：完整检索
+耗时：9058ms  条目：0
+  提示：DuckDuckGo：This operation was aborted | DuckDuckGo：This operation was aborted | DuckDuckGo：This operation was aborted
+
+===== [金价] 今天深圳金价多少
+路由：事实直答（行情）
+耗时：2618ms  条目：1
+  [1] 黄金实时报价（国际金价折算）  <api.gold-api.com> score=158
+      国际现货黄金 3632.15 美元/盎司（a few seconds ago 更新）；USD/CNY 6.6791（汇率日期 2026-12-24）；折合 780.0 元/克。
+
+===== [金价误伤] 黄金周去哪玩比较好
+路由：完整检索
+耗时：653ms  条目：0
+  提示：DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过）
+
+===== [汇率正] 美元兑人民币汇率
+路由：事实直答（汇率）
+耗时：747ms  条目：0
+  提示：通道返回内容与问题无关，已整批弃用：api
+
+===== [汇率反] 人民币兑美元汇率
+路由：事实直答（汇率）
+耗时：465ms  条目：0
+  提示：通道返回内容与问题无关，已整批弃用：api
+
+===== [汇率别的币种] 欧元兑人民币汇率
+路由：事实直答（汇率）
+耗时：451ms  条目：0
+  提示：通道返回内容与问题无关，已整批弃用：api
+
+===== [汇率日元] 100 日元等于多少人民币
+路由：事实直答（汇率）
+耗时：458ms  条目：0
+  提示：通道返回内容与问题无关，已整批弃用：api
+
+===== [天气] 深圳天气怎么样
+路由：事实直答（天气）
+耗时：4890ms  条目：0
+  提示：通道返回内容与问题无关，已整批弃用：api
+
+===== [天气后天] 后天广州天气怎么样
+路由：事实直答（天气）
+耗时：841ms  条目：1
+  [1] 广州后天天气（Open-Meteo）  <api.open-meteo.com> score=195
+      当前 小雨，14.9℃；今天（2026-12-25）：小雨 10.5~15.4℃，降水概率 86%；明天（2026-12-26）：大部晴朗 6.8~13.3℃，降水概率 0%；后天（2026-12-27）：晴 4.5~13.4℃，降水概率 0%。数据来自 Open-Meteo（open-meteo.
+
+===== [天气明天] 明天北京会下雨吗
+路由：事实直答（天气）
+耗时：3832ms  条目：1
+  [1] 北京明天天气（Open-Meteo）  <api.open-meteo.com> score=189
+      当前 阴，-2.8℃；今天（2026-12-25）：阴 -9.5~-1.5℃，降水概率 0%；明天（2026-12-26）：晴 -12.2~-2.1℃，降水概率 0%。数据来自 Open-Meteo（open-meteo.com）。
+
+===== [新闻] 今天有什么科技新闻
+路由：完整检索
+耗时：741ms  条目：6
+  [1] 高架飙车 189km/h？一男子为博流量使用 AI 合成视频被查  <ithome.com> score=78
+      今天 00:17 IT之家 12 月 25 日消息，据央视新闻报道，近日，江苏淮安交警接到线索，一段“车辆在江苏淮安高架快速路上飙车”的视频，正在网络平台传播。接到举报后，民警立即对该视频开展研判核查。 经查，这段内容是视频发布者鲁某为博取网络流量，使用 AI 软件合成伪造的， 其虚构了在淮安高架快
+  [2] 华为计算：潞晨科技 Colossal-AI 基于昇腾打通世界模型训练到评测全链路  <ithome.com> score=78
+      2026-12-24 IT之家 12 月 24 日消息，据华为计算官方公众号消息，潞晨科技联合昇腾发布基于 Colossal-AI 的物理 AI 高效训练解决方案，实现了国内算力平台上从世界模型适配、分布式训练、算子优化、精度验证到闭环仿真评测的 全链路打通 。 据介绍， 该方案已支持 Cosmos
+  [3] 联想高管反驳 AI 时代“大睡理论”：终身学习可能是我们最后的一个技能  <ithome.com> score=78
+      2026-12-24 IT之家 12 月 24 日消息，“AI 负责卷，人负责睡。”最近，这套被称作“大睡理论”的说法走红网络。 关于“大模型几个月就换代，今天学会的操作下次更新可能作废，不如养好身体等更强的模型。个人如此，企业能否也躺平观望？”据第一财经报道，联想集团副总裁、联想中国首席战略官阿不
+  [4] 用废塑料制作蛋白棒？MIT 用细菌将塑料废弃物转化为维生素和牛肉蛋白  <ithome.com> score=78
+      2026-12-24 IT之家 12 月 24 日消息，麻省理工学院（MIT）科研人员开发出一种利用塑料废弃物生产营养物质的新方法。 他们通过基因工程改造土壤细菌，使其将塑料废物衍生化合物转化为核黄素、β-胡萝卜素和牛源蛋白，并以此制作出蛋白棒原型。 相关研究于当地时间 12 月 24 日发表于《N
+  [5] Epic 圣诞喜加一：原价 165 元《星之海：日落版》游戏免费领  <ithome.com> score=64
+      今天 00:05 IT之家 12 月 25 日消息，Epic 官方宣布，2026 年圣诞夜神秘免费游戏为 《星之海：日落版》（Sea of Stars: Sunset Edition） 。 玩家可在 12 月 26 日 00:00 前领取。这也是 Epic 圣诞假期 16 连送的第九款游戏。 该作于
+  提示：DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过）
+
+===== [GitHub] GitHub 上 llama.cpp 最新版本是多少
+路由：完整检索
+耗时：5778ms  条目：6
+  [1] ggml-org/llama.cpp · LLM inference in C/C++  <github.com> score=341
+      LLM inference in C/C++ ★ 140512 · C++ · 更新 2026-12-24T16:24:34Z
+  [2] ggml-org/llama.cpp 最新版本 v1.2.0  <github.com> score=340
+      发布：v1.2.0 ## Overview llama.cpp v1.2.0 adds clef-2, Cohere Transcribe 2.0, NVIDIA Nemotron 3.5 Decision 8B BF16 and DSpark drafts for Spark 2.5, renam
+  [3] ikawrakow/ik_llama.cpp 最新版本 t0002  <github.com> score=162
+      最新发布标签：t0002（从 GitHub 发布页读取，接口限流时走这条路）
+  [4] ikawrakow/ik_llama.cpp · llama.cpp fork with additional SOTA quant  <github.com> score=159
+      llama.cpp fork with additional SOTA quants and improved performance ★ 3646 · C++ · 更新 2026-12-24T05:45:11Z
+  [5] AtomicBot-ai/atomic-agent 最新版本 v0.12.0  <github.com> score=159
+      发布：v0.12.0 <!-- atomic-agent-update-policy: {"minimum":null,"broken":["0.3.0","0.3.1","0.3.2","0.3.3","0.3.4","0.3.5","0.3.6","0.3.7","0.5.0","0.5.1",
+  提示：DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过）
+
+===== [代码] 写个 Node 脚本读取目录下所有文件名
+路由：完整检索
+耗时：3373ms  条目：4
+  [1] Node.js 中文网 — 下载 Node.js®  <nodejs.cn> score=99
+      Node.js 包含 npm (10.9.0)。 阅读此版本的 变更日志. 了解如何 验证签名的 SHASUMS. 查看 每日 预构建二进制文件、所有 版本 预构建二进制文件、或其他平台的 非官方构建。
+  [2] 下载 Node.js®  <nodejs.cn> score=98
+      如果使用 .zip 或 .7z 压缩包进行系统范围安装，请将 Node.js 解压到不受信任用户无法写入的目录。 请勿让安装目录保留允许其他已认证用户在该目录创建或修改文件的权限。 正在寻找 Node.js 源代码？ 下载已签名的 Node.js 源代码 压缩包。
+  [3] Node.js 中文网 — 下载 Node.js®  <nodejs.cn> score=98
+      Node.js 包含 npm (10.9.0)。 阅读此版本的 变更日志. . 了解如何 验证签名的 SHASUMS 查看所有可用的 Node.js 下载选项 了解 Node.js 版本
+  [4] Node.js — 在任何地方运行 JavaScript - Node.js 运行环境  <node.org.cn> score=85
+      Node.js® 是一个免费、开源、跨平台的 JavaScript 运行时环境，允许开发者创建服务器、Web 应用、命令行工具和脚本。 下载 Node.js (LTS) 下载 Node.js (LTS) 下载 Node.js v20.12.11，提供长期支持。 Node.js 也可以通过 包管理器 
+  提示：DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过） | DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过）

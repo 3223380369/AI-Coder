@@ -1,0 +1,15 @@
+【一手优先】15 秒，拿到 4 条
+   1. https://github.com/ggml-org/llama.cpp
+   2. https://github.com/ikawrakow/ik_llama.cpp
+   3. https://github.com/go-skynet/go-llama.cpp
+   4. https://github.com/keldenl/gpt-llama.cpp
+   提示：DuckDuckGo：This operation was aborted；通道回来的内容与问题对不上，已整批剔除：bing；已剔除跑题结果 5 条
+【不限来源】5 秒，拿到 6 条
+   1. https://github.com/ggml-org/llama.cpp
+   2. [转述站] https://blog.csdn.net/gitblog_07748/article/details/148525355?ops_request_misc=elastic_search_misc&request_id=6bd0e99b5c4f4d01a66fcada9d160cee&biz_id=0
+   3. [转述站] https://blog.csdn.net/weixin_27734811/article/details/166311343?ops_request_misc=elastic_search_misc&request_id=6bd0e99b5c4f4d01a66fcada9d160cee&biz_id=0
+   4. https://github.com/ikawrakow/ik_llama.cpp
+   5. [转述站] https://juejin.cn/post/7622865725825990710
+   6. [转述站] https://juejin.cn/post/7678253285121540123
+   提示：DuckDuckGo：This operation was aborted（最近刚失败过，本轮跳过）；通道回来的内容与问题对不上，已整批剔除：bing；已剔除跑题结果 5 条
+明细已存 D:/codeagent/build/research-compare.json

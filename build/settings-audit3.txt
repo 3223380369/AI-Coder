@@ -1,0 +1,92 @@
+=== 被写入过（=设置项）的键 87 个：业务真用到 50，无业务消费 37 ===
+
+=== 没有业务消费 ===
+  allow_attach               写=SettingsAudioPage.java
+  allow_write                写=SettingsImagePage.java,SettingsWebPage.java
+  asr_model_path             写=MainActivity.java,SettingsAudioPage.java,SettingsModelMgrPage.java
+  audio_mmproj_path          写=MainActivity.java,SettingsAudioPage.java,SettingsModelMgrPage.java
+  audio_native               写=SettingsAudioPage.java
+  auto_tune                  写=SettingsWebPage.java
+  ddg_ok                     写=BrowserController.java
+  duplex_burst_x10           写=SettingsAudioPage.java
+  duplex_on                  写=SettingsAudioPage.java
+  duplex_trigger_ms          写=SettingsAudioPage.java
+  engine                     写=MainActivity.java,SettingsWebPage.java
+  max_results                写=SettingsWebPage.java
+  max_steps                  写=SettingsWebPage.java
+  mode                       写=MainActivity.java,SettingsModelPage.java
+  no_think                   写=SettingsModelPage.java
+  proxy                      写=SettingsWebPage.java
+  purify                     写=SettingsWebPage.java
+  purify_strict              写=SettingsWebPage.java
+  rs_budget                  写=SettingsWebPage.java
+  rs_drill                   写=SettingsWebPage.java
+  rs_first                   写=SettingsWebPage.java
+  rs_rounds                  写=SettingsWebPage.java
+  rs_segs                    写=SettingsWebPage.java
+  rs_timeout                 写=SettingsWebPage.java
+  sb_base_url                写=SettingsEnvPage.java
+  sub_coder_path             写=SettingsSubPage.java
+  sub_planner_path           写=SettingsSubPage.java
+  sub_reader_path            写=SettingsSubPage.java
+  sub_vision_path            写=SettingsSubPage.java
+  tool_render_on             写=SettingsImagePage.java
+  tool_say_on                写=SettingsImagePage.java
+  tts_max_chars              写=SettingsAudioPage.java
+  tts_on                     写=SettingsAudioPage.java
+  tuned_once                 写=MainActivity.java
+  voice_handsfree_on         写=SettingsAudioPage.java
+  voice_level                写=SettingsAudioPage.java
+  voice_silence_ms           写=SettingsAudioPage.java
+
+=== 有业务消费 ===
+  asr_lang                   -> AgentProbe.java
+  asr_on                     -> AgentProbe.java
+  dedup_min                  -> Tuning.java
+  gen_timeout                -> Tuning.java
+  http_lan                   -> LocalApi.java
+  http_on                    -> LocalApi.java
+  http_port                  -> LocalApi.java
+  http_token                 -> HttpServer.java,LocalApi.java
+  idle_min                   -> HttpServer.java
+  idle_unload                -> HttpServer.java
+  image_api_base             -> ImageGen.java
+  image_api_key              -> ImageGen.java
+  image_engine               -> ImageGen.java
+  image_gen_on               -> ImageGen.java
+  image_h                    -> ImageGen.java,ImageLocal.java
+  image_local_model          -> ImageLocal.java
+  image_local_negative       -> ImageLocal.java
+  image_local_sampler        -> ImageLocal.java
+  image_local_seed           -> ImageLocal.java
+  image_local_steps          -> ImageLocal.java
+  image_local_threads        -> ImageLocal.java
+  image_local_timeout        -> ImageLocal.java
+  image_local_vae            -> ImageLocal.java
+  image_w                    -> ImageGen.java,ImageLocal.java
+  kb_on                      -> Agent.java
+  kb_top                     -> Agent.java
+  max_tokens                 -> Agent.java,Research.java,Tuning.java
+  mem_long_cap               -> Memory.java
+  mem_on                     -> Agent.java,Memory.java
+  mem_short_cap              -> Memory.java
+  mem_short_days             -> Memory.java
+  mem_top                    -> Agent.java
+  mmproj_path                -> ModelCheck.java
+  model_path                 -> Agent.java
+  n_ctx                      -> Agent.java,LocalApi.java,ModelCheck.java,Research.java,Tuning.java
+  remote_base                -> Agent.java
+  remote_key                 -> Agent.java
+  remote_model               -> Agent.java
+  rs_cache_min               -> Agent.java
+  rs_calls                   -> Tuning.java
+  sb_root                    -> Sandbox.java
+  searx_base                 -> BrowserController.java
+  seed                       -> Agent.java,AgentProbe.java,LocalApi.java
+  sub_                       -> ModelPool.java
+  sub_ctx                    -> AgentProbe.java,ModelPool.java
+  subagent_on                -> ModelPool.java
+  sys_extra                  -> Prompt.java
+  threads                    -> Agent.java,AgentProbe.java,Embed.java,LocalApi.java,ModelCheck.java,ModelPool.java,Tuning.java
+  vid_frames                 -> AgentProbe.java
+  vision_on                  -> ModelCheck.java

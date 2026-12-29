@@ -1,0 +1,227 @@
+=== 手动研究 Sat Dec 26 16:27:18 GMT+08:00 2026 ===
+[1/6 规划] 类型=fact，锚词=[llama, cpp]，需要版本=true，需要日期=false
+    初始检索式：llama.cpp release
+    初始检索式：llama.cpp release github release
+    来源口径：一手优先
+    一手源：GitHub Release 命中 https://github.com/ollama/ollama/releases/tag/v0.40.26
+[2/6 第1轮 检索] [llama.cpp release, llama.cpp release github release]
+    官方直链入池：https://github.com/ggml-org/llama.cpp/releases
+  [bingrss] llama.cpp release → 原始 10 条，闸门淘汰 0 条，累计候选 11
+    [bingrss] 用时 308ms
+  [bing2] llama.cpp release → 原始 9 条，闸门淘汰 0 条，累计候选 11
+    [bing2] 用时 345ms
+  [bing] llama.cpp release → 原始 9 条，闸门淘汰 0 条，累计候选 11
+    [bing] 用时 367ms
+  [bing] llama.cpp release github release → 原始 9 条，闸门淘汰 0 条，累计候选 11
+    [bing] 用时 207ms
+  [bing2] llama.cpp release github release → 原始 9 条，闸门淘汰 0 条，累计候选 11
+    [bing2] 用时 186ms
+  [bingrss] llama.cpp release github release → 原始 10 条，闸门淘汰 0 条，累计候选 11
+    [bingrss] 用时 139ms
+  [github] llama.cpp release → 原始 8 条，闸门淘汰 0 条，累计候选 19
+    [github] 用时 633ms
+  [github] llama.cpp release github release → 原始 8 条，闸门淘汰 0 条，累计候选 26
+    [github] 用时 565ms
+  [githubrel] llama.cpp release → 原始 2 条，闸门淘汰 0 条，累计候选 28
+    [githubrel] 用时 1273ms
+  [githubrel] llama.cpp release github release → 原始 0 条，闸门淘汰 0 条，累计候选 28
+    [githubrel] 用时 1607ms
+  [ddg] llama.cpp release → 原始 0 条，闸门淘汰 0 条，累计候选 28
+    [ddg] 用时 30104ms
+  [ddg] llama.cpp release github release → 原始 0 条，闸门淘汰 0 条，累计候选 28
+    [ddg] 用时 30034ms
+    [并行] 12 路同时发出，有结果 9 路 / 共 74 条，落池后累计 28，总耗时 30936ms
+    并行新增 28 条，用时 30936ms
+    网络熔断：1 个站点在当前网络下不可达（SSL/超时），5 分钟内跳过；输入 netdiag 可看逐站通断
+    本轮新增候选 URL 28，累计 28
+    来源口径：一手优先，不抓社区转述站 4 条
+    抓页 https://github.com/ggml-org/llama.cpp/releases [桌面UA 22521] 原始 22521/杂质 79 → 取 原版 22521 字
+    抓页 https://llama.app [缓存 5378] 原始 5378/杂质 0 → 取 原版 5378 字
+    抓页 https://www.llama-cn.com [缓存 1589] 原始 1589/杂质 55 → 取 原版 1589 字
+    抓页 https://github.com/ggml-org/llama.cpp [桌面UA 7471] 原始 7471/杂质 145 → 取 原版 7471 字
+    抓页 https://ollama.com [缓存 2980] 原始 2980/杂质 0 → 取 原版 2980 字
+    抓页 https://github.com/LlamaChinese/Llama-Chinese [桌面UA 20624] 原始 20624/杂质 381 → 取 原版 20624 字
+    并发抓页 6 页，成功 6，WebView 兜底 0，耗时 3235ms
+    站内深挖：发现 4 条下一层链接，新增 3 条，累计 31
+    来源口径：一手优先，不抓社区转述站 4 条
+    抓页 https://llama.online/zh [桌面UA 7108] 原始 7108/杂质 36 → 取 原版 7108 字
+    抓页 https://github.com/jegly/OfflineLLM [桌面UA 13534] 原始 13534/杂质 145 → 取 原版 13534 字
+    抓页 https://github.com/Makdok/llama.cpp-inkling2-amd [桌面UA 15489] 原始 15489/杂质 145 → 取 原版 15489 字
+    并发抓页 3 页，成功 3，WebView 兜底 0，耗时 6654ms
+    段落 保留 55，丢弃表格/导航 1 ← https://github.com/ggml-org/llama.cpp/releases
+    段落 保留 15，丢弃表格/导航 0 ← https://llama.app
+    段落 保留 4，丢弃表格/导航 0 ← https://www.llama-cn.com
+    段落 保留 15，丢弃表格/导航 1 ← https://github.com/ggml-org/llama.cpp
+    段落 保留 8，丢弃表格/导航 0 ← https://ollama.com
+    段落 保留 50，丢弃表格/导航 1 ← https://github.com/LlamaChinese/Llama-Chinese
+    段落 保留 16，丢弃表格/导航 0 ← https://llama.online/zh
+    段落 保留 31，丢弃表格/导航 2 ← https://github.com/jegly/OfflineLLM
+    段落 保留 29，丢弃表格/导航 2 ← https://github.com/Makdok/llama.cpp-inkling2-amd
+    相关性闸门：剔除跑题段落 171 段，剩 53
+    向量重排：跳过（没有找到向量模型（把 bge-small-zh 的 gguf 放进 models 目录即可启用语义重排））
+[3/6 打分] 候选段落 53，覆盖度 100%
+[4/6 判定] 覆盖度达标，进入选段
+    来源口径：一手优先，剔除转述站段落 1 段（正规来源 3 站）
+    MMR 选段：入包 6，重复淘汰 0（仅字面 0.90），因预算/低分丢弃 0，共 2631 字
+[6/6 结果] 证据 6 段，来自 1 个站点，覆盖度 100%，总耗时 42965ms
+
+[卸载核对] /data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 984MB → 323MB（还回 661MB）
+[空闲卸载] idle=303s
+[会话] 恢复会话 smy41q1j5：7 条
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[提示词] 3297 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：>user\n你好<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n
+[会话] 恢复会话 smy41q1j5：8 条
+[会话] 恢复会话 smy41q1j5：8 条
+[会话] 恢复会话 smy41q1j5：8 条
+[去重] 重复提问命中（你好）：已要求本轮重新核实
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[提示词] 3485 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：次未重新核实」。<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n
+[卸载核对] /data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3-4B-Instruct-2507-Q4_K_M.gguf：常驻 4080MB → 299MB（还回 3781MB）
+[空闲卸载] idle=303s
+[会话] 恢复会话 smy41q1j5：11 条
+[会话] 恢复会话 smy41q1j5：11 条
+[会话] 恢复会话 smy41q1j5：11 条
+[会话] 恢复会话 smy41q1j5：11 条
+[会话] 新建 smy473vr2
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[提示词] 2154 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n
+[提示词] 2188 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：r\nCnihao<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n
+[会话] 恢复会话 smy473vr2：2 条
+[会话] 新建 smy47gl0q
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[提示词] 2157 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：er\nnihao<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n
+[会话] 恢复会话 smy47gl0q：1 条
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[提示词] 2196 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：shuoyiju<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n
+[会话] 恢复会话 smy47gl0q：2 条
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[提示词] 2218 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：m_start|>user\nnishengshenme<|im_end|>\n<|im_start|>assistant\n
+[卸载核对] /data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3-4B-Instruct-2507-Q4_K_M.gguf：常驻 4070MB → 288MB（还回 3782MB）
+[空闲卸载] idle=303s
+[会话] 恢复会话 smy47gl0q：4 条
+[会话] 恢复会话 smy47gl0q：4 条
+[会话] 恢复会话 smy47gl0q：4 条
+[会话] 恢复会话 smy47gl0q：4 条
+[会话] 恢复会话 smy47gl0q：4 条
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[提示词] 2487 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：d|>\n<|im_start|>user\nhellol<|im_end|>\n<|im_start|>assistant\n
+[会话] 恢复会话 smy47gl0q：5 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[记忆] 注入 1 条 / 127 字（配额 120）
+[提示词] 2685 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：I 码匠助手，必须遵循以下规则： - *\n…（已截断）<|im_end|>\n<|im_start|>assistant\n
+[会话] 恢复会话 smy47gl0q：7 条
+[去重] 重复提问命中（hello）：已要求本轮重新核实
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[gguf] Qwen3.5-0.8B-Q4_K_M.gguf 头解析 3423ms
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[记忆] 注入 1 条 / 127 字（配额 120）
+[提示词] 3330 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：I 码匠助手，必须遵循以下规则： - *\n…（已截断）<|im_end|>\n<|im_start|>assistant\n
+[会话] 恢复会话 smy47gl0q：10 条
+[去重] 重复提问命中（hello）：已要求本轮重新核实
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[记忆] 注入 1 条 / 127 字（配额 120）
+[提示词] 4084 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：I 码匠助手，必须遵循以下规则： - *\n…（已截断）<|im_end|>\n<|im_start|>assistant\n
+[会话] 恢复会话 smy47gl0q：13 条
+[去重] 重复提问命中（hello）：已要求本轮重新核实
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[记忆] 注入 1 条 / 127 字（配额 120）
+[提示词] 4691 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：I 码匠助手，必须遵循以下规则： - *\n…（已截断）<|im_end|>\n<|im_start|>assistant\n
+[会话] 恢复会话 smy47gl0q：16 条
+[会话] 恢复会话 smy47gl0q：16 条
+[去重] 重复提问命中（hello）：已要求本轮重新核实
+[模型] 36 层 · KV 8 头 · 头维 128 · 2560 维 · 原生上限 262144 · 权重 2375MB · KV 76KB/token
+[gguf] Qwen3-4B-Instruct-2507-Q4_K_M.gguf 头解析 2230ms
+[内存预估] 全注意力 36 层 · KV 76KB/token（含滑窗与线性层修正）
+[模板] 4051 字符，识别为 chatml：{%- if tools %}\n    {{- '<|im_start|>system\n' }}\n    {%- if messages[0].role == 'system' %}\n        {{- messages[0].content + '\n\n' }}\n    {%- endif %}\n    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}\n    {%- for tool in tools %}\n        {{- "\n" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <funct
+[记忆] 注入 1 条 / 127 字（配额 120）
+[提示词] 5314 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：I 码匠助手，必须遵循以下规则： - *\n…（已截断）<|im_end|>\n<|im_start|>assistant\n
+[前台服务] 开始（任务进行中）
+[会话] 恢复会话 smy47gl0q：18 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[提示词] 4817 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：im_start|>user\nni /no_think<|im_end|>\n<|im_start|>assistant\n
+[会话] 恢复会话 smy47gl0q：20 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：20 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：20 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[提示词] 4795 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：im_start|>user\nhi /no_think<|im_end|>\n<|im_start|>assistant\n
+[卸载核对] /data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 903MB → 311MB（还回 592MB）
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[卸载核对] /data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 903MB → 313MB（还回 590MB）
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：22 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：22 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：22 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：22 条
+[会话] 恢复会话 smy47gl0q：22 条
+[会话] 恢复会话 smy47gl0q：22 条
+[会话] 恢复会话 smy47gl0q：22 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[提示词] 5037 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：|im_start|>user\nh /no_think<|im_end|>\n<|im_start|>assistant\n
+[卸载核对] /data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 917MB → 325MB（还回 592MB）
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[提示词] 4925 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：say about caching /no_think<|im_end|>\n<|im_start|>assistant\n
+[gguf] Qwen3.5-0.8B-Q4_K_M.gguf 头解析 4899ms
+[gguf] Qwen3-4B-Instruct-2507-Q4_K_M.gguf 头解析 2359ms
+[gguf] switch-test.gguf 头解析 3551ms
+[卸载核对] /data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 920MB → 325MB（还回 595MB）
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[提示词] 4793 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：im_start|>user\nhi /no_think<|im_end|>\n<|im_start|>assistant\n
+[gguf] Qwen3.5-0.8B-Q4_K_M.gguf 头解析 4680ms
+[卸载核对] /storage/emulated/0/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 929MB → 334MB（还回 595MB）
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：28 条
+[去重] 重复提问命中（hi）：已要求本轮重新核实
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[提示词] 4737 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：1:25:53，本次未重新核实」。 /no_think<|im_end|>\n<|im_start|>assistant\n
+[卸载闸门] 有任务在跑，跳过本次卸载（配置已改，下一条消息换模型）
+[去重] 重复提问命中（hi）：已要求本轮重新核实
+[卸载核对] /data/user/0/com.codeagent.local/files/models/switch-test.gguf：常驻 914MB → 323MB（还回 591MB）
+[模型切换] 已加载 /data/user/0/com.codeagent.local/files/models/switch-test.gguf → 配置 /storage/emulated/0/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf，重载
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[模板] 7816 字符，识别为 chatml：{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count
+[提示词] 5082 字 | 头：<|im_start|>system\n你是「AI 码匠」，跑在安卓手机本地的编程助手：能写代码、读写用户手机里的工作区文件、通过内置浏览器联网搜索并阅读网页。\n\n工作区文件：\n-  | 尾：1:34:47，本次未重新核实」。 /no_think<|im_end|>\n<|im_start|>assistant\n
+[卸载核对] /storage/emulated/0/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 921MB → 326MB（还回 595MB）
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[会话] 恢复会话 smy47gl0q：34 条
+[模型] 24 层 · KV 2 头 · 头维 256 · 1024 维 · 原生上限 262144 · 权重 497MB · KV 25KB/token
+[内存预估] 全注意力 6 层 · 线性/状态 18 层（不存 KV） · KV 6KB/token（含滑窗与线性层修正）
+[卸载核对] /storage/emulated/0/Download/gguf/Qwen3.5-0.8B-Q4_K_M.gguf：常驻 893MB → 307MB（还回 586MB）

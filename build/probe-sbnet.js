@@ -1,0 +1,11 @@
+const sb=require('D:/codeagent/pc/core/sandbox.js');
+const ws='D:/codeagent/build/sbnet';
+const base={sandboxBlockNetwork:true,sandboxNetworkAsk:true};
+const a=sb.guard(sb.resolveInside(ws,'x'), 'curl https://example.com/a.zip', base, {});
+const b=sb.guard(sb.resolveInside(ws,'x'), 'curl https://example.com/a.zip', {sandboxBlockNetwork:true,sandboxNetworkAsk:true}, {networkApproved:true});
+const c=sb.guard(sb.resolveInside(ws,'x'), 'curl https://example.com/a.zip', {sandboxBlockNetwork:true,sandboxNetworkAsk:false}, {});
+const d=sb.guard(sb.resolveInside(ws,'x'), 'npm install lodash', {sandboxBlockNetwork:true,sandboxNetworkAsk:false}, {});
+console.log('先问模式：'+(a.ok?'放行':(a.needsNetworkApproval?'提示要你确认':'直接拦：'+a.error)));
+console.log('先问模式但已确认：'+(b.ok?'放行':'拦下：'+String(b.error).slice(0,40)));
+console.log('直接拦死模式（已确认也拦）：'+(c.ok?'放行':'拦下：'+String(c.error).slice(0,24)));
+console.log('安装命令同样拦：'+(d.ok?'放行':'拦下：'+String(d.error).slice(0,24)));

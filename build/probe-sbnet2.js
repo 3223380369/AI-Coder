@@ -1,0 +1,13 @@
+const sb=require('D:/codeagent/pc/core/sandbox.js');
+const root='D:/codeagent/build/sbnet';
+const cmd='curl https://example.com/a.zip';
+const a=sb.guard(cmd, root, {sandboxBlockNetwork:true,sandboxNetworkAsk:true}, {});
+const b=sb.guard(cmd, root, {sandboxBlockNetwork:true,sandboxNetworkAsk:true}, {networkApproved:true});
+const c=sb.guard(cmd, root, {sandboxBlockNetwork:true,sandboxNetworkAsk:false}, {});
+const d=sb.guard('npm install lodash', root, {sandboxBlockNetwork:true,sandboxNetworkAsk:false}, {});
+const e=sb.guard(cmd, root, {sandboxBlockNetwork:false}, {});
+console.log('先问：'+(a.needsNetworkApproval?'提示要你确认':'其它：'+(a.ok?'放行':a.error)));
+console.log('先问且已确认：'+(b.ok?'放行':'拦下：'+String(b.error).slice(0,20)));
+console.log('改成直接拦死：'+(c.ok?'放行':'拦下：'+String(c.error).slice(0,26)));
+console.log('安装类命令：'+(d.ok?'放行':'拦下：'+String(d.error).slice(0,26)));
+console.log('总开关关掉：'+(e.ok?'放行':'拦下：'+String(e.error).slice(0,26)));

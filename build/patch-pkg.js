@@ -1,0 +1,10 @@
+const fs = require('fs');
+const p = 'D:/codeagent/pc/package.json';
+let t = fs.readFileSync(p, 'utf8');
+t = t.replace(/"test": "node test\/scenarios\.test\.js[^"]*",/, '"test": "node test/run-all.js",');
+if (!/"gate":/.test(t)) t = t.replace(/("pack": "electron-builder --dir")/, '$1,\n    "gate": "node regression/gate.js"');
+fs.writeFileSync(p, t, 'utf8');
+const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+console.log('test =', j.scripts.test);
+console.log('gate =', j.scripts.gate);
+console.log('version =', j.version);

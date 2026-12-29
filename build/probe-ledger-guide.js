@@ -1,0 +1,21 @@
+const dg=require('D:/codeagent/pc/core/design-guide.js');
+const tl=require('D:/codeagent/pc/core/task-ledger.js');
+const sk=require('D:/codeagent/pc/core/skill-pack.js');
+const text='帮我做一个登录页面的界面，深色风格';
+console.log('设计规范 开+深色 → '+dg.block({designGuideEnabled:true,designGuideStyle:'dark'},text).length+' 字');
+console.log('设计规范 关 → '+dg.block({designGuideEnabled:false,designGuideStyle:'dark'},text).length+' 字');
+const l= dg.block({designGuideEnabled:true,designGuideStyle:'light'},text);
+console.log('浅色版与深色版不同：'+(dg.block({designGuideEnabled:true,designGuideStyle:'dark'},text)!==l));
+console.log('不是界面任务时 → '+dg.block({designGuideEnabled:true},'帮我写个排序算法').length+' 字');
+const ws='D:/codeagent/build/ledgertest';
+require('fs').rmSync(ws,{recursive:true,force:true});require('fs').mkdirSync(ws,{recursive:true});
+(async()=>{
+ const c=await tl.create({goal:'测试台账提示',plan:[{text:'第一步'},{text:'第二步'}],acceptance:[{text:'跑通'}]},{workspace:ws,settings:{taskLedgerDir:''}});
+ console.log('建台账：'+(c&&c.ok?'成功':'失败 '+JSON.stringify(c).slice(0,80)));
+ const on=tl.promptBlock({taskLedgerEnabled:true,taskLedgerInjectChars:6000,taskLedgerDir:''},ws);
+ const off=tl.promptBlock({taskLedgerEnabled:false,taskLedgerInjectChars:6000,taskLedgerDir:''},ws);
+ const small=tl.promptBlock({taskLedgerEnabled:true,taskLedgerInjectChars:500,taskLedgerDir:''},ws);
+ console.log('台账提示 开 → '+on.length+' 字；关 → '+off.length+' 字；限制 500 字 → '+small.length+' 字');
+ const items=await sk.list();
+ console.log('本机已装技能包数量：'+items.length);
+})();

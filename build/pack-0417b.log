@@ -1,0 +1,9 @@
+  • electron-builder  version=26.18.0 os=10.0.19045
+  ⨯ ENOENT: no such file or directory, open 'D:\codeagent\pc\.directories.output=dist-new'  failedTask=build stackTrace=Error: ENOENT: no such file or directory, open 'D:\codeagent\pc\.directories.output=dist-new'
+    at open (node:internal/fs/promises:639:25)
+    at Object.readFile (node:internal/fs/promises:1252:14)
+    at readConfig (D:\codeagent\pc\node_modules\app-builder-lib\src\util\config\load.ts:19:16)
+    at getConfig (D:\codeagent\pc\node_modules\app-builder-lib\src\util\config\config.ts:43:34)
+    at Packager.validateConfig (D:\codeagent\pc\node_modules\app-builder-lib\src\packager.ts:376:27)
+    at Packager.build (D:\codeagent\pc\node_modules\app-builder-lib\src\packager.ts:407:5)
+    at executeFinally (D:\codeagent\pc\node_modules\builder-util\src\promise.ts:12:14)

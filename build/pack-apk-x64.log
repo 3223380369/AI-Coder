@@ -1,0 +1,97 @@
+== native llama.cpp ==
+-- llama.cpp version: 1.1.1-dev
+CMAKE_BUILD_TYPE=Release
+fatal: not a git repository (or any of the parent directories): .git
+fatal: not a git repository (or any of the parent directories): .git
+-- Setting GGML_NATIVE_DEFAULT to OFF
+-- CMAKE_SYSTEM_PROCESSOR: aarch64
+-- GGML_SYSTEM_ARCH: ARM
+-- Including CPU backend
+-- ARM detected
+-- Checking for ARM features using flags:
+--   -march=armv8.2-a+dotprod+fp16
+-- Adding CPU backend variant ggml-cpu: -march=armv8.2-a+dotprod+fp16 
+-- ggml version: 1.2.0
+-- ggml commit:  unknown
+-- Configuring done
+-- Generating done
+-- Build files have been written to: D:/codeagent/build/native
+[1/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o
+FAILED: llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o 
+D:\codeagent\sdk\ndk\27.2.12479018\toolchains\llvm\prebuilt\windows-x86_64\bin\clang++.exe --target=x86_64-none-linux-android24 --sysroot=D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot -DGGML_SCHED_MAX_COPIES=4 -DGGML_USE_CPU_REPACK -DGGML_USE_LLAMAFILE -D_GNU_SOURCE -D_XOPEN_SOURCE=600 -ID:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/.. -ID:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/. -ID:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu -ID:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/../include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -fPIC -Xclang -fno-pch-timestamp -Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wunreachable-code-break -Wunreachable-code-return -Wmissing-prototypes -Wextra-semi -march=armv8.2-a+dotprod+fp16 -std=gnu++17 -MD -MT llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o -MF llama.cpp\ggml\src\CMakeFiles\ggml-cpu.dir\ggml-cpu\ggml-cpu.cpp.o.d -o llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o -c D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/ggml-cpu.cpp
+error: unknown target CPU 'armv8.2-a+dotprod+fp16'
+note: valid target CPU values are: nocona, core2, penryn, bonnell, atom, silvermont, slm, goldmont, goldmont-plus, tremont, nehalem, corei7, westmere, sandybridge, corei7-avx, ivybridge, core-avx-i, haswell, core-avx2, broadwell, skylake, skylake-avx512, skx, cascadelake, cooperlake, cannonlake, icelake-client, rocketlake, icelake-server, tigerlake, sapphirerapids, alderlake, raptorlake, meteorlake, arrowlake, arrowlake-s, lunarlake, gracemont, pantherlake, sierraforest, grandridge, graniterapids, graniterapids-d, emeraldrapids, clearwaterforest, knl, knm, k8, athlon64, athlon-fx, opteron, k8-sse3, athlon64-sse3, opteron-sse3, amdfam10, barcelona, btver1, btver2, bdver1, bdver2, bdver3, bdver4, znver1, znver2, znver3, znver4, x86-64, x86-64-v2, x86-64-v3, x86-64-v4
+[2/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-alloc.c.o
+[3/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml.c.o
+[4/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-threading.cpp.o
+[5/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml.cpp.o
+[6/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o
+[7/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-quants.c.o
+[8/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-opt.cpp.o
+[9/98] Building CXX object CMakeFiles/llamajni.dir/llama_jni.cpp.o
+D:/codeagent/proj/jni/llama_jni.cpp:91:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+   91 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:982:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  982 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:100:14: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+  100 |     int rc = llama_decode(e->ctx, b);
+      |              ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:1015:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1015 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:101:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+  101 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:989:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  989 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:992:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+  992 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:982:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  982 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1003:9: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+ 1003 |     if (llama_decode(e->ctx, b) != 0) {
+      |         ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:1015:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1015 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1031:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+ 1031 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:989:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  989 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+6 warnings generated.
+[10/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend.cpp.o
+[11/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend-meta.cpp.o
+[12/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/gguf.cpp.o
+ninja: build stopped: subcommand failed.
+cmake build failed: llama.cpp
+At D:\codeagent\build.ps1:95 char:30
++   if ($LASTEXITCODE -ne 0) { throw "cmake build failed: $Name" }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (cmake build failed: llama.cpp:String) [], RuntimeException
+    + FullyQualifiedErrorId : cmake build failed: llama.cpp
+ 
