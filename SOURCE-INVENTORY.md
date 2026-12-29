@@ -1,10 +1,10 @@
 # 仓库入库清单（口径：除模型权重外全部进仓库）
 
-- 更新时间：2026-12-29 13:50（UTC+8）
+- 更新时间：2026-12-29 16:45（UTC+8）
 - 远端分支：`main`
-- 远端 commit：`06d1534d244bd410b0ce26c87323a19ce53dcf84`（本地 HEAD 与之完全一致）
-- 入库文件总数：**98,141**
-- GitHub 侧仓库体积（packed）：**1.90 GB**
+- 远端 commit：`1ae5c60501617d656374a626a7dc90aa39e02294`（本地 HEAD 与之完全一致，共 143 个提交）
+- 入库文件总数：**107,706**
+- GitHub 侧仓库体积（packed）：**3.37 GB**
 - 工程根：`D:\codeagent`；工作克隆：`E:\repo-full`
 
 ## 一、口径演进
@@ -86,3 +86,4 @@ $g = 'D:\codeagent\pc\runtime\tools\git\cmd\git.exe'
 ```
 
 API 侧：`GET /repos/3223380369/AI-Coder` 返回 `size≈1.90 GB`；`GET /git/trees/06d1534d...?recursive=1` 返回条目超 5 万后由 GitHub 标记 `truncated=true`（接口上限，非缺文件）。
+
