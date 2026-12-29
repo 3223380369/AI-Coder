@@ -1,0 +1,21 @@
+### 一、RSS 可用性（看能不能解析出条目 + 发布时间）
+IT之家: status=200 长度=187154 条目=60 首条时间=Thu, 24 Dec 2026 15:42:21 GMT 标题=联想高管反驳 AI 时代“大睡理论”：终身学习可能是我们最后的一个技能
+36氪: status=200 长度=25258 条目=0 首条时间= 标题=
+cnBeta: status=200 长度=42911 条目=0 首条时间= 标题=
+澎湃科技: status=200 长度=53990 条目=0 首条时间= 标题=
+少数派: status=200 长度=4007 条目=10 首条时间=Thu, 24 Dec 2026 17:30:00 +0800 标题=30 岁开始的养老计划，为了 80 岁还能独立拉屎
+
+### 二、GitHub 通道单独跑
+条目=0
+
+### 三、完整检索里 GitHub 通道到底有没有进来源
+条目=4
+  [1] src=bing GitHub Help: GitHub Documentation, AI Search & Sup <help.github.com> score=76
+  [2] src=bing 【2026最新方法】github国内镜像站，高速访问 <cloud.tencent.com> score=75
+  [3] src=so llama.cpp 发布 0.2.0 大版本, 速度提升 42% 还没有靠谱实测:真正重要的是它终于 <post.smzdm.com> score=66
+  [4] src=so llama.cpp github - 夸智网 <kuazhi.com> score=50
+提示：
+   - DuckDuckGo：This operation was aborted
+   - DuckDuckGo：This operation was aborted
+   - DuckDuckGo：This operation was aborted
+   - 已剔除跑题结果 1 条

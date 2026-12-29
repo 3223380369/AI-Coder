@@ -1,0 +1,14 @@
+
+--- 明天北京会下雨吗  城市解析="北京会" 天偏移=1
+   geocoding HTTP 200 命中=undefined
+
+--- 后天广州天气怎么样  城市解析="广州" 天偏移=2
+   geocoding HTTP 200 命中=广州
+
+--- 深圳天气怎么样  城市解析="深圳" 天偏移=0
+   geocoding HTTP 200 命中=深圳
+
+--- 纽约天气  城市解析="纽约" 天偏移=0
+   geocoding HTTP 200 命中=undefined
+
+GitHub API HTTP 200  {"total_count":14928,"incomplete_results":false,"items":[{"id":612354784,"node_id":"R_kgDOJH_K4A","name":"llama.cpp","full_name":"ggml-org/llama.cpp","private":false,"owner":{"login":"ggml-org","id":1

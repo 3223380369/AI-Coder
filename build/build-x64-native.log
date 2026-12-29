@@ -1,0 +1,153 @@
+[1/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-alloc.c.o
+[2/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-threading.cpp.o
+[3/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml.cpp.o
+[4/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o
+[5/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.c.o
+[6/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/hbm.cpp.o
+[7/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-opt.cpp.o
+[8/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml.c.o
+[9/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/traits.cpp.o
+[10/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o
+[11/98] Building CXX object CMakeFiles/llamajni.dir/llama_jni.cpp.o
+D:/codeagent/proj/jni/llama_jni.cpp:91:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+   91 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:982:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  982 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:100:14: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+  100 |     int rc = llama_decode(e->ctx, b);
+      |              ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:1015:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1015 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:101:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+  101 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:989:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  989 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:992:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+  992 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:982:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  982 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1003:9: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+ 1003 |     if (llama_decode(e->ctx, b) != 0) {
+      |         ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:1015:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1015 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1031:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+ 1031 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:989:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  989 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-master/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+6 warnings generated.
+[12/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[13/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-reg.cpp.o
+[14/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/amx.cpp.o
+[15/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/quants.c.o
+[16/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend.cpp.o
+[17/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/mmq.cpp.o
+[18/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o
+[19/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/x86/quants.c.o
+[20/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/tiled/tiled.cpp.o
+[21/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend-meta.cpp.o
+[22/98] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-quants.c.o
+[23/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[24/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/x86/repack.cpp.o
+[25/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/gguf.cpp.o
+[26/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o
+[27/98] Linking CXX static library llama.cpp\ggml\src\libggml-base.a
+[28/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_8_cxx.cxx.o
+[29/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-arch.cpp.o
+[30/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o
+[31/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/unary-ops.cpp.o
+[32/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_9_cxx.cxx.o
+[33/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_7_cxx.cxx.o
+[34/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_10_cxx.cxx.o
+[35/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_11_cxx.cxx.o
+[36/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_6_cxx.cxx.o
+[37/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-chat.cpp.o
+[38/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama.cpp.o
+[39/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-batch.cpp.o
+[40/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-adapter.cpp.o
+[41/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-impl.cpp.o
+[42/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-cparams.cpp.o
+[43/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_0_cxx.cxx.o
+[44/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_3_cxx.cxx.o
+[45/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_5_cxx.cxx.o
+[46/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-hparams.cpp.o
+[47/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_4_cxx.cxx.o
+[48/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-io.cpp.o
+[49/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_1_cxx.cxx.o
+[50/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_2_cxx.cxx.o
+[51/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa-iswa.cpp.o
+[52/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa.cpp.o
+[53/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-iswa.cpp.o
+[54/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-msa.cpp.o
+[55/98] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ops.cpp.o
+[56/98] Linking CXX static library llama.cpp\ggml\src\libggml-cpu.a
+[57/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-mmap.cpp.o
+[58/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-graph.cpp.o
+[59/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-context.cpp.o
+[60/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-grammar.cpp.o
+[61/98] Linking CXX static library llama.cpp\ggml\src\libggml.a
+[62/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model-saver.cpp.o
+[63/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory.cpp.o
+[64/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid.cpp.o
+[65/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-sampler.cpp.o
+[66/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsv4.cpp.o
+[67/98] Building C object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/sha256/sha256.c.o
+[68/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-idx.cpp.o
+[69/98] Building CXX object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/sha1/sha1.c.o
+[70/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-iswa.cpp.o
+[71/98] Building CXX object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/hash.cpp.o
+[72/98] Building C object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/xxhash/xxhash.c.o
+[73/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-recurrent.cpp.o
+[74/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model-loader.cpp.o
+[75/98] Linking CXX static library llama.cpp\vendor\hash\libvendor-hash.a
+[76/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-moe-cache.cpp.o
+[77/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache.cpp.o
+[78/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_4_cxx.cxx.o
+[79/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_0_cxx.cxx.o
+[80/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_2_cxx.cxx.o
+[81/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/unicode-data.cpp.o
+[82/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_3_cxx.cxx.o
+[83/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-vocab.cpp.o
+[84/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-quant.cpp.o
+[85/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/unicode.cpp.o
+[86/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_1_cxx.cxx.o
+[87/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-audio.cpp.o
+[88/98] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model.cpp.o
+[89/98] Linking CXX static library llama.cpp\src\libllama.a
+[90/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-graph.cpp.o
+[91/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-image.cpp.o
+[92/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd.cpp.o
+[93/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-subcontext.cpp.o
+[94/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-helper-gen.cpp.o
+[95/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-helper.cpp.o
+[96/98] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-model.cpp.o
+[97/98] Linking CXX static library mtmd\libmtmd.a
+[98/98] Linking CXX shared library libllamajni.so

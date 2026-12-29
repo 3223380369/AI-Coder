@@ -1,0 +1,783 @@
+ninja: Entering directory `D:\codeagent\build\shared-x64'
+[1/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/hbm.cpp.o
+[2/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/traits.cpp.o
+[3/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/amx/amx.cpp.o
+[4/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/amx/mmq.cpp.o
+[5/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/tiled/tiled.cpp.o
+[6/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/ggml-cpu.cpp.o
+[7/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/ggml-cpu.c.o
+[8/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/ggml-cpu.c.o
+[9/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/ggml-cpu.cpp.o
+[10/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[11/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/quants.c.o
+[12/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[13/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/hbm.cpp.o
+[14/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/arch/x86/quants.c.o
+[15/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/arch/x86/repack.cpp.o
+[16/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/vec.cpp.o
+[17/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[18/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/amx/mmq.cpp.o
+[19/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/traits.cpp.o
+[20/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/quants.c.o
+[21/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[22/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/amx/amx.cpp.o
+[23/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/binary-ops.cpp.o
+[24/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/vec.cpp.o
+[25/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/tiled/tiled.cpp.o
+[26/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/unary-ops.cpp.o
+[27/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/repack.cpp.o
+[28/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[29/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/arch/x86/quants.c.o
+[30/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/hbm.cpp.o
+[31/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[32/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/binary-ops.cpp.o
+[33/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/ggml-cpu.c.o
+[34/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/arch/x86/repack.cpp.o
+[35/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/unary-ops.cpp.o
+[36/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/traits.cpp.o
+[37/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/ggml-cpu.cpp.o
+[38/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/repack.cpp.o
+[39/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/quants.c.o
+[40/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/amx/mmq.cpp.o
+[41/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/amx/amx.cpp.o
+[42/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[43/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/vec.cpp.o
+[44/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/arch/x86/repack.cpp.o
+[45/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/arch/x86/quants.c.o
+[46/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/binary-ops.cpp.o
+[47/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[48/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[49/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/traits.cpp.o
+[50/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/hbm.cpp.o
+[51/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/unary-ops.cpp.o
+[52/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/ggml-cpu.c.o
+[53/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/repack.cpp.o
+[54/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[55/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/quants.c.o
+[56/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-x64.dir/ggml-cpu/ops.cpp.o
+[57/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/ggml-cpu.cpp.o
+[58/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/tiled/tiled.cpp.o
+[59/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/amx/amx.cpp.o
+[60/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/amx/mmq.cpp.o
+[61/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/arch/x86/quants.c.o
+[62/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/arch/x86/repack.cpp.o
+[63/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/vec.cpp.o
+[64/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/binary-ops.cpp.o
+[65/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sse42.dir/ggml-cpu/ops.cpp.o
+[66/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/repack.cpp.o
+[67/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[68/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/ggml-cpu.cpp.o
+[69/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/hbm.cpp.o
+[70/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/unary-ops.cpp.o
+[71/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/ggml-cpu.c.o
+[72/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/traits.cpp.o
+[73/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[74/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/quants.c.o
+[75/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[76/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/tiled/tiled.cpp.o
+[77/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/amx/mmq.cpp.o
+[78/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/amx/amx.cpp.o
+[79/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/arch/x86/repack.cpp.o
+[80/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/binary-ops.cpp.o
+[81/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/arch/x86/quants.c.o
+[82/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sandybridge.dir/ggml-cpu/ops.cpp.o
+[83/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/vec.cpp.o
+[84/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/repack.cpp.o
+[85/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/ggml-cpu.c.o
+[86/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[87/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/unary-ops.cpp.o
+[88/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/tiled/tiled.cpp.o
+[89/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/unary-ops.cpp.o
+[90/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/ggml-cpu.cpp.o
+[91/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/hbm.cpp.o
+[92/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/traits.cpp.o
+[93/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[94/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/amx/amx.cpp.o
+[95/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/amx/mmq.cpp.o
+[96/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[97/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/quants.c.o
+[98/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[99/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/traits.cpp.o
+[100/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-ivybridge.dir/ggml-cpu/ops.cpp.o
+[101/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/amx/amx.cpp.o
+[102/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/binary-ops.cpp.o
+[103/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/repack.cpp.o
+[104/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/vec.cpp.o
+[105/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/arch/x86/quants.c.o
+[106/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/binary-ops.cpp.o
+[107/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[108/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/tiled/tiled.cpp.o
+[109/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/unary-ops.cpp.o
+[110/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml.cpp.o
+[111/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-alloc.c.o
+[112/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/arch/x86/repack.cpp.o
+[113/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-threading.cpp.o
+[114/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml.c.o
+[115/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/tiled/tiled.cpp.o
+[116/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-piledriver.dir/ggml-cpu/ops.cpp.o
+[117/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/arch/x86/quants.c.o
+[118/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend.cpp.o
+[119/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-opt.cpp.o
+[120/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[121/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/vec.cpp.o
+[122/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-backend-meta.cpp.o
+[123/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/amx/mmq.cpp.o
+[124/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/arch/x86/repack.cpp.o
+[125/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/gguf.cpp.o
+[126/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-base.dir/ggml-quants.c.o
+[127/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/arch/x86/quants.c.o
+[128/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/arch/x86/repack.cpp.o
+[129/723] Linking CXX shared library bin\libggml-base.so
+[130/723] Linking CXX shared module bin\libggml-cpu-x64.so
+[131/723] Linking CXX shared module bin\libggml-cpu-sse42.so
+[132/723] Linking CXX shared module bin\libggml-cpu-sandybridge.so
+[133/723] Linking CXX shared module bin\libggml-cpu-ivybridge.so
+[134/723] Linking CXX shared module bin\libggml-cpu-piledriver.so
+[135/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/vec.cpp.o
+[136/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/unary-ops.cpp.o
+[137/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/ops.cpp.o
+[138/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/ggml-cpu.cpp.o
+[139/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[140/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[141/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/ggml-cpu.c.o
+[142/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/hbm.cpp.o
+[143/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/traits.cpp.o
+[144/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[145/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/quants.c.o
+[146/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/amx/amx.cpp.o
+[147/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/amx/mmq.cpp.o
+[148/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[149/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[150/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/ggml-cpu.c.o
+[151/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/ggml-cpu.cpp.o
+[152/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/binary-ops.cpp.o
+[153/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/ggml-cpu.cpp.o
+[154/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/repack.cpp.o
+[155/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/hbm.cpp.o
+[156/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[157/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/ggml-cpu.c.o
+[158/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/traits.cpp.o
+[159/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/amx/mmq.cpp.o
+[160/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/quants.c.o
+[161/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/amx/amx.cpp.o
+[162/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[163/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/tiled/tiled.cpp.o
+[164/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/vec.cpp.o
+[165/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-skylakex.dir/ggml-cpu/ops.cpp.o
+[166/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/repack.cpp.o
+[167/723] Linking CXX shared module bin\libggml-cpu-skylakex.so
+[168/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-haswell.dir/ggml-cpu/ops.cpp.o
+[169/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/arch/x86/quants.c.o
+[170/723] Linking CXX shared module bin\libggml-cpu-haswell.so
+[171/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/repack.cpp.o
+[172/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/binary-ops.cpp.o
+[173/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/unary-ops.cpp.o
+[174/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[175/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/binary-ops.cpp.o
+[176/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/vec.cpp.o
+[177/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/arch/x86/repack.cpp.o
+[178/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/amx/mmq.cpp.o
+[179/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/amx/mmq.cpp.o
+[180/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/traits.cpp.o
+[181/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/hbm.cpp.o
+[182/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/quants.c.o
+[183/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/unary-ops.cpp.o
+[184/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/amx/amx.cpp.o
+[185/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/tiled/tiled.cpp.o
+[186/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[187/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/vec.cpp.o
+[188/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[189/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[190/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/arch/x86/quants.c.o
+[191/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/tiled/tiled.cpp.o
+[192/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/binary-ops.cpp.o
+[193/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/hbm.cpp.o
+[194/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/quants.c.o
+[195/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/unary-ops.cpp.o
+[196/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/arch/x86/repack.cpp.o
+[197/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/ggml-cpu.cpp.o
+[198/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/ggml-cpu.c.o
+[199/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/traits.cpp.o
+[200/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/quants.c.o
+[201/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[202/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/amx/mmq.cpp.o
+[203/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cannonlake.dir/ggml-cpu/ops.cpp.o
+[204/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/tiled/tiled.cpp.o
+[205/723] Linking CXX shared module bin\libggml-cpu-cannonlake.so
+[206/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/amx/amx.cpp.o
+[207/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/vec.cpp.o
+[208/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/arch/x86/quants.c.o
+[209/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/repack.cpp.o
+[210/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[211/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/binary-ops.cpp.o
+[212/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/ggml-cpu.c.o
+[213/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[214/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/hbm.cpp.o
+[215/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/unary-ops.cpp.o
+[216/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/arch/x86/repack.cpp.o
+[217/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/traits.cpp.o
+[218/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/ggml-cpu.cpp.o
+[219/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/quants.c.o
+[220/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/arch/x86/quants.c.o
+[221/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/tiled/tiled.cpp.o
+[222/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/hbm.cpp.o
+[223/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/amx/amx.cpp.o
+[224/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[225/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cascadelake.dir/ggml-cpu/ops.cpp.o
+[226/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/ggml-cpu.c.o
+[227/723] Linking CXX shared module bin\libggml-cpu-cascadelake.so
+[228/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[229/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/amx/mmq.cpp.o
+[230/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/arch/x86/repack.cpp.o
+[231/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/amx/amx.cpp.o
+[232/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/ggml-cpu.cpp.o
+[233/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/traits.cpp.o
+[234/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/repack.cpp.o
+[235/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/vec.cpp.o
+[236/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/quants.c.o
+[237/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[238/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/repack.cpp.o
+[239/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[240/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-icelake.dir/ggml-cpu/ops.cpp.o
+[241/723] Linking CXX shared module bin\libggml-cpu-icelake.so
+[242/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/arch/x86/quants.c.o
+[243/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[244/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/ggml-cpu.c.o
+[245/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/hbm.cpp.o
+[246/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/binary-ops.cpp.o
+[247/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/unary-ops.cpp.o
+[248/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/traits.cpp.o
+[249/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/amx/amx.cpp.o
+[250/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/quants.c.o
+[251/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/tiled/tiled.cpp.o
+[252/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/ggml-cpu.cpp.o
+[253/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[254/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/amx/mmq.cpp.o
+[255/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/arch/x86/repack.cpp.o
+[256/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[257/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/vec.cpp.o
+[258/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/arch/x86/quants.c.o
+[259/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/unary-ops.cpp.o
+[260/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-cooperlake.dir/ggml-cpu/ops.cpp.o
+[261/723] Linking CXX shared module bin\libggml-cpu-cooperlake.so
+[262/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/binary-ops.cpp.o
+[263/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/arch/x86/repack.cpp.o
+[264/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/hbm.cpp.o
+[265/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/repack.cpp.o
+[266/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/iq3_xxs_grid.cl.h
+[267/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq3_xxs_f32.cl.h
+[268/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq1_s_f32_l4_lm.cl.h
+[269/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq3_xxs_f32_l4_lm.cl.h
+[270/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/iq3_s_grid.cl.h
+[271/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq3_s_f32.cl.h
+[272/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq3_s_f32_flat.cl.h
+[273/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake-feats.dir/ggml-cpu/arch/x86/cpu-feats.cpp.o
+[274/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq3_xxs_f32_flat.cl.h
+[275/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/add.cl.h
+[276/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/lightning_indexer.cl.h
+[277/723] Building C object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/ggml-cpu.c.o
+[278/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/argmax.cl.h
+[279/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/argsort.cl.h
+[280/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/top_k.cl.h
+[281/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/top_k_mask.cl.h
+[282/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/moe_add_id_glu.cl.h
+[283/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/add_id.cl.h
+[284/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/arange.cl.h
+[285/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/cvt.cl.h
+[286/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/fill.cl.h
+[287/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/clamp.cl.h
+[288/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/tri.cl.h
+[289/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/cpy.cl.h
+[290/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/fwht.cl.h
+[291/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gelu.cl.h
+[292/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/diag.cl.h
+[293/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/glu.cl.h
+[294/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/get_rows.cl.h
+[295/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/ggml-cpu.cpp.o
+[296/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/div.cl.h
+[297/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/group_norm.cl.h
+[298/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/dsv4_hc.cl.h
+[299/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/solve_tri.cl.h
+[300/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mean.cl.h
+[301/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/im2col_f32.cl.h
+[302/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_f16_f16.cl.h
+[303/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/llamafile/sgemm.cpp.o
+[304/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/im2col_f16.cl.h
+[305/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/im2col_3d_f16.cl.h
+[306/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/im2col_3d_f32.cl.h
+[307/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_f16_f32_l4.cl.h
+[308/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q1_0_f32.cl.h
+[309/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_f32_f32.cl.h
+[310/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q1_0_f32_flat.cl.h
+[311/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_f16_f32.cl.h
+[312/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_f16_f32_mrow.cl.h
+[313/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_0_f32.cl.h
+[314/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_f16_f32_1row.cl.h
+[315/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q2_k_q8_1_dp4a.cl.h
+[316/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q2_k_f32.cl.h
+[317/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_0_f32_1d_16x_flat.cl.h
+[318/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_1_f32.cl.h
+[319/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_0_f32_v.cl.h
+[320/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_1_f32_flat.cl.h
+[321/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_0_f32_8x_flat.cl.h
+[322/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq2_xs_q8_1_dp4a.cl.h
+[323/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_0_f32_1d_8x_flat.cl.h
+[324/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq2_xs_f32.cl.h
+[325/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq2_xxs_f32.cl.h
+[326/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq2_xxs_q8_1_dp4a.cl.h
+[327/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq2_xxs_f32.cl.h
+[328/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq2_s_f32.cl.h
+[329/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq2_xs_f32.cl.h
+[330/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q2_k_f32.cl.h
+[331/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q3_k_f32.cl.h
+[332/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq2_s_f32.cl.h
+[333/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq1_m_q8_1_dp4a.cl.h
+[334/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq1_m_f32.cl.h
+[335/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/tiled/tiled.cpp.o
+[336/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq1_m_f32.cl.h
+[337/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq2_s_q8_1_dp4a.cl.h
+[338/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q2_0_q8_1_dp4a.cl.h
+[339/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q2_0_f32.cl.h
+[340/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q2_0_f32.cl.h
+[341/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq1_s_f32.cl.h
+[342/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq3_xxs_f32.cl.h
+[343/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq1_s_f32.cl.h
+[344/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq3_xxs_f32.cl.h
+[345/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq3_s_f32.cl.h
+[346/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq4_xs_f32.cl.h
+[347/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq3_xxs_q8_1_dp4a.cl.h
+[348/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq1_s_q8_1_dp4a.cl.h
+[349/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq3_s_f32.cl.h
+[350/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq3_s_q8_1_dp4a.cl.h
+[351/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q3_k_f32.cl.h
+[352/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q3_k_q8_1_dp4a.cl.h
+[353/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq4_xs_f32.cl.h
+[354/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/iq2_s_grid.cl.h
+[355/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq4_xs_q8_1_dp4a.cl.h
+[356/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq2_s_f32.cl.h
+[357/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/iq2_xs_grid.cl.h
+[358/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q2_k_f32.cl.h
+[359/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q3_k_f32.cl.h
+[360/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq2_xxs_f32_flat.cl.h
+[361/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq2_xs_f32_flat.cl.h
+[362/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq2_xxs_f32_l4_lm.cl.h
+[363/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq2_xxs_f32.cl.h
+[364/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/iq2_xxs_grid.cl.h
+[365/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq2_xs_f32.cl.h
+[366/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq2_s_f32_flat.cl.h
+[367/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq2_xs_f32_l4_lm.cl.h
+[368/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq2_s_f32_l4_lm.cl.h
+[369/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq1_m_f32_flat.cl.h
+[370/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq1_m_f32.cl.h
+[371/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q2_0_f32.cl.h
+[372/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q2_0_f32_flat.cl.h
+[373/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq1_m_f32_l4_lm.cl.h
+[374/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q2_0_f32_l4_lm.cl.h
+[375/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/iq1_s_grid.cl.h
+[376/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq3_s_f32_l4_lm.cl.h
+[377/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq1_s_f32.cl.h
+[378/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq1_s_f32_flat.cl.h
+[379/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq4_xs_f32_flat.cl.h
+[380/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q3_k_f32_flat.cl.h
+[381/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq4_xs_f32.cl.h
+[382/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q2_k_f32_l4_lm.cl.h
+[383/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/iq4_xs_grid.cl.h
+[384/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq4_xs_f32_l4_lm.cl.h
+[385/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q3_k_f32_l4_lm.cl.h
+[386/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q2_k_f32_flat.cl.h
+[387/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q5_0_f32.cl.h
+[388/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q5_1_f32.cl.h
+[389/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q5_k_f32.cl.h
+[390/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_k_f32.cl.h
+[391/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q5_1_f32_flat.cl.h
+[392/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q4_k_f32_flat.cl.h
+[393/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q5_0_f32_flat.cl.h
+[394/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q5_k_f32_flat.cl.h
+[395/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-zen4.dir/ggml-cpu/ops.cpp.o
+[396/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q6_k_f32_flat.cl.h
+[397/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q8_0_f32.cl.h
+[398/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq4_nl_f32.cl.h
+[399/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_iq4_nl_f32_flat.cl.h
+[400/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q8_0_f32_flat.cl.h
+[401/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_mxfp4_f32.cl.h
+[402/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_q6_k_f32.cl.h
+[403/723] Linking CXX shared module bin\libggml-cpu-zen4.so
+[404/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_id_f32_f32.cl.h
+[405/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_id_q4_0_f32_8x_flat.cl.h
+[406/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_mxfp4_f32_flat.cl.h
+[407/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_id_q8_0_f32.cl.h
+[408/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_id_q8_0_f32_flat.cl.h
+[409/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_id_f32_f32.cl.h
+[410/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_id_mxfp4_f32.cl.h
+[411/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mv_id_mxfp4_f32_flat.cl.h
+[412/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_q4_1_f32_ns.cl.h
+[413/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q8_0_f32_ns.cl.h
+[414/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_q4_0_f32_ns.cl.h
+[415/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q5_0_f32_ns.cl.h
+[416/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_0_f32_ns.cl.h
+[417/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mat_id_utils.cl.h
+[418/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_1_f32_ns.cl.h
+[419/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_0_q8_1_dp4a.cl.h
+[420/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/moe_reorder_quant_a_q8_1.cl.h
+[421/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q5_1_f32_ns.cl.h
+[422/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_q5_1_f32_ns.cl.h
+[423/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_q5_0_f32_ns.cl.h
+[424/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_k_f32_ns.cl.h
+[425/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q6_k_q8_1_dp4a.cl.h
+[426/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_k_q8_1_dp4a.cl.h
+[427/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q8_1_dp4a.cl.h
+[428/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/transpose_activation_q8.cl.h
+[429/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_k_q8_1_dp4a.cl.h
+[430/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq4_nl_q8_1_dp4a.cl.h
+[431/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q5_k_q8_1_dp4a.cl.h
+[432/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q8_0_q8_1_dp4a.cl.h
+[433/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q6_k_q8_1_dp4a.cl.h
+[434/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_0_q8_1_dp4a.cl.h
+[435/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_coopk_q4_0_q8_1_dp4a.cl.h
+[436/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q5_0_q8_1_dp4a.cl.h
+[437/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_0_f32_coopmat.cl.h
+[438/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q5_0_f32_coopmat.cl.h
+[439/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_coopk_q6_k_q8_1_dp4a.cl.h
+[440/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q8_0_f32_coopmat.cl.h
+[441/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_coopk_q6_k_q8_1_dp4a_bin_c8.cl.h
+[442/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_coopk_q4_k_q8_1_dp4a_bin_c8.cl.h
+[443/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/pack_b_f16_coopmat.cl.h
+[444/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_k_f32_coopmat.cl.h
+[445/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_coopk_q4_k_q8_1_dp4a.cl.h
+[446/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_q6_k_f32_ns.cl.h
+[447/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_q5_k_f32_ns.cl.h
+[448/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_q4_k_f32_ns.cl.h
+[449/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q6_k_f32_ns.cl.h
+[450/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q6_k_f32_coopmat.cl.h
+[451/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/concat.cl.h
+[452/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/quant_a_q8_1.cl.h
+[453/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q5_k_f32_coopmat.cl.h
+[454/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q5_k_f32_ns.cl.h
+[455/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_mxfp4_f32.cl.h
+[456/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_mxfp4_f32.cl.h
+[457/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/moe_combine.cl.h
+[458/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_moe_mxfp4_f32_ns.cl.h
+[459/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_mxfp4_q8_1_dp4a.cl.h
+[460/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/moe_sort_by_expert.cl.h
+[461/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/moe_reorder_b.cl.h
+[462/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_mxfp4_f32_ns.cl.h
+[463/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q8_0_f32_l4_lm.cl.h
+[464/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q4_0_f32_l4_lm.cl.h
+[465/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q5_0_f32_l4_lm.cl.h
+[466/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_f32_f32_l4_lm.cl.h
+[467/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_f16_f32_l4_lm.cl.h
+[468/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q4_1_f32_l4_lm.cl.h
+[469/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q5_1_f32_l4_lm.cl.h
+[470/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q1_0_f32_l4_lm.cl.h
+[471/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q1_0_f32.cl.h
+[472/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q5_k_f32_l4_lm.cl.h
+[473/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q1_0_f32.cl.h
+[474/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_0_f32.cl.h
+[475/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q4_k_f32_l4_lm.cl.h
+[476/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q6_k_f32_l4_lm.cl.h
+[477/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_0_f32_spec.cl.h
+[478/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_iq4_nl_f32_l4_lm.cl.h
+[479/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_0_f32.cl.h
+[480/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_1_f32.cl.h
+[481/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q5_1_f32.cl.h
+[482/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_0_f32_32b_trans.cl.h
+[483/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_1_f32.cl.h
+[484/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q5_0_f32.cl.h
+[485/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_iq4_nl_f32.cl.h
+[486/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q5_0_f32.cl.h
+[487/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q5_1_f32.cl.h
+[488/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_iq4_nl_f32.cl.h
+[489/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q8_0_f32.cl.h
+[490/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q6_k_f32.cl.h
+[491/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_k_f32_o4.cl.h
+[492/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q8_0_f32.cl.h
+[493/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_k_f32.cl.h
+[494/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_k_f32.cl.h
+[495/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_k_f32_tiled.cl.h
+[496/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q4_K_f32_tiled_dp4a.cl.h
+[497/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q4_k_f32_32b_trans.cl.h
+[498/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q5_k_f32.cl.h
+[499/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q6_k_f32_tiled.cl.h
+[500/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q6_k_f32_o4.cl.h
+[501/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-sapphirerapids.dir/ggml-cpu/repack.cpp.o
+[502/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q5_k_f32.cl.h
+[503/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_noshuffle_q6_k_f32.cl.h
+[504/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q6_k_f32_32b_trans.cl.h
+[505/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q6_k_f32_tiled.cl.h
+[506/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemv_noshuffle_q5_k_f32_32b_trans.cl.h
+[507/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul.cl.h
+[508/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/neg.cl.h
+[509/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/norm.cl.h
+[510/723] Linking CXX shared module bin\libggml-cpu-sapphirerapids.so
+[511/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/l2_norm.cl.h
+[512/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/scale.cl.h
+[513/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/rms_norm.cl.h
+[514/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/relu.cl.h
+[515/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/rope.cl.h
+[516/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/sigmoid.cl.h
+[517/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/softmax_4_f32.cl.h
+[518/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/softmax_f16.cl.h
+[519/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/set_rows.cl.h
+[520/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/softmax_f32.cl.h
+[521/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/silu.cl.h
+[522/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/softmax_4_f16.cl.h
+[523/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gated_delta_net.cl.h
+[524/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/sqrt.cl.h
+[525/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/ssm_conv.cl.h
+[526/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/sub.cl.h
+[527/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/ssm_scan.cl.h
+[528/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/sum_rows.cl.h
+[529/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/sqr.cl.h
+[530/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/cumsum.cl.h
+[531/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/transpose.cl.h
+[532/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/tsembd.cl.h
+[533/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/tanh.cl.h
+[534/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/expm1.cl.h
+[535/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/upscale.cl.h
+[536/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/abs.cl.h
+[537/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/exp.cl.h
+[538/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_f16_f32_kq_p8.cl.h
+[539/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/repeat.cl.h
+[540/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/unary_ext.cl.h
+[541/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_f16_f32_kq_kqv.cl.h
+[542/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/pad.cl.h
+[543/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/softplus.cl.h
+[544/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mat_f16_f32.cl.h
+[545/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/xielu.cl.h
+[546/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q8_kq_p8.cl.h
+[547/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q8_kq_p8_dk512.cl.h
+[548/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_q8_rows.cl.h
+[549/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/conv2d.cl.h
+[550/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/conv2d_f16_f32.cl.h
+[551/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_q8_f32_kqv.cl.h
+[552/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/conv2_dw.cl.h
+[553/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_f32.cl.h
+[554/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_pv_direct.cl.h
+[555/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_pre_f16.cl.h
+[556/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_f32_f16.cl.h
+[557/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_repack.cl.h
+[558/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_f32_q4_0.cl.h
+[559/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_f16.cl.h
+[560/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/flash_attn_f32_q8_0.cl.h
+[561/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q5_k_f32_ns_coopmat.cl.h
+[562/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_0_f32_ns_coopmat.cl.h
+[563/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_1_f32_ns_coopmat.cl.h
+[564/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q4_k_f32_ns_coopmat.cl.h
+[565/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_mxfp4_f32_ns_coopmat.cl.h
+[566/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_xmem_f16_f32_os8.cl.h
+[567/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q5_0_f32_ns_coopmat.cl.h
+[568/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q5_1_f32_ns_coopmat.cl.h
+[569/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/gemm_moe_q6_k_f32_ns_coopmat.cl.h
+[570/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/sdpa_xmem_f32_f16_os8.cl.h
+[571/723] Generate D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-opencl/autogenerated/mul_mm_f16_f32_attn_adreno.cl.h
+[572/723] Building C object llama.cpp/vendor/wuffs/CMakeFiles/vendor-wuffs.dir/wuffs-image.c.o
+[573/723] Building C object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/sha256/sha256.c.o
+[574/723] Building CXX object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/sha1/sha1.c.o
+[575/723] Building CXX object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/hash.cpp.o
+[576/723] Building C object llama.cpp/vendor/hash/CMakeFiles/vendor-hash.dir/xxhash/xxhash.c.o
+[577/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml-cpu-alderlake.dir/ggml-cpu/ops.cpp.o
+[578/723] Building CXX object CMakeFiles/llamajni.dir/llama_jni.cpp.o
+D:/codeagent/proj/jni/llama_jni.cpp:197:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+  197 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:983:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  983 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:206:14: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+  206 |     int rc = llama_decode(e->ctx, b);
+      |              ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:1016:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1016 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:207:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+  207 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:990:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  990 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1204:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+ 1204 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:983:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  983 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1222:14: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+ 1222 |     int rc = llama_decode(e->ctx, b);
+      |              ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:1016:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1016 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1268:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+ 1268 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:990:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  990 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+6 warnings generated.
+[579/723] Building CXX object CMakeFiles/llamajni.dir/D_/codeagent/src/llamacpp/llama.cpp-1.2.0/common/jinja/lexer.cpp.o
+[580/723] Building CXX object CMakeFiles/llamajni.dir/D_/codeagent/src/llamacpp/llama.cpp-1.2.0/common/jinja/string.cpp.o
+[581/723] Building CXX object CMakeFiles/llamajni.dir/D_/codeagent/src/llamacpp/llama.cpp-1.2.0/common/unicode.cpp.o
+[582/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/mul_mat_id.cpp.o
+[583/723] Linking CXX shared module bin\libggml-cpu-alderlake.so
+[584/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o
+[585/723] Building CXX object CMakeFiles/llamajni.dir/D_/codeagent/src/llamacpp/llama.cpp-1.2.0/common/jinja/parser.cpp.o
+[586/723] Building CXX object CMakeFiles/llamajni.dir/chat_jinja.cpp.o
+[587/723] Building CXX object llama.cpp/ggml/src/CMakeFiles/ggml.dir/ggml-backend-reg.cpp.o
+[588/723] Building CXX object CMakeFiles/llamajni.dir/D_/codeagent/src/llamacpp/llama.cpp-1.2.0/common/jinja/runtime.cpp.o
+[589/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/get_rows.cpp.o
+[590/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/cl-common.cpp.o
+[591/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/add.cpp.o
+[592/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/unpack.cpp.o
+[593/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/set_rows.cpp.o
+[594/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/unary_ext.cpp.o
+[595/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/repack.cpp.o
+[596/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/add_id.cpp.o
+[597/723] Building C object llama.cpp/vendor/wuffs/CMakeFiles/vendor-wuffs.dir/wuffs-v0.4-impl.c.o
+[598/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/sub.cpp.o
+[599/723] Building CXX object CMakeFiles/llamajni.dir/D_/codeagent/src/llamacpp/llama.cpp-1.2.0/common/json.cpp.o
+[600/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/div.cpp.o
+[601/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/sqr.cpp.o
+[602/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/sqrt.cpp.o
+[603/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/mul.cpp.o
+[604/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/silu.cpp.o
+[605/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/gelu.cpp.o
+[606/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/mean.cpp.o
+[607/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/relu.cpp.o
+[608/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ggml-opencl.cpp.o
+D:/codeagent/src/llamacpp/llama.cpp-1.2.0/ggml/src/ggml-opencl/ggml-opencl.cpp:1563:9: warning: TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661) [-W#pragma-messages]
+ 1563 | #pragma message("TODO: implement BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL support (https://github.com/ggml-org/llama.cpp/pull/14661)")
+      |         ^
+1 warning generated.
+[609/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/ssm_scan.cpp.o
+[610/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/ssm_conv.cpp.o
+[611/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/arange.cpp.o
+[612/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/fill.cpp.o
+[613/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/clamp.cpp.o
+[614/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/tri.cpp.o
+[615/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/sigmoid.cpp.o
+[616/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/l2_norm.cpp.o
+[617/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/norm.cpp.o
+[618/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/group_norm.cpp.o
+[619/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/rms_norm.cpp.o
+[620/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/tanh.cpp.o
+[621/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/xielu.cpp.o
+[622/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/expm1.cpp.o
+[623/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/neg.cpp.o
+[624/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/exp.cpp.o
+[625/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/abs.cpp.o
+[626/723] Building CXX object CMakeFiles/llamajni.dir/D_/codeagent/src/llamacpp/llama.cpp-1.2.0/common/jinja/value.cpp.o
+[627/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/softplus.cpp.o
+[628/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/concat.cpp.o
+[629/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/repeat.cpp.o
+[630/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/pad.cpp.o
+[631/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/upscale.cpp.o
+[632/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/timestep_embedding.cpp.o
+[633/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/conv_2d.cpp.o
+[634/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/set.cpp.o
+[635/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/conv_2d_dw.cpp.o
+[636/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/scale.cpp.o
+[637/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/diag.cpp.o
+[638/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/soft_max.cpp.o
+[639/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/cpy.cpp.o
+[640/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/rope.cpp.o
+[641/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/argmax.cpp.o
+[642/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/lightning_indexer.cpp.o
+[643/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/solve_tri.cpp.o
+[644/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/mul_mat.cpp.o
+[645/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/im2col.cpp.o
+[646/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/im2col_3d.cpp.o
+[647/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/top_k_mask.cpp.o
+[648/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/flash_attn.cpp.o
+[649/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/top_k.cpp.o
+[650/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/sum_rows.cpp.o
+[651/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/argsort.cpp.o
+[652/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/dsv4_hc.cpp.o
+[653/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/cumsum.cpp.o
+[654/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/cl-program-cache.cpp.o
+[655/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/gated_delta_net.cpp.o
+[656/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/glu.cpp.o
+[657/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_12_cxx.cxx.o
+[658/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_11_cxx.cxx.o
+[659/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_6_cxx.cxx.o
+[660/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_9_cxx.cxx.o
+[661/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_10_cxx.cxx.o
+[662/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_8_cxx.cxx.o
+[663/723] Building CXX object llama.cpp/ggml/src/ggml-opencl/CMakeFiles/ggml-opencl.dir/ops/mul_mat_adreno.cpp.o
+[664/723] Linking CXX shared module bin\libggml-opencl.so
+[665/723] Linking CXX shared library bin\libggml.so
+[666/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_7_cxx.cxx.o
+[667/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_0_cxx.cxx.o
+[668/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_4_cxx.cxx.o
+[669/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_5_cxx.cxx.o
+[670/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-arch.cpp.o
+[671/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-cparams.cpp.o
+[672/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-chat.cpp.o
+[673/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-hparams.cpp.o
+[674/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama.cpp.o
+[675/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_1_cxx.cxx.o
+[676/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_3_cxx.cxx.o
+[677/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-adapter.cpp.o
+[678/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-io.cpp.o
+[679/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-impl.cpp.o
+[680/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-batch.cpp.o
+[681/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-iswa.cpp.o
+[682/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_2_cxx.cxx.o
+[683/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa.cpp.o
+[684/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa-iswa.cpp.o
+[685/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-graph.cpp.o
+[686/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory.cpp.o
+[687/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid.cpp.o
+[688/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-msa.cpp.o
+[689/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-iswa.cpp.o
+[690/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-mmap.cpp.o
+[691/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-context.cpp.o
+[692/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-grammar.cpp.o
+[693/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-recurrent.cpp.o
+[694/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsv4.cpp.o
+[695/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-idx.cpp.o
+[696/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model-saver.cpp.o
+[697/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-moe-cache.cpp.o
+[698/723] Linking CXX static library llama.cpp\vendor\hash\libvendor-hash.a
+[699/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-sampler.cpp.o
+[700/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache.cpp.o
+[701/723] Linking C static library llama.cpp\vendor\wuffs\libvendor-wuffs.a
+[702/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model-loader.cpp.o
+[703/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_4_cxx.cxx.o
+[704/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_0_cxx.cxx.o
+[705/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/unicode-data.cpp.o
+[706/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-vocab.cpp.o
+[707/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_2_cxx.cxx.o
+[708/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_3_cxx.cxx.o
+[709/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-audio.cpp.o
+[710/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-image.cpp.o
+[711/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/Unity/unity_1_cxx.cxx.o
+[712/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/unicode.cpp.o
+[713/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-quant.cpp.o
+[714/723] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model.cpp.o
+[715/723] Linking CXX shared library bin\libllama.so
+[716/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-graph.cpp.o
+[717/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd.cpp.o
+[718/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-helper-gen.cpp.o
+[719/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-helper.cpp.o
+[720/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-subcontext.cpp.o
+[721/723] Building CXX object mtmd/CMakeFiles/mtmd.dir/mtmd-model.cpp.o
+[722/723] Linking CXX shared library mtmd\libmtmd.so
+[723/723] Linking CXX shared library libllamajni.so

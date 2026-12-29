@@ -1,0 +1,18 @@
+
+> ai-coder-desktop@0.4.01 dist
+> electron-builder --win portable
+
+  • electron-builder  version=26.18.0 os=10.0.19045
+  • loaded configuration  file=package.json ("build" field)
+  • executing @electron/rebuild  electronVersion=45.7.0 arch=x64 buildFromSource=false workspaceRoot=D:\codeagent\pc projectDir=./ appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=45.7.0 appOutDir=dist\win-unpacked
+  • using custom unpacked Electron distribution  electronDist=node_modules\electron\dist
+  • copying unpacked Electron  source=D:\codeagent\pc\node_modules\electron\dist destination=D:\codeagent\pc\dist\win-unpacked
+  • asar usage is disabled — this is strongly not recommended  solution=enable asar and use asarUnpack to unpack files that must be externally available
+  • searching for node modules  pm=npm searchDir=D:\codeagent\pc
+  • asar usage is disabled — this is strongly not recommended  solution=enable asar and use asarUnpack to unpack files that must be externally available
+  • executable resource editing and code signing skipped — signAndEditExecutable is false. To skip only code signing while keeping icon and metadata applied, use signExecutable: false instead.  exe=dist\win-unpacked\AI码匠.exe
+  • building        target=portable file=dist\AI码匠-0.4.1-win-x64.exe archs=x64
+  • no code signing certificate configured, signing is skipped  path=dist\AI码匠-0.4.1-win-x64.exe

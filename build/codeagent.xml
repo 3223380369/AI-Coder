@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="idle_unload" value="true" />
+    <string name="sub_vision_path"></string>
+    <string name="sub_planner_path"></string>
+    <string name="seed">42</string>
+    <string name="remote_model">deepseek-chat</string>
+    <string name="remote_base">https://api.deepseek.com/v1</string>
+    <string name="vid_frames">0</string>
+    <string name="rs_segs">6</string>
+    <boolean name="subagent_on" value="false" />
+    <boolean name="tuned_once" value="true" />
+    <string name="sub_ctx">4096</string>
+    <string name="model_path">/data/user/0/com.codeagent.local/../../../../sdcard/Download/gguf/Qwen3-4B-Instruct-2507-Q4_K_M.gguf</string>
+    <string name="rs_rounds">3</string>
+    <string name="top_p">0.9</string>
+    <string name="mode">local</string>
+    <string name="sub_vision_mmproj_path"></string>
+    <string name="gen_timeout">0</string>
+    <string name="repeat">1.1</string>
+    <string name="rs_drill">1</string>
+    <boolean name="vision_on" value="true" />
+    <string name="rs_src_mode">preferPrimary</string>
+    <string name="temp">0.7</string>
+    <string name="sys_extra"></string>
+    <string name="max_tokens">2048</string>
+    <string name="sub_reader_path"></string>
+    <string name="sub_coder_path"></string>
+    <string name="rs_budget">4000</string>
+    <string name="threads">4</string>
+    <string name="n_ctx">16000</string>
+    <string name="remote_key"></string>
+    <boolean name="no_think" value="true" />
+    <string name="idle_min">5</string>
+</map>

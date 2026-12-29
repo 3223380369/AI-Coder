@@ -1,0 +1,24 @@
+### A. 只走 github 通道
+条目=6
+  [1] AtomicBot-ai/atomic-agent 最新版本 v0.12.0  <https://github.com/AtomicBot-ai/atomic-agent/releases> src=github score=159
+  [2] AtomicBot-ai/atomic-agent · Atomic Agent is a local-first AI agent. Runs open-weight models on your own machine via llama.cpp.  <https://github.com/AtomicBot-ai/atomic-agent> src=github score=141
+  [3] ikawrakow/ik_llama.cpp · llama.cpp fork with additional SOTA quants and improved performance  <https://github.com/ikawrakow/ik_llama.cpp> src=github score=139
+  [4] johnbean393/Sidekick · A native macOS app that allows users to chat with a local LLM that can respond with information from files, folders and websites on your Mac without installi  <https://github.com/johnbean393/Sidekick> src=github score=138
+  [5] Mobile-Artificial-Intelligence/maid · Maid is a free and open source application for interfacing with llama.cpp models locally, and with Anthropic, DeepSeek, Ollama, Mistral and Op  <https://github.com/Mobile-Artificial-Intelligence/maid> src=github score=137
+  [6] noonghunna/club-3090 · Community recipes for serving LLMs on RTX 3090/4090/5090 CUDA gpus. Multi-engine (vLLM, sglang, llama.cpp and other custom engines) and model-agnostic. Curre  <https://github.com/noonghunna/club-3090> src=github score=136
+全部提示：
+   - GitHub：GitHub 接口返回 403（未登录访问会被限流，去设置里填 GitHub Token 可提高额度）
+
+### B. 今日科技新闻：看每条 URL 与频道页判定
+条目=5
+  [1] 科技新闻 _最新科技要闻_澎湃新闻  <https://www.thepaper.cn/channel_119908> score=104 频道页=false
+  [2] 国际 科技新闻  <https://www.stdaily.com/web/gjxw/node_388.html> score=101 频道页=false
+  [3] 科技新闻 _最新科技要闻_澎湃新闻  <https://m.thepaper.cn/channel_119908?startTime=1796609574973> score=90 频道页=false
+  [4] 国际 科技新闻  <https://www.stdaily.com/web/gjxw/node_388_2.html> score=82 频道页=false
+  [5] 科技新闻 |News  <https://taiwan.cri.cn/list/keji> score=73 频道页=false
+全部提示：
+   - 已剔除 10 条新闻频道首页/聚合页（不是单条报道）
+   - 通道返回内容与问题无关，已整批弃用：bing
+
+### C. 日元换算：拿北京的实时汇率接口试一下
+条目=0
