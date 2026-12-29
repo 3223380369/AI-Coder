@@ -1,0 +1,14 @@
+{
+	"InstallScripts" : 
+	[
+		"D:/codeagent/src/build-android/cmake_install.cmake",
+		"D:/codeagent/src/build-android/ggml/cmake_install.cmake",
+		"D:/codeagent/src/build-android/ggml/src/cmake_install.cmake",
+		"D:/codeagent/src/build-android/ggml/src/ggml-cpu/cmake_install.cmake",
+		"D:/codeagent/src/build-android/thirdparty/cmake_install.cmake",
+		"D:/codeagent/src/build-android/examples/cmake_install.cmake",
+		"D:/codeagent/src/build-android/examples/cli/cmake_install.cmake",
+		"D:/codeagent/src/build-android/examples/server/cmake_install.cmake"
+	],
+	"Parallel" : false
+}
