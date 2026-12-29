@@ -1,0 +1,1 @@
+{"seq":1,"at":"2026-12-25T14:20:32.857Z","type":"start","data":{"title":"验证台账目录设置","goal":"验证台账目录设置","plan":[],"acceptance":[{"id":"A1","text":"台账文件名出现在指定目录","command":"","status":"pending","verifiedBy":"","evidence":[]}],"risks":[],"next":"","workspace":"D:\\codeagent\\build\\memtest"},"prev":"","hash":"a59baca3a3a76ba64d82b9bd40c71551d7e5c8a29418fee08137d8ab66b19ce1"}

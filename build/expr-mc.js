@@ -1,0 +1,1 @@
+(() => { const e = window.monaco && window.monaco.editor; return '有编辑器库=' + !!window.monaco + '，打开中的编辑器数=' + (e && e.getEditors ? e.getEditors().length : '无此接口') + '，内容模型数=' + (e && e.getModels ? e.getModels().length : '-'); })()

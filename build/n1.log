@@ -1,0 +1,58 @@
+ninja: Entering directory `D:\codeagent\build\shared-arm64'
+[1/2] Building CXX object CMakeFiles/llamajni.dir/llama_jni.cpp.o
+D:/codeagent/proj/jni/llama_jni.cpp:197:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+  197 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:983:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  983 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:206:14: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+  206 |     int rc = llama_decode(e->ctx, b);
+      |              ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:1016:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1016 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:207:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+  207 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:990:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  990 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1228:21: warning: 'llama_batch_init' is deprecated: use llama_batch_ext_init instead [-Wdeprecated-declarations]
+ 1228 |     llama_batch b = llama_batch_init(n, 0, 1);
+      |                     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:983:5: note: 'llama_batch_init' has been explicitly marked deprecated here
+  983 |     DEPRECATED(LLAMA_API struct llama_batch llama_batch_init(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1246:14: warning: 'llama_decode' is deprecated: use llama_process with LLAMA_PROCESS_TYPE_DECODE instead [-Wdeprecated-declarations]
+ 1246 |     int rc = llama_decode(e->ctx, b);
+      |              ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:1016:5: note: 'llama_decode' has been explicitly marked deprecated here
+ 1016 |     DEPRECATED(LLAMA_API int32_t llama_decode(
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+D:/codeagent/proj/jni/llama_jni.cpp:1292:5: warning: 'llama_batch_free' is deprecated: use llama_batch_ext_free instead [-Wdeprecated-declarations]
+ 1292 |     llama_batch_free(b);
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:990:5: note: 'llama_batch_free' has been explicitly marked deprecated here
+  990 |     DEPRECATED(LLAMA_API void llama_batch_free(struct llama_batch batch),
+      |     ^
+D:/codeagent/proj/jni/../../src/llamacpp/llama.cpp-1.2.0/include/llama.h:30:56: note: expanded from macro 'DEPRECATED'
+   30 | #    define DEPRECATED(func, hint) func __attribute__((deprecated(hint)))
+      |                                                        ^
+6 warnings generated.
+[2/2] Linking CXX shared library libllamajni.so

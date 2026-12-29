@@ -1,0 +1,1 @@
+(() => { document.getElementById('menuHelp').click(); return new Promise(r => setTimeout(() => r('提示文本=' + document.getElementById('toast').textContent + ' | 是否隐藏=' + document.getElementById('toast').classList.contains('hidden')), 400)); })()

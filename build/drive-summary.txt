@@ -1,0 +1,13 @@
+[设置页全部分区] 分区=12
+[工具执行] {"ok":false,"code":-1,"output":"命令为空"}
+[沙箱体检] {"ok":true,"output":"沙盒执行环境检测\n工作区：D:\\codeagent\n沙盒实测：python 容器内原生可用（Python 3.12.16） ｜ node 容器内原生可用（v22.23.2）\nAndroid 
+[联网搜索] {"ok":true,"engine":"bing","query":"[object Object]","sources":[{"title":"JavaScript中console.log拼接对象时输出 [object Object]的
+[搜索通道] {"ok":true,"search":{"sources":["bing","so","csdn","juejin","ddg","hn","stackoverflow","github","arxiv","openalex","pubm
+[知识库检索] []
+[记忆与收据] {"ok":true,"workspace":"D:\\codeagent","updatedAt":"2026-12-25T01:11:40.186Z","count":2,"items":[{"kind":"file","text":"
+[语音合成] {"ok":true,"data":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4LjI0LjEwMQAAAAAAAAAAAAAA//OEwAAAAAAAAAAAAE
+[环境与更新] {"ok":true,"at":1798204795254,"roots":["D:\\codeagent\\pc\\dist\\win-unpacked\\resources\\app\\runtime\\packs\\vulkan-b1
+[技能与角色] {"ok":true,"items":[{"id":"表格清洗","name":"表格清洗","description":"把脏表格规范成统一列名与类型，输出干净副本","version":"1.0.0","requires":["node
+[模型推荐] {"ok":true,"hardware":{"platform":"win32","arch":"x64","cpu":"11th Gen Intel(R) Core(TM) i5-11400F @ 2.60GHz","cores":12
+[抓取与MCP] {"url":"https://example.com","image":"lightpanda/browser:nightly","ok":true,"network":"bridge","ms":1934,"text":"This do
+[备份与检查] [{"name":"llama-server","ok":true,"detail":"D:\\codeagent\\pc\\dist\\win-unpacked\\resources\\app\\runtime\\packs\\vulka

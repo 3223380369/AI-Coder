@@ -1,0 +1,126 @@
+[1/1] Linking CXX shared library libllamajni.so
+FAILED: libllamajni.so 
+cmd.exe /C "cd . && D:\codeagent\sdk\ndk\27.2.12479018\toolchains\llvm\prebuilt\windows-x86_64\bin\clang++.exe --target=x86_64-none-linux-android24 --sysroot=D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot -fPIC -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O3 -DNDEBUG  -static-libstdc++ -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments  -Wl,--gc-sections   -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -shared -Wl,-soname,libllamajni.so -o libllamajni.so CMakeFiles/llamajni.dir/llama_jni.cpp.o  llama.cpp/src/libllama.a  mtmd/libmtmd.a  llama.cpp/ggml/src/libggml.a  -llog  -landroid  llama.cpp/src/libllama.a  llama.cpp/ggml/src/libggml.a  llama.cpp/ggml/src/libggml-cpu.a  llama.cpp/ggml/src/libggml-base.a  -lm  -ldl  -pthread  llama.cpp/vendor/hash/libvendor-hash.a  -latomic -lm && cd ."
+ld.lld: error: duplicate symbol: ggml_quantize_mat_q8_0_4x4
+>>> defined at repack.cpp:135 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:135)
+>>>            repack.cpp.o:(ggml_quantize_mat_q8_0_4x4) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:237 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:237)
+>>>            repack.cpp.o:(.text.ggml_quantize_mat_q8_0_4x4+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q4_0_4x4_q8_0
+>>> defined at repack.cpp:754 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:754)
+>>>            repack.cpp.o:(ggml_gemv_q4_0_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:392 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:392)
+>>>            repack.cpp.o:(.text.ggml_gemv_q4_0_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q4_0_4x8_q8_0
+>>> defined at repack.cpp:799 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:799)
+>>>            repack.cpp.o:(ggml_gemv_q4_0_4x8_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:498 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:498)
+>>>            repack.cpp.o:(.text.ggml_gemv_q4_0_4x8_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_iq4_nl_4x4_q8_0
+>>> defined at repack.cpp:1122 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1122)
+>>>            repack.cpp.o:(ggml_gemv_iq4_nl_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:660 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:660)
+>>>            repack.cpp.o:(.text.ggml_gemv_iq4_nl_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_mxfp4_4x4_q8_0
+>>> defined at repack.cpp:1198 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1198)
+>>>            repack.cpp.o:(ggml_gemv_mxfp4_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:789 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:789)
+>>>            repack.cpp.o:(.text.ggml_gemv_mxfp4_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q4_K_8x4_q8_K
+>>> defined at repack.cpp:887 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:887)
+>>>            repack.cpp.o:(ggml_gemv_q4_K_8x4_q8_K) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:922 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:922)
+>>>            repack.cpp.o:(.text.ggml_gemv_q4_K_8x4_q8_K+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q5_K_8x4_q8_K
+>>> defined at repack.cpp:1105 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1105)
+>>>            repack.cpp.o:(ggml_gemv_q5_K_8x4_q8_K) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:1235 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:1235)
+>>>            repack.cpp.o:(.text.ggml_gemv_q5_K_8x4_q8_K+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q5_K_8x8_q8_K
+>>> defined at repack.cpp:1109 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1109)
+>>>            repack.cpp.o:(ggml_gemv_q5_K_8x8_q8_K) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:1652 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:1652)
+>>>            repack.cpp.o:(.text.ggml_gemv_q5_K_8x8_q8_K+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q6_K_8x4_q8_K
+>>> defined at repack.cpp:1114 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1114)
+>>>            repack.cpp.o:(ggml_gemv_q6_K_8x4_q8_K) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:1841 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:1841)
+>>>            repack.cpp.o:(.text.ggml_gemv_q6_K_8x4_q8_K+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q6_K_8x8_q8_K
+>>> defined at repack.cpp:1118 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1118)
+>>>            repack.cpp.o:(ggml_gemv_q6_K_8x8_q8_K) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:2484 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:2484)
+>>>            repack.cpp.o:(.text.ggml_gemv_q6_K_8x8_q8_K+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q8_0_4x4_q8_0
+>>> defined at repack.cpp:1280 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1280)
+>>>            repack.cpp.o:(ggml_gemv_q8_0_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:2542 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:2542)
+>>>            repack.cpp.o:(.text.ggml_gemv_q8_0_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q8_0_4x8_q8_0
+>>> defined at repack.cpp:1327 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1327)
+>>>            repack.cpp.o:(ggml_gemv_q8_0_4x8_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:2713 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:2713)
+>>>            repack.cpp.o:(.text.ggml_gemv_q8_0_4x8_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q1_0_4x4_q8_0
+>>> defined at repack.cpp:1374 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1374)
+>>>            repack.cpp.o:(ggml_gemv_q1_0_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:2774 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:2774)
+>>>            repack.cpp.o:(.text.ggml_gemv_q1_0_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemv_q1_0_4x8_q8_0
+>>> defined at repack.cpp:1437 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1437)
+>>>            repack.cpp.o:(ggml_gemv_q1_0_4x8_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:2839 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:2839)
+>>>            repack.cpp.o:(.text.ggml_gemv_q1_0_4x8_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemm_q4_0_4x4_q8_0
+>>> defined at repack.cpp:1785 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1785)
+>>>            repack.cpp.o:(ggml_gemm_q4_0_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:3320 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:3320)
+>>>            repack.cpp.o:(.text.ggml_gemm_q4_0_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemm_q4_0_4x8_q8_0
+>>> defined at repack.cpp:1841 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1841)
+>>>            repack.cpp.o:(ggml_gemm_q4_0_4x8_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:3799 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:3799)
+>>>            repack.cpp.o:(.text.ggml_gemm_q4_0_4x8_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemm_iq4_nl_4x4_q8_0
+>>> defined at repack.cpp:2219 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:2219)
+>>>            repack.cpp.o:(ggml_gemm_iq4_nl_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:4313 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:4313)
+>>>            repack.cpp.o:(.text.ggml_gemm_iq4_nl_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemm_mxfp4_4x4_q8_0
+>>> defined at repack.cpp:2319 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:2319)
+>>>            repack.cpp.o:(ggml_gemm_mxfp4_4x4_q8_0) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:4394 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:4394)
+>>>            repack.cpp.o:(.text.ggml_gemm_mxfp4_4x4_q8_0+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemm_q4_K_8x4_q8_K
+>>> defined at repack.cpp:1949 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:1949)
+>>>            repack.cpp.o:(ggml_gemm_q4_K_8x4_q8_K) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:4594 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:4594)
+>>>            repack.cpp.o:(.text.ggml_gemm_q4_K_8x4_q8_K+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: duplicate symbol: ggml_gemm_q5_K_8x4_q8_K
+>>> defined at repack.cpp:2203 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/repack.cpp:2203)
+>>>            repack.cpp.o:(ggml_gemm_q5_K_8x4_q8_K) in archive llama.cpp/ggml/src/libggml-cpu.a
+>>> defined at repack.cpp:4823 (D:/codeagent/src/llamacpp/llama.cpp-master/ggml/src/ggml-cpu/arch/arm/repack.cpp:4823)
+>>>            repack.cpp.o:(.text.ggml_gemm_q5_K_8x4_q8_K+0x0) in archive llama.cpp/ggml/src/libggml-cpu.a
+
+ld.lld: error: too many errors emitted, stopping now (use --error-limit=0 to see all errors)
+clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+ninja: build stopped: subcommand failed.

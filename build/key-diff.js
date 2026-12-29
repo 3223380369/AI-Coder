@@ -1,0 +1,12 @@
+const fs = require('fs');
+const form = fs.readFileSync('D:/codeagent/pc/renderer/modules/settings-form.js', 'utf8');
+const start = form.indexOf('function collectSettings(');
+const body = form.slice(start, form.indexOf('\n}', start));
+const keys = [...body.matchAll(/^\s{4}([A-Za-z0-9_]+)\s*:/gm)].map(m => m[1]);
+const schema = require('D:/codeagent/pc/core/settings-schema');
+const defs = Object.keys(schema.DEFAULTS);
+console.log('保存函数写入的键：' + keys.length + ' 个');
+console.log('默认设置键：' + defs.length + ' 个');
+const noUi = defs.filter(k => !keys.includes(k));
+console.log('没有任何界面控件会保存的键：' + noUi.length + ' 个');
+console.log(noUi.join('\n'));

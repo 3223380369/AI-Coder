@@ -1,0 +1,49 @@
+netsim I 12-25 00:21:12.714 netsimd.rs:525 - netsim startup
+netsim I 12-25 00:21:12.715 netsimd.rs:535 - Artifacts: "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\netsimd"
+netsim I 12-25 00:21:12.716 netsimd.rs:537 - Args {
+    fd_startup_str: None,
+    connector_instance: None,
+    instance: None,
+    logtostderr: false,
+    dev: false,
+    no_cli_ui: true,
+    no_web_ui: false,
+    http_proxy: None,
+    no_shutdown: false,
+    idle_shutdown_timeout: None,
+    startup_timeout: None,
+    pcap: false,
+    disable_address_reuse: false,
+    verbose: false,
+    version: false,
+    grpc_port: None,
+    http_port: None,
+    hci_port: None,
+    tcp_port: None,
+    ws_port: None,
+    host_dns: Some(
+        "192.168.2.1,2408:8459:3241:cedb::b5",
+    ),
+    forward_host_mdns: false,
+    test_beacons: false,
+    no_test_beacons: false,
+    slirp_native: false,
+    no_slirp_native: false,
+    wifi: WifiConfig {
+        wifi_ssid: None,
+        wifi_password: None,
+        wifi_channel: None,
+        wifi_beacon_interval: None,
+        wifi_mode: None,
+    },
+}
+netsim I 12-25 00:21:12.716 netsimd.rs:555 - Netsim Version: 1.0.29+P143620227, OS: windows, Arch: x86_64
+[11388:37944:1225/085020.156:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+[11388:37944:1225/085020.400:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+[11388:37944:1225/085020.414:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+[11388:37944:1225/085020.427:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+[11388:37944:1225/085020.439:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+[11388:37944:1225/085021.091:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+[11388:37944:1225/085021.103:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+[11388:37944:1225/085021.369:ERROR:ssl_client_socket_impl.cc(982)] handshake failed; returned -1, SSL error code 1, net_error -101
+pc_memory_init: above 4g size: 40000000

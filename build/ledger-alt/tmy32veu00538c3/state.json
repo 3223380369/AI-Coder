@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "tmy32veu00538c3",
+  "title": "验证台账目录设置",
+  "goal": "验证台账目录设置",
+  "workspace": "D:\\codeagent\\build\\memtest",
+  "status": "running",
+  "plan": [],
+  "acceptance": [
+    {
+      "id": "A1",
+      "text": "台账文件名出现在指定目录",
+      "command": "",
+      "status": "pending",
+      "verifiedBy": "",
+      "evidence": []
+    }
+  ],
+  "risks": [],
+  "next": "",
+  "checkpoints": [],
+  "createdAt": "2026-12-25T14:20:32.857Z",
+  "updatedAt": "2026-12-25T14:20:32.857Z",
+  "verified_state": {
+    "at": "",
+    "command": "",
+    "code": null,
+    "outputHash": "",
+    "acceptance": [],
+    "ok": false
+  },
+  "lastSeq": 1,
+  "lastHash": "a59baca3a3a76ba64d82b9bd40c71551d7e5c8a29418fee08137d8ab66b19ce1",
+  "closedAt": ""
+}
