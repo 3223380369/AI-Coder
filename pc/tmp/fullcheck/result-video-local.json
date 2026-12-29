@@ -1,0 +1,5 @@
+{
+ "成功": true,
+ "秒": 287.9,
+ "输出": "本地视频扩散已生成：D:\\codeagent\\pc\\tmp\\fullcheck\\ws\\out\\本地扩散核验.mp4\n引擎：stable-diffusion.cpp · wan\n256×256，17 帧，8 fps\n大小：0.04 MB，256×256，2.13 秒"
+}

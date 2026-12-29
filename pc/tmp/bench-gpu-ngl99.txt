@@ -1,0 +1,12 @@
+load_backend: loaded RPC backend from D:\codeagent\pc\runtime\packs\vulkan-b13412\llama\ggml-rpc.dll
+ggml_vulkan: Found 1 Vulkan devices:
+ggml_vulkan: 0 = NVIDIA GeForce GT 1010 (NVIDIA) | uma: 0 | rebar: 0 | fp16: 0 | bf16: 0 | fp8: 0 | fp4: 0 | warp size: 32 | shared memory: 49152 | int dot: 1 | matrix cores: none
+ggml_vulkan: codegen: on (shaderc)
+load_backend: loaded Vulkan backend from D:\codeagent\pc\runtime\packs\vulkan-b13412\llama\ggml-vulkan.dll
+load_backend: loaded CPU backend from D:\codeagent\pc\runtime\packs\vulkan-b13412\llama\ggml-cpu-icelake.dll
+| model                          |       size |     params | backend    | ngl |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --------------: | -------------------: |
+| qwen35 0.8B Q4_K - Medium      | 497.39 MiB |   752.39 M | Vulkan     |  99 |           pp128 |        296.68 ± 3.59 |
+| qwen35 0.8B Q4_K - Medium      | 497.39 MiB |   752.39 M | Vulkan     |  99 |            tg32 |         34.41 ± 0.25 |
+
+build: 4fd791031 (13412)

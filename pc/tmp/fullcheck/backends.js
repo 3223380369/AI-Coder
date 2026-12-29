@@ -1,0 +1,10 @@
+const store = require('D:/codeagent/pc/core/store.js');
+store.init({ getPath: () => process.env.APPDATA });
+const s = store.getSettings();
+console.log('图片后端: ' + JSON.stringify({ img: s.imageLocalRuntime, api: s.imageApiBase || s.sdWebuiUrl || '' }));
+console.log('视频后端: ' + JSON.stringify({ vid: s.videoLocalRuntime }));
+console.log('音乐后端: ' + JSON.stringify({ music: s.musicLocalRuntime }));
+console.log('语音合成: ' + JSON.stringify({ tts: s.ttsLocalRuntime }));
+console.log('语音识别: ' + JSON.stringify({ asr: s.asrLocalRuntime }));
+const container = require('D:/codeagent/pc/core/container.js');
+container.plan(s).then(p => { console.log('容器计划: ' + JSON.stringify(p).slice(0, 500)); });

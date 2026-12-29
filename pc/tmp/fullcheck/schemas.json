@@ -1,0 +1,654 @@
+[
+ {
+  "n": "apk_build",
+  "p": [
+   "dir",
+   "task",
+   "timeout_sec",
+   "clean"
+  ],
+  "r": []
+ },
+ {
+  "n": "apk_verify",
+  "p": [
+   "apk",
+   "list_files",
+   "file_limit"
+  ],
+  "r": [
+   "apk"
+  ]
+ },
+ {
+  "n": "apply_patch",
+  "p": [
+   "path",
+   "start_line",
+   "end_line",
+   "content"
+  ],
+  "r": [
+   "path",
+   "start_line",
+   "end_line",
+   "content"
+  ]
+ },
+ {
+  "n": "app_verify",
+  "p": [
+   "exe",
+   "keys",
+   "args",
+   "keep",
+   "wait_ms"
+  ],
+  "r": [
+   "exe"
+  ]
+ },
+ {
+  "n": "audio_edit",
+  "p": [
+   "mode",
+   "path",
+   "paths",
+   "out",
+   "start",
+   "end",
+   "bitrate"
+  ],
+  "r": []
+ },
+ {
+  "n": "audio_transcribe",
+  "p": [
+   "path",
+   "save_to",
+   "max_chars",
+   "engine",
+   "translate_to",
+   "words",
+   "vad"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "binary_inspect",
+  "p": [
+   "path",
+   "max_mb",
+   "strings"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "code_outline",
+  "p": [
+   "path",
+   "ext",
+   "max_files"
+  ],
+  "r": []
+ },
+ {
+  "n": "code_task",
+  "p": [
+   "task",
+   "files",
+   "apply",
+   "force",
+   "review",
+   "verify",
+   "verify_task",
+   "verify_command",
+   "repair_attempts"
+  ],
+  "r": [
+   "task"
+  ]
+ },
+ {
+  "n": "deep_research",
+  "p": [
+   "question",
+   "depth",
+   "max_sources",
+   "preset",
+   "concurrency",
+   "gap_rounds",
+   "gap_queries",
+   "citation_repair_attempts",
+   "critic_rounds",
+   "kb_results"
+  ],
+  "r": [
+   "question"
+  ]
+ },
+ {
+  "n": "delete_file",
+  "p": [
+   "path",
+   "recursive"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "dependency_audit",
+  "p": [
+   "path",
+   "max_packages"
+  ],
+  "r": []
+ },
+ {
+  "n": "design_guide",
+  "p": [
+   "style"
+  ],
+  "r": []
+ },
+ {
+  "n": "document_extract",
+  "p": [
+   "path",
+   "max_chars"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "download_file",
+  "p": [
+   "url",
+   "path",
+   "max_mb"
+  ],
+  "r": [
+   "url",
+   "path"
+  ]
+ },
+ {
+  "n": "edit_file",
+  "p": [
+   "path",
+   "old",
+   "new",
+   "replace_all",
+   "dry_run"
+  ],
+  "r": [
+   "path",
+   "old",
+   "new"
+  ]
+ },
+ {
+  "n": "file_info",
+  "p": [
+   "path",
+   "hash",
+   "preview_lines"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "glob_files",
+  "p": [
+   "pattern",
+   "path",
+   "limit"
+  ],
+  "r": [
+   "pattern"
+  ]
+ },
+ {
+  "n": "grep_files",
+  "p": [
+   "pattern",
+   "path",
+   "glob",
+   "ignore_case",
+   "limit"
+  ],
+  "r": [
+   "pattern"
+  ]
+ },
+ {
+  "n": "http_audit",
+  "p": [
+   "url"
+  ],
+  "r": []
+ },
+ {
+  "n": "http_request",
+  "p": [
+   "url",
+   "method",
+   "headers",
+   "body",
+   "timeout_ms",
+   "max_bytes",
+   "follow_redirects"
+  ],
+  "r": [
+   "url"
+  ]
+ },
+ {
+  "n": "image_edit",
+  "p": [
+   "path",
+   "out",
+   "mode",
+   "width",
+   "height",
+   "x",
+   "y",
+   "angle",
+   "quality"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "image_generate",
+  "p": [
+   "prompt",
+   "negative",
+   "out",
+   "width",
+   "height",
+   "aspect",
+   "steps",
+   "seed",
+   "count",
+   "model"
+  ],
+  "r": [
+   "prompt"
+  ]
+ },
+ {
+  "n": "kb_add",
+  "p": [
+   "path",
+   "title"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "kb_list",
+  "p": [
+   "top_n"
+  ],
+  "r": []
+ },
+ {
+  "n": "kb_remove",
+  "p": [
+   "id",
+   "title"
+  ],
+  "r": []
+ },
+ {
+  "n": "kb_search",
+  "p": [
+   "query",
+   "top_n"
+  ],
+  "r": [
+   "query"
+  ]
+ },
+ {
+  "n": "mcp_call",
+  "p": [
+   "server",
+   "tool",
+   "arguments"
+  ],
+  "r": [
+   "server",
+   "tool"
+  ]
+ },
+ {
+  "n": "mcp_list",
+  "p": [],
+  "r": []
+ },
+ {
+  "n": "media_probe",
+  "p": [
+   "path"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "memory_list",
+  "p": [],
+  "r": []
+ },
+ {
+  "n": "memory_note",
+  "p": [
+   "text",
+   "kind"
+  ],
+  "r": [
+   "text"
+  ]
+ },
+ {
+  "n": "move_file",
+  "p": [
+   "from",
+   "to",
+   "overwrite"
+  ],
+  "r": [
+   "from",
+   "to"
+  ]
+ },
+ {
+  "n": "multi_edit",
+  "p": [
+   "edits",
+   "dry_run",
+   "backup"
+  ],
+  "r": [
+   "edits"
+  ]
+ },
+ {
+  "n": "music_analyze",
+  "p": [
+   "path",
+   "prompt",
+   "max_chars"
+  ],
+  "r": [
+   "path"
+  ]
+ },
+ {
+  "n": "music_generate",
+  "p": [
+   "prompt",
+   "lyrics",
+   "path",
+   "duration",
+   "steps",
+   "threads",
+   "family",
+   "model",
+   "format"
+  ],
+  "r": [
+   "prompt"
+  ]
+ },
+ {
+  "n": "project_index",
+  "p": [
+   "path",
+   "max_files",
+   "budget_chars",
+   "focus",
+   "refresh"
+  ],
+  "r": []
+ },
+ {
+  "n": "runtime_bootstrap",
+  "p": [
+   "name",
+   "url",
+   "platform",
+   "bin"
+  ],
+  "r": [
+   "name"
+  ]
+ },
+ {
+  "n": "run_code",
+  "p": [
+   "lang",
+   "code",
+   "path",
+   "max_seconds",
+   "args"
+  ],
+  "r": []
+ },
+ {
+  "n": "run_project",
+  "p": [
+   "task",
+   "cwd",
+   "script",
+   "command",
+   "preview",
+   "timeout_sec"
+  ],
+  "r": []
+ },
+ {
+  "n": "run_tests",
+  "p": [
+   "command",
+   "script",
+   "kind",
+   "cwd",
+   "timeout_sec"
+  ],
+  "r": []
+ },
+ {
+  "n": "sandbox_doctor",
+  "p": [
+   "timeout_sec"
+  ],
+  "r": []
+ },
+ {
+  "n": "sandbox_repair",
+  "p": [
+   "packages",
+   "distro"
+  ],
+  "r": []
+ },
+ {
+  "n": "security_audit",
+  "p": [
+   "path",
+   "min_severity",
+   "max_files"
+  ],
+  "r": []
+ },
+ {
+  "n": "skill_list",
+  "p": [
+   "only_usable"
+  ],
+  "r": []
+ },
+ {
+  "n": "skill_read",
+  "p": [
+   "skill",
+   "max_chars"
+  ],
+  "r": [
+   "skill"
+  ]
+ },
+ {
+  "n": "task_ledger",
+  "p": [
+   "action",
+   "task_id",
+   "title",
+   "goal",
+   "plan",
+   "acceptance",
+   "risks",
+   "next",
+   "plan_id",
+   "step",
+   "status",
+   "note",
+   "evidence",
+   "files",
+   "acceptance_id",
+   "acceptance_ids",
+   "task",
+   "command",
+   "cwd",
+   "timeout_sec",
+   "limit"
+  ],
+  "r": [
+   "action"
+  ]
+ },
+ {
+  "n": "translate_text",
+  "p": [
+   "text",
+   "path",
+   "target",
+   "engine",
+   "out"
+  ],
+  "r": []
+ },
+ {
+  "n": "tts_file",
+  "p": [
+   "text",
+   "path",
+   "voice",
+   "rate",
+   "voiceRef",
+   "referenceText"
+  ],
+  "r": [
+   "text"
+  ]
+ },
+ {
+  "n": "video_compose",
+  "p": [
+   "images",
+   "audio",
+   "out",
+   "duration",
+   "width",
+   "height",
+   "fps"
+  ],
+  "r": [
+   "images"
+  ]
+ },
+ {
+  "n": "video_edit",
+  "p": [
+   "path",
+   "mode",
+   "out",
+   "start",
+   "end",
+   "time",
+   "fps"
+  ],
+  "r": [
+   "path",
+   "mode"
+  ]
+ },
+ {
+  "n": "video_generate",
+  "p": [
+   "prompt",
+   "scenes",
+   "images",
+   "out",
+   "engine",
+   "frames",
+   "steps",
+   "cfg",
+   "negative",
+   "count",
+   "duration",
+   "total_duration",
+   "width",
+   "height",
+   "image_width",
+   "image_height",
+   "fps",
+   "narration",
+   "narration_text",
+   "voice",
+   "seed"
+  ],
+  "r": [
+   "prompt"
+  ]
+ },
+ {
+  "n": "web_autotest",
+  "p": [
+   "target",
+   "width",
+   "height",
+   "steps",
+   "out_dir"
+  ],
+  "r": [
+   "target"
+  ]
+ },
+ {
+  "n": "web_render",
+  "p": [
+   "target",
+   "width",
+   "height",
+   "wait_ms",
+   "out",
+   "full_page"
+  ],
+  "r": [
+   "target"
+  ]
+ }
+]

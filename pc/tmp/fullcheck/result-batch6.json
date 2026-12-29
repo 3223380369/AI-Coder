@@ -1,0 +1,38 @@
+[
+ {
+  "项": "技能列表",
+  "成功": true,
+  "秒": 0.2,
+  "输出": "本地技能共 2 个：\n- 表格清洗：把脏表格规范成统一列名与类型，输出干净副本（会写入工作区文件）\n- 核验技能包"
+ },
+ {
+  "项": "读技能说明",
+  "成功": true,
+  "秒": 0,
+  "输出": "技能：核验技能包\n风险：未声明\n文件：SKILL.md\n\n# 核验技能包\n\n这是核验用的技能包，用来确认技能清单与读取功能是否真实可用。\n\n## 用法\n第一步：读出这份说明。\n第二步：按说明里的编号回答。\n\n## 暗号\n核验暗号是：青松七号。\r\n"
+ },
+ {
+  "项": "跑命令",
+  "成功": true,
+  "秒": 3.3,
+  "输出": "v22.23.2\n核验通过"
+ },
+ {
+  "项": "跑代码",
+  "成功": false,
+  "秒": 2.9,
+  "输出": "退出码 1\n耗时 2.6s\n改动：无\nnode:internal/modules/cjs/loader:1433\n  throw err;\n  ^\n\nError: Cannot find module '/ws/D:\\codeagent\\pc\\tmp\\fullcheck\\ws\\.aicoder-inline-mxyxknf1-40nh.js'\n    at Function._resolveFilename (node:internal/modules/cjs/loader:1430:15)\n    at defaultResolveImpl (node:internal/modules/cjs/loader:1040:19)\n    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1045:22)\n    at Fu…"
+ },
+ {
+  "项": "跑项目",
+  "成功": true,
+  "秒": 2.4,
+  "输出": "技术栈：自定义\n命令：node -e \"console.log(1+1)\"（使用传入 command）\n退出码：0\n耗时：2.1s\n改动文件：无\n\n2"
+ },
+ {
+  "项": "跑测试",
+  "成功": true,
+  "秒": 2.3,
+  "输出": "技术栈：自定义\n命令：node -e \"console.log(2+2)\"（使用传入 command）\n退出码：0\n耗时：2.0s\n改动文件：无\n\n4"
+ }
+]

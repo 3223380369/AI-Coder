@@ -1,0 +1,5 @@
+{
+ "成功": true,
+ "秒": 20.5,
+ "输出": "工具链：JDK E:\\android-toolchain\\jdk-17.0.21.1+2 / SDK D:\\codeagent\\sdk\n构建成功：build.ps1\nAPK: D:\\codeagent\\build\\out\\AI-Coder-debug.apk\n大小: 69.99 MB\n\nadd lib: libproot_exec.so\nadd lib: libproot_loader.so\nadd lib: libsdcli.so\nadd lib: libtalloc.so\nSigner #1 certificate DN: CN=AI Coder Debug, O=Local, C=CN\nSigner #1 certificate SHA-256 digest: 1c94a3a399f55dd78a2e9c3b1e9784439731ade9a2db4478805313e2470911c5\nSigner #1 certificate SHA-1 digest: 99eb96b31a2aff52c7ad75fc2e8984a81ad7f5de\nSigner #1 certificate MD5 digest: afc9abdc88b101349b9737901cd992f9\nAPK: D:\\codeagent\\build\\out\\AI-Coder-debug.apk 70.0 MB\nDONE -> D:\\codeagent\\build\\out\\AI-Coder-debug.apk"
+}

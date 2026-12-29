@@ -1,0 +1,44 @@
+[
+ {
+  "项": "发网络请求",
+  "成功": true,
+  "秒": 0.6,
+  "输出": "HTTP 200 OK\nURL: https://cn.bing.com/\nContent-Type: text/html; charset=utf-8\nContent-Length: 6565\n返回字节: 15956\ncache-control: private\n正文:\n<!doctype html><html lang=\"zh\" dir=\"ltr\"><head><meta name=\"theme-color\" content=\"#4F4F4F\" /><meta name=\"description\" content=\"使用 Microsoft 必应进行搜索，并利用 AI 的强大功能查找信息、…"
+ },
+ {
+  "项": "网站安全体检",
+  "成功": true,
+  "秒": 0.4,
+  "输出": "检查 https://www.baidu.com → https://www.baidu.com，HTTP 200\n\n通过 5 / 13 项：\n  [ok] 最终使用 HTTPS  https://www.baidu.com\n  [high] HSTS  缺失：建议 max-age=31536000; includeSubDomains\n  [ok] CSP  frame-ancestors 'self' https://chat.baidu.com http://mirror-chat.baidu.com https://fj-chat.baidu.com https://hba-chat.…"
+ },
+ {
+  "项": "下载文件",
+  "成功": true,
+  "秒": 0.4,
+  "输出": "已下载 下载样本.txt（0.00 MB）"
+ },
+ {
+  "项": "联网搜索",
+  "成功": false,
+  "秒": 0,
+  "输出": "没有检索到结果"
+ },
+ {
+  "项": "读网页正文",
+  "成功": false,
+  "秒": 0,
+  "输出": "工具失败：ctx.fetchText is not a function"
+ },
+ {
+  "项": "网页截图",
+  "成功": true,
+  "秒": 3.7,
+  "输出": "渲染完成\n来源: 核验页.html\n视口: 900×500，等待 800 毫秒\n图片: renders/_-20261222163155.png\n大小: 18.0 KB"
+ },
+ {
+  "项": "网页交互自测",
+  "成功": true,
+  "秒": 1.1,
+  "输出": "页面自测完成（3 步）\n视口 412×780\n[\n {\n  \"step\": \"(空)\",\n  \"skipped\": true\n },\n {\n  \"step\": \"(空)\",\n  \"skipped\": true\n },\n {\n  \"step\": \"shot\",\n  \"file\": \"shots/web-test/final.png\",\n  \"auto\": true\n }\n]"
+ }
+]

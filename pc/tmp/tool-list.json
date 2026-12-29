@@ -1,0 +1,272 @@
+[
+ {
+  "file": "apk_build.js",
+  "name": "apk_build",
+  "desc": "构建本机 Android 工程并返回 APK：优先用 Gradle Wrapper，也支持项目自带的 build.ps1 / build.py。自动注入设置里的 JDK / Android SDK / Gradle 缓存环境；工程目录、任务、超时都在设置里改。"
+ },
+ {
+  "file": "apk_verify.js",
+  "name": "apk_verify",
+  "desc": "核验安卓安装包是不是真的能装、有没有签名、里面装了什么：验 v1/v2/v3 签名与证书、读包名版本与启动页面、列包内文件和权限。打包之后必须跑这一步，不能只凭“打完了”就交付。"
+ },
+ {
+  "file": "app_verify.js",
+  "name": "app_verify",
+  "desc": "验收电脑端程序（EXE）：真的把它启动起来，等窗口出现，截下窗口画面，按你给的按键（比如空格开始、方向键、R 重开），再截一张，最后回报窗口标题、尺寸、程序有没有崩、画面存在哪个文件。交付电脑版之前必须跑这一步，不能只说\"打包好了\"。"
+ },
+ {
+  "file": "apply_patch.js",
+  "name": "apply_patch",
+  "desc": "按行号区间修改文件：把第 start_line 到 end_line 行替换成给定内容。end_line 小于 start_line 表示在该位置插入。改完会报前后行数，便于核对。"
+ },
+ {
+  "file": "audio_edit.js",
+  "name": "audio_edit",
+  "desc": "本地音频处理：转格式、裁剪时间段、多段合并。使用内置 ffmpeg；文字转语音用 tts_file。"
+ },
+ {
+  "file": "audio_transcribe.js",
+  "name": "audio_transcribe",
+  "desc": "转写工作区音频或视频，返回全文和分段时间轴；可指定引擎（auto/local/sherpa/asr/aux），也可直接翻译成目标语言。不联网，不调用云端语音服务。"
+ },
+ {
+  "file": "binary_inspect.js",
+  "name": "binary_inspect",
+  "desc": "静态解析文件结构：可执行文件（PE/ELF/Mach-O）的架构、入口、节区、导入表；图片（PNG/JPEG/GIF/BMP/WEBP/TIFF）的真实宽高、位深、帧数；以及 PDF/ZIP/7z/RAR/MP4/WAV/OGG/MP3/SQLite 等容器类型；另给大小、哈希、熵与可打印字符串。只读，不执行、不解码、不调试。"
+ },
+ {
+  "file": "code_outline.js",
+  "name": "code_outline",
+  "desc": "静态解析代码结构：函数、类、类型、路由、导入和行号。支持 JS/TS/Python/Java/Kotlin/C#/Go/Rust/C/C++/PHP/Ruby/Swift/Lua；只读，不执行。"
+ },
+ {
+  "file": "code_task.js",
+  "name": "code_task",
+  "desc": "运行代码子智能体链：planner 先给出严谨目标/验收标准，coder 产出可直接落地的完整文件，reviewer 独立挑错；默认只给方案不改文件，apply=true 才写入。验收失败时会把真实错误交给修复子智能体并复验，最终仍失败会明确返回失败。适合跨文件改动、重构、修 bug、写测试；简单问答不要用。"
+ },
+ {
+  "file": "deep_research.js",
+  "name": "deep_research",
+  "desc": "自动跑一条子智能体研究链：planner 写清目标/范围/非目标与每个子问题所需证据 → 多路 reader 并行检索并保留真实编号来源 → 缺口分析补搜 → 主模型只基于证据汇总 → 引用编号校验。预算按机器/模型能力动态推导，也可由用户覆盖；适合需要多来源核对的事实/项目研究，不要用它代替简单问答。"
+ },
+ {
+  "file": "delete_file.js",
+  "name": "delete_file",
+  "desc": "删除工作区里的文件或目录。删非空目录必须显式 recursive=true；删除前请先确认路径，不能删工作区根目录。"
+ },
+ {
+  "file": "dependency_audit.js",
+  "name": "dependency_audit",
+  "desc": "检查 npm 依赖漏洞（OSV.dev 批量查询）并标出 git/http 依赖、安装脚本、缺失 integrity 等供应链风险。只读 package.json/package-lock。"
+ },
+ {
+  "file": "design_guide.js",
+  "name": "design_guide",
+  "desc": "取项目的界面设计规范：配色、字号、间距、圆角、阴影、字体与硬性规则，并给出一份可直接用的样式变量。做页面、按钮、卡片、表格时先取它再动手。"
+ },
+ {
+  "file": "document_extract.js",
+  "name": "document_extract",
+  "desc": "读取工作区里的 Office/电子书并抽取正文：docx、xlsx、pptx、odt/ods、epub、html、csv、txt、pdf。xlsx 按工作表输出制表符分隔行；pdf 自带解析组件，换台电脑不用另装工具。只读，不执行宏。"
+ },
+ {
+  "file": "download_file.js",
+  "name": "download_file",
+  "desc": "把 http/https 文件流式下载到工作区，支持断点续传；默认按磁盘余量，不设固定的 100MB/2GB 上限。用于模型、工具包和公开数据。"
+ },
+ {
+  "file": "edit_file.js",
+  "name": "edit_file",
+  "desc": "对工作区文本文件做精确字符串替换：可限定只替换一处、全部替换或先试运行。比整文件重写更省 token，也不会误改其他位置。"
+ },
+ {
+  "file": "file_info.js",
+  "name": "file_info",
+  "desc": "读取工作区文件/目录的大小、时间、类型、文本行数和 SHA-256，不改文件内容。用于核对产物、判断是否被截断、比较文件是否变化。"
+ },
+ {
+  "file": "glob_files.js",
+  "name": "glob_files",
+  "desc": "按 glob 在工作区查找文件，返回相对路径；用于定位源码、配置和资源。"
+ },
+ {
+  "file": "grep_files.js",
+  "name": "grep_files",
+  "desc": "在工作区文本文件里按正则搜索内容，返回 路径:行号:内容；用于查符号、配置和报错。"
+ },
+ {
+  "file": "http_audit.js",
+  "name": "http_audit",
+  "desc": "被动检查一个网站的 HTTP 安全配置：HSTS、CSP、X-Frame-Options、X-Content-Type-Options、Referrer-Policy、Cookie 属性、CORS、服务端版本泄露、HTTP 跳转。只发普通 GET，不做注入/爆破/端口扫描。"
+ },
+ {
+  "file": "http_request.js",
+  "name": "http_request",
+  "desc": "发起一次通用 HTTP 请求（GET/POST/PUT/PATCH/DELETE/HEAD），可带请求头和 JSON/表单正文，返回状态码、响应头与正文。用于调用用户自己的 API、核对 Webhook 和验证 HTTP 服务，不代替网页搜索。"
+ },
+ {
+  "file": "image_edit.js",
+  "name": "image_edit",
+  "desc": "本地图片处理：缩放、裁剪、旋转、转格式（png/jpg/webp）、质量压缩。使用内置 ffmpeg，不联网。"
+ },
+ {
+  "file": "image_generate.js",
+  "name": "image_generate",
+  "desc": "文生图并保存到工作区。优先使用本地 stable-diffusion.cpp 扩散模型；未配置本地模型时，可调用设置里的 Stable Diffusion WebUI，或按设置使用免密在线生成（image.pollinations.ai，提示词会发送到该服务）。"
+ },
+ {
+  "file": "kb_add.js",
+  "name": "kb_add",
+  "desc": "把一个工作区文本文件加入本地知识库，供后续 kb_search 检索。只读工作区内文件，不联网。"
+ },
+ {
+  "file": "kb_list.js",
+  "name": "kb_list",
+  "desc": "列出本地知识库已导入的资料（id、标题、来源、段数、字符数），用于核对或选择要删除的文档。"
+ },
+ {
+  "file": "kb_remove.js",
+  "name": "kb_remove",
+  "desc": "从本地知识库删除一篇资料，可按文档 id 或精确标题删除；删除前先用 kb_list 核对。"
+ },
+ {
+  "file": "kb_search.js",
+  "name": "kb_search",
+  "desc": "检索本地知识库并返回带 [K1] 编号、标题和来源路径的证据片段。回答本地资料问题时先用它，不要直接猜。"
+ },
+ {
+  "file": "mcp_call.js",
+  "name": "mcp_call",
+  "desc": "调用已配置 MCP 服务器上的工具。先用 mcp_list 查服务器和工具名；args 传 JSON 对象。"
+ },
+ {
+  "file": "mcp_list.js",
+  "name": "mcp_list",
+  "desc": "列出设置中配置的 MCP 服务器及其工具。先调用它发现工具，再用 mcp_call 执行；配置为空时返回未配置。"
+ },
+ {
+  "file": "media_probe.js",
+  "name": "media_probe",
+  "desc": "读取工作区音视频的时长、分辨率、编码和是否有音轨，不做转码。"
+ },
+ {
+  "file": "memory_list.js",
+  "name": "memory_list",
+  "desc": "列出当前项目记忆里已经记下的内容（约定、目标、常用文件与常用命令）。"
+ },
+ {
+  "file": "memory_note.js",
+  "name": "memory_note",
+  "desc": "把长期有用的信息记进项目记忆：项目约定、编码规范、长期目标、关键事实。只记以后还用得上的内容，一次性任务不要记。"
+ },
+ {
+  "file": "move_file.js",
+  "name": "move_file",
+  "desc": "把工作区里的文件或目录移动到新位置，也可以用来重命名。目标已存在时默认不覆盖，要覆盖需显式 overwrite=true。只在工作区内操作。"
+ },
+ {
+  "file": "multi_edit.js",
+  "name": "multi_edit",
+  "desc": "一次事务性修改多个文件/多个位置：先全部校验 old 是否唯一匹配，任一失败就整批不写盘；支持备份、回滚和 dry_run 预览。适合跨文件重构、批量替换、修一组相关 bug，比逐文件 write_file 更安全省 token。"
+ },
+ {
+  "file": "music_analyze.js",
+  "name": "music_analyze",
+  "desc": "用本地专用音乐理解模型（留空则复用辅助多模态模型）分析工作区音频/视频：曲风、情绪、节奏、乐器、人声和可听清歌词；不联网，不编造听不清的内容。"
+ },
+ {
+  "file": "music_generate.js",
+  "name": "music_generate",
+  "desc": "把文字描述生成音乐/歌曲并写入工作区。优先使用本地 audio.cpp（ACE Music / ACE-Step 等 GGUF），也可用设置里的 HTTP 服务（MusicGen / ACE-Step / 自建）；都不就绪时明确报错，不伪造音频。"
+ },
+ {
+  "file": "project_index.js",
+  "name": "project_index",
+  "desc": "扫描工作区生成 Repo Map：符号、行号、全局引用频率和导入边，按查询相关度排序；含文件树、语言、package 脚本、测试与入口线索。适合接手陌生项目、跨文件重构和长任务开始前先定位，不读二进制，不执行命令。"
+ },
+ {
+  "file": "run_code.js",
+  "name": "run_code",
+  "desc": "沙盒执行单段代码或工作区脚本，支持 node/python/pwsh/bash/ruby/php/perl/go/rust/java/c/cpp/typescript；返回退出码、耗时、stderr 和真实改动文件。默认关闭，必须在设置里允许沙盒执行；编译产物放在工作区临时目录并在结束后清理。"
+ },
+ {
+  "file": "run_project.js",
+  "name": "run_project",
+  "desc": "沙盒执行真实项目任务：自动识别 npm/pnpm/yarn/bun、pytest、Cargo、Go、Maven、Gradle、.NET、Ruby、PHP、Make、CMake，运行 test/build/lint/typecheck/run/install，返回退出码、耗时、stdout/stderr 和本任务真实改动的文件。需要设置里允许代码执行；不是口头“应该能跑”。"
+ },
+ {
+  "file": "run_tests.js",
+  "name": "run_tests",
+  "desc": "兼容入口：自动识别并沙盒运行项目测试/构建/类型检查/lint（npm/pnpm/yarn/bun、pytest、Cargo、Go、Maven、Gradle、.NET、Ruby、PHP、Make、CMake），返回退出码、耗时、日志和真实改动文件。需要设置里允许沙盒执行。"
+ },
+ {
+  "file": "runtime_bootstrap.js",
+  "name": "runtime_bootstrap",
+  "desc": "检测沙盒里缺哪种语言运行时（如 python、node）；给了下载地址就下载、解压、登记并校验版本。先不带 url 调用可拿到缺失清单和官方来源，再按返回结果带 url 补齐。"
+ },
+ {
+  "file": "sandbox_doctor.js",
+  "name": "sandbox_doctor",
+  "desc": "只读检测本机执行环境：Node/npm/pnpm/yarn/bun、Python、.NET、Java、Go、Rust、Ruby、PHP、Perl、C/C++、CMake、Make、PowerShell、Bash、Docker、WSL，以及当前沙盒开关和隔离状态。用于在执行项目/代码前判断“这台机器到底能跑什么”，不执行用户代码。"
+ },
+ {
+  "file": "sandbox_repair.js",
+  "name": "sandbox_repair",
+  "desc": "自检并修复容器执行环境：补齐防火墙工具、把防火墙后端切成兼容模式、写入容器解析配置、拉起守护进程；还能把额外系统工具（git、curl、ffmpeg、build-essential 等）装进容器镜像并固化，之后每次起容器都直接可用。容器跑不起来、或容器里缺命令时用它。"
+ },
+ {
+  "file": "security_audit.js",
+  "name": "security_audit",
+  "desc": "本机代码安全审计（防御性，不做攻击/爆破/端口扫描）：扫描命令注入、SQL 注入、XSS、反序列化、路径穿越、TLS 校验、硬编码密钥、弱加密等问题，输出文件、行号和修复建议。"
+ },
+ {
+  "file": "skill_list.js",
+  "name": "skill_list",
+  "desc": "列出本地已安装的技能包：名字、一句话用途、依赖缺什么、会不会执行命令/写文件/联网。需要用法细节再用 skill_read 读全文。"
+ },
+ {
+  "file": "skill_read.js",
+  "name": "skill_read",
+  "desc": "读一个本地技能包的完整说明（SKILL.md 正文）和文件清单。要用某个技能的步骤、参数或脚本前，先用它读清楚，不要凭名字猜做法。"
+ },
+ {
+  "file": "task_ledger.js",
+  "name": "task_ledger",
+  "desc": "长任务持久台账（跨轮/跨对话恢复）：start 建账，checkpoint 记录计划与证据，verify 真实命令逐项验收，close 仅在全部验收通过后关闭。用于多步骤、构建/测试/打包、联网研究、跨文件改造和需要断点续跑的任务；不要用文字“已完成”代替验收。"
+ },
+ {
+  "file": "translate_text.js",
+  "name": "translate_text",
+  "desc": "把文本或工作区文件翻译成目标语言。优先使用设置里独立选择的翻译模型，留空则回退主模型；只输出译文，保留代码/URL/数字。"
+ },
+ {
+  "file": "tts_file.js",
+  "name": "tts_file",
+  "desc": "用本地 Qwen3-TTS（audio.cpp）把文字合成音频并写入工作区；没有本地模型时按设置回退 TTS API 或 Windows 语音，不联网也可用。"
+ },
+ {
+  "file": "video_compose.js",
+  "name": "video_compose",
+  "desc": "用本地 ffmpeg 把多张图片按顺序合成 mp4，可叠加一段音频；支持设定每张停留秒数、画面尺寸、帧率。用于把分镜、商品图、截图做成视频。"
+ },
+ {
+  "file": "video_edit.js",
+  "name": "video_edit",
+  "desc": "本地视频处理：裁剪时间段、转封装/转码、抽单帧、分离音频。使用内置 ffmpeg，不上传。"
+ },
+ {
+  "file": "video_generate.js",
+  "name": "video_generate",
+  "desc": "文生视频：优先用本地 stable-diffusion.cpp 的 Wan/LTX 视频扩散直接生成 mp4；未配置视频模型或选择分镜模式时，回退为“文生图 + 本地 TTS + ffmpeg”分镜合成。"
+ },
+ {
+  "file": "web_autotest.js",
+  "name": "web_autotest",
+  "desc": "用真实浏览器内核打开本地网页或网址，按脚本做按键、手指滑动、点击、等待，并回读页面里的数值和截图，用来证明页面真的能动、能响应操作，而不是只看静态截图。适合验证自己做的小游戏、交互页面和小工具。"
+ },
+ {
+  "file": "web_render.js",
+  "name": "web_render",
+  "desc": "把本地网页或网址用真实浏览器内核渲染成截图（PNG）存进工作区，用来核对页面长什么样、有没有排版和中文问题。支持设定视口宽高和等待时间；生成的图可以直接给用户看。"
+ }
+]

@@ -1,0 +1,1 @@
+{"name":"check-demo","version":"1.0.0","scripts":{"test":"node -e \"console.log(1)\""},"dependencies":{"lodash":"4.17.20"}}

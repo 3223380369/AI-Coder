@@ -1,0 +1,20 @@
+[
+ {
+  "项": "安装核验",
+  "成功": true,
+  "秒": 1.2,
+  "输出": "安装包: AI-Coder-0.3.97.apk\n路径: D:/codeagent/release/AI-Coder-0.3.97.apk\n大小: 73377028 字节 (71657.3 KB)\n修改时间: 2026-12-22T05:48:07.285Z\n\n【签名核验】通过\n  Verifies\n  Verified using v1 scheme (JAR signing): false\n  Verified using v2 scheme (APK Signature Scheme v2): true\n  Verified using v3 scheme (APK Signature Scheme v3): true\n  Verified using v3.1 scheme (APK Signature Scheme v3.1): false\n  Verified using v4 scheme (APK Signature Scheme v4): false\n  Verified for SourceStamp: false\n  Number of signers: 1\n  …"
+ },
+ {
+  "项": "运行时检测",
+  "成功": true,
+  "秒": 3.2,
+  "输出": "检测结果：本机和沙盒都能跑，不需要补。\n本机：可用（Python 3.13.16）\n沙盒：可用（Python 3.12.16）\n目标平台：linux（沙盒跑在 Linux 容器里）\n\n要补就用这个工具的 url 参数传下载直链（压缩包 zip 或 tar.gz），它会下载、解压、登记并校验版本。\n官方来源（平台 linux）：\n- https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz\n- https://github.com/astral-sh/python-build-standalone/releases\n\n也可以先用联网搜索查：python 便携版 官方 下载 压缩包 windows embeddable 或 python-build-standalone linux install_only\n\n安装位置：D:\\codeagent\\pc\\…"
+ },
+ {
+  "项": "程序验收",
+  "成功": true,
+  "秒": 10.8,
+  "输出": "程序: notepad.exe\n窗口标题: 无标题 - 记事本\n窗口尺寸: 768 x 525\n启动后画面: D:\\codeagent\\pc\\tmp\\fullcheck\\ws\\shots\\app-verify\\notepad-20261222172524-启动.png (32226 字节)\n进程存活: 是（没有崩）\n窗口可见: 是\n结论：程序真的跑起来了，窗口画面正常，可以交付"
+ }
+]

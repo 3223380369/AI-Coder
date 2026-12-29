@@ -1,0 +1,1 @@
+(() => { document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', keyCode:27, bubbles:true})); const x = [...document.querySelectorAll('button')].find(b => (b.innerText||'').trim() === '×'); if (x) x.click(); return '关闭'; })()
