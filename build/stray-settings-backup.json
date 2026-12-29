@@ -1,0 +1,17 @@
+{
+  "version": 4,
+  "searchSources": [
+    "bing",
+    "so",
+    "csdn",
+    "juejin",
+    "ddg",
+    "hn",
+    "stackoverflow",
+    "github",
+    "arxiv",
+    "openalex",
+    "pubmed"
+  ],
+  "sourcesMigrated": 2
+}
