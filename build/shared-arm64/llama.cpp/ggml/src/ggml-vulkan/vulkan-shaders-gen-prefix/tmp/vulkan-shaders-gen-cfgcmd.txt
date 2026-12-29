@@ -1,0 +1,1 @@
+cmd='D:/codeagent/sdk/cmake/3.22.1/bin/cmake.exe;-DCMAKE_INSTALL_PREFIX=D:/codeagent/build/shared-arm64/$<CONFIG>;-DCMAKE_INSTALL_BINDIR=.;-DCMAKE_BUILD_TYPE=$<CONFIG>;-DCMAKE_TOOLCHAIN_FILE=E:/tools/zig-host-toolchain.cmake;-GNinja;<SOURCE_DIR><SOURCE_SUBDIR>'

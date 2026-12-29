@@ -1,0 +1,1 @@
+cmd='D:/codeagent/sdk/cmake/3.22.1/bin/cmake.exe;-C;D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/shaderc-toolchain.cmake;-DGGML_VK_SHADERC_ARCHIVE_PREFIX:STRING=lib;-GNinja;<SOURCE_DIR><SOURCE_SUBDIR>'

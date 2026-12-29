@@ -1,0 +1,6 @@
+D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/gen/CMakeFiles/vulkan-shaders-gen.dir
+D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/gen/CMakeFiles/edit_cache.dir
+D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/gen/CMakeFiles/rebuild_cache.dir
+D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/gen/CMakeFiles/list_install_components.dir
+D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/gen/CMakeFiles/install.dir
+D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/gen/CMakeFiles/install/local.dir
