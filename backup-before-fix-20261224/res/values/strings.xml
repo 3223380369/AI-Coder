@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI 码匠</string>
+    <string name="widget_sub">点一下进对话</string>
+    <string name="widget_desc">AI 码匠小组件：进对话、问一句、跑早报</string>
+</resources>

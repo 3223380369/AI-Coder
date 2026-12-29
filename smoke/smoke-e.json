@@ -1,0 +1,58 @@
+[
+  {
+    "name": "video_compose",
+    "mode": "独立文件",
+    "ok": true,
+    "ms": 637,
+    "chars": 39,
+    "head": "已生成 _out\\video.mp4（0.07 MB，1 张图，每张 3 秒）",
+    "files": []
+  },
+  {
+    "name": "video_edit",
+    "mode": "独立文件",
+    "ok": true,
+    "ms": 349,
+    "chars": 32,
+    "head": "已生成 _out\\video-trim.mp4（0.07 MB）",
+    "files": []
+  },
+  {
+    "name": "music_generate",
+    "mode": "独立文件",
+    "ok": true,
+    "ms": 89542,
+    "chars": 78,
+    "head": "本地音乐已生成：_out\\music.wav 引擎：audio.cpp · ace_step 时长请求：10 秒 大小：1.83 MB 耗时上限：900 秒",
+    "files": [
+      "_out\\music.wav"
+    ]
+  },
+  {
+    "name": "kb_remove",
+    "mode": "独立文件",
+    "ok": true,
+    "ms": 10,
+    "chars": 29,
+    "head": "已从知识库删除：冒烟测试文档（kmy2embwpb3ba）",
+    "files": []
+  },
+  {
+    "name": "skill_read",
+    "mode": "独立文件",
+    "ok": false,
+    "ms": 2,
+    "chars": 13,
+    "head": "没有这个技能：不存在的技能",
+    "files": []
+  },
+  {
+    "name": "mcp_call",
+    "mode": "独立文件",
+    "ok": false,
+    "ms": 1,
+    "chars": 36,
+    "head": "[MCP 调用被拦截] 未设置审批入口，按策略拒绝：不存在的服务 / x",
+    "files": []
+  }
+]

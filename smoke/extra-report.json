@@ -1,0 +1,86 @@
+[
+  {
+    "tag": "台账-建任务",
+    "name": "task_ledger",
+    "ok": true,
+    "ms": 51,
+    "head": "已建立长任务台账 tmy2i5gfode3830：未命名长任务\n验收项 A1=说明文件里写清了这一版改了什么；A2=文件能正常打开\n\n任务 tmy2i5gfode3830：未命名长任务\n状态：running\n目标：未命名长任务\n验收：\nA1:○ 说明文件里写清了这一版改了什么\nA2:○ 文件能正常打开"
+  },
+  {
+    "tag": "台账-记进度",
+    "name": "task_ledger",
+    "ok": true,
+    "ms": 14,
+    "head": "已记录检查点 C1：检查点（done） 任务 tmy2i5gfode3830：未命名长任务 状态：running 目标：未命名长任务 验收： A1:○ 说明文件里写清了这一版改了什么 A2:○ 文件能正常打开 最近检查点： - 2026-12-25T04:40:29.577Z 检查点 [done] "
+  },
+  {
+    "tag": "台账-记验收A1",
+    "name": "task_ledger",
+    "ok": true,
+    "ms": 13384,
+    "head": "验收通过：A1 命令：npm run test 退出码：0 技术栈：Node/npm 命令：npm run test（package.json scripts.test） 退出码：0 耗时：1.1s 改动文件：无 > smoke@1.0.0 test > node -e \"console.log(1+1)\" 2 任务 tmy2i5gfode3830：未命名长任务 状态：running 目标：未命名长任务 验收： A1:✓ 说明文件里写清了这一版改了什么（command） A2:○ 文件能正常打开 最近检查点： - 2026-12-25T04:40:29.577Z 检查点 [done] - 20"
+  },
+  {
+    "tag": "台账-记验收A2",
+    "name": "task_ledger",
+    "ok": true,
+    "ms": 1112,
+    "head": "验收通过：A2 命令：npm run test 退出码：0 技术栈：Node/npm 命令：npm run test（package.json scripts.test） 退出码：0 耗时：1.0s 改动文件：无 > smoke@1.0.0 test > node -e \"console.log(1+1)\" 2 任务 tmy2i5gfode3830：未命名长任务 状态：running 目标：未命名长任务 验收： A1:✓ 说明文件里写清了这一版改了什么（command） A2:✓ 文件能正常打开（command） 最近检查点： - 2026-12-25T04:40:29.577Z 检查点 [d"
+  },
+  {
+    "tag": "台账-列表",
+    "name": "task_ledger",
+    "ok": true,
+    "ms": 11,
+    "head": "* tmy2i5gfode3830 [running] 未命名长任务｜验收 2/2｜检查点 3｜2026-12-25T04:40:44.073Z tmy2i4vppe6bdf8 [running] 未命名长任务｜验收 1/2｜检查点 2｜2026-12-25T04:40:16.082Z tmy2i42qc8f4641 [running] 未命名长任务｜验收 0/2｜检查点 1｜2026-12-25T04:39:25.174Z"
+  },
+  {
+    "tag": "台账-查状态",
+    "name": "task_ledger",
+    "ok": true,
+    "ms": 2,
+    "head": "任务 tmy2i5gfode3830：未命名长任务 状态：running 目标：未命名长任务 验收： A1:✓ 说明文件里写清了这一版改了什么（command） A2:✓ 文件能正常打开（command） 最近检查点： - 2026-12-25T04:40:29.577Z 检查点 [done] - 2026-12-25T04:40:42.960Z 真实验收：A1 [done] 命令退出码 0 - 2026-12-25T04:40:44.073Z 真实验收：A2 [done] 命令退出码 0 完整性：事件链完整（4 条，哈希链通过）"
+  },
+  {
+    "tag": "台账-关闭",
+    "name": "task_ledger",
+    "ok": true,
+    "ms": 12,
+    "head": "任务已关闭：tmy2i5gfode3830；全部 2 条验收均已由真实命令通过"
+  },
+  {
+    "tag": "跑工程-项目测试",
+    "name": "run_project",
+    "ok": true,
+    "ms": 1079,
+    "head": "技术栈：Node/npm 命令：npm run test（package.json scripts.test） 退出码：0 耗时：1.0s 改动文件：无 > smoke@1.0.0 test > node -e \"console.log(1+1)\" 2"
+  },
+  {
+    "tag": "跑工程-自定义命令",
+    "name": "run_project",
+    "ok": true,
+    "ms": 93,
+    "head": "技术栈：自定义 命令：echo 项目命令跑通了（使用传入 command） 退出码：0 耗时：0.1s 改动文件：无 项目命令跑通了"
+  },
+  {
+    "tag": "生成视频",
+    "name": "video_generate",
+    "ok": true,
+    "ms": 157426,
+    "head": "本地视频扩散已生成：D:\\codeagent\\smoke\\_out\\gen-video.mp4 引擎：stable-diffusion.cpp · wan 256×256，9 帧，8 fps 大小：0.06 MB，256×256，1.13 秒"
+  },
+  {
+    "tag": "装运行环境-空参数",
+    "name": "runtime_bootstrap",
+    "ok": false,
+    "ms": 5,
+    "head": "name 不能为空"
+  },
+  {
+    "tag": "装运行环境-假地址",
+    "name": "runtime_bootstrap",
+    "ok": false,
+    "ms": 13069,
+    "head": "本机：不可用 沙盒：不可用（host） 目标平台：win（沙盒与系统同平台） 下载失败：下载失败 HTTP 404"
+  }
+]

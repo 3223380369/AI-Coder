@@ -1,0 +1,11 @@
+[
+  {
+    "name": "apk_verify",
+    "mode": "独立文件",
+    "ok": true,
+    "ms": 1182,
+    "chars": 2657,
+    "head": "安装包: AI-Coder-debug.apk 路径: D:/codeagent/build/out/AI-Coder-debug.apk 大小: 73622992 字节 (71897.5 KB) 修改时间: 2026-12-25T00:40:45.488Z 【签名核验】通过 Verifies Verified using v1 scheme (JAR si",
+    "files": []
+  }
+]

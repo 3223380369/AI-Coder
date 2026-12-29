@@ -1,0 +1,800 @@
+[0/2] Re-checking globbed directories...
+[1/297] Building C object ggml/src/CMakeFiles/ggml-base.dir/ggml-alloc.c.o
+[2/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml.cpp.o
+[3/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-threading.cpp.o
+[4/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-graph.cpp.o
+[5/297] Building C object ggml/src/CMakeFiles/ggml-base.dir/ggml.c.o
+[6/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-opt.cpp.o
+[7/297] Building C object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.c.o
+[8/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/hbm.cpp.o
+[9/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-ext.cpp.o
+D:/codeagent/src/sd/stable-diffusion.cpp-master/ggml/src/ggml-ext.cpp:34:65: warning: function 'ggml_ext_unhandled' could be declared with attribute 'noreturn' [-Wmissing-noreturn]
+
+   34 | static void ggml_ext_unhandled(ggml_tensor *, int, int, void *) {
+
+      |                                                                 ^
+
+1 warning generated.
+
+[10/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-backend.cpp.o
+[11/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ggml-cpu.cpp.o
+D:/codeagent/src/sd/stable-diffusion.cpp-master/ggml/src/ggml-cpu/ggml-cpu.cpp:211:1: warning: missing field 'event_query' initializer [-Wmissing-field-initializers]
+
+  211 | };
+
+      | ^
+
+1 warning generated.
+
+[12/297] Building C object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/quants.c.o
+[13/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/traits.cpp.o
+[14/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/ggml-backend-meta.cpp.o
+D:/codeagent/src/sd/stable-diffusion.cpp-master/ggml/src/ggml-backend-meta.cpp:2582:1: warning: missing field 'event_query' initializer [-Wmissing-field-initializers]
+
+ 2582 | };
+
+      | ^
+
+1 warning generated.
+
+[15/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/amx.cpp.o
+[16/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/amx/mmq.cpp.o
+[17/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/tiled/tiled-kernel.cpp.o
+[18/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/tiled/tiled.cpp.o
+[19/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/vec.cpp.o
+[20/297] Building C object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/quants.c.o
+[21/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/binary-ops.cpp.o
+[22/297] Building CXX object ggml/src/CMakeFiles/ggml-base.dir/gguf.cpp.o
+[23/297] Building C object ggml/src/CMakeFiles/ggml-base.dir/ggml-quants.c.o
+[24/297] Building CXX object ggml/src/CMakeFiles/ggml.dir/ggml-backend-dl.cpp.o
+[25/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/arch/arm/repack.cpp.o
+[26/297] Linking CXX static library ggml\src\libggml-base.a
+[27/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/repack.cpp.o
+[28/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/unary-ops.cpp.o
+[29/297] Building CXX object ggml/src/CMakeFiles/ggml.dir/ggml-backend-reg.cpp.o
+[30/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/api.cpp.o
+[31/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation.cpp.o
+[32/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_h3.cpp.o
+[33/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_hires.cpp.o
+[34/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_image.cpp.o
+[35/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_metadata.cpp.o
+[36/297] Building CXX object ggml/src/CMakeFiles/ggml-cpu.dir/ggml-cpu/ops.cpp.o
+D:/codeagent/src/sd/stable-diffusion.cpp-master/ggml/src/ggml-cpu/ops.cpp:6045:13: warning: enumeration value 'GGML_TYPE_F8_E5M2' not handled in switch [-Wswitch]
+
+ 6045 |     switch (src0->type) {
+
+      |             ^~~~~~~~~~
+
+1 warning generated.
+
+[37/297] Linking CXX static library ggml\src\libggml-cpu.a
+[38/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_template.cpp.o
+[39/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/media_metadata.cpp.o
+[40/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_prompt.cpp.o
+[41/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_video.cpp.o
+[42/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/generation_program.cpp.o
+[43/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/result.cpp.o
+[44/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/program_result.cpp.o
+[45/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/tensor.cpp.o
+[46/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/video.cpp.o
+[47/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/image_metadata.cpp.o
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/api/image_metadata.cpp:416:39: warning: 'codecvt_utf8_utf16<char16_t>' is deprecated [-Wdeprecated-declarations]
+  416 |             std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> converter;
+      |                                       ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/codecvt:569:28: note: 'codecvt_utf8_utf16<char16_t>' has been explicitly marked deprecated here
+  569 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 codecvt_utf8_utf16 : public __codecvt_utf8_utf16<_Elem> {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/api/image_metadata.cpp:416:18: warning: 'wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>' is deprecated [-Wdeprecated-declarations]
+  416 |             std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> converter;
+      |                  ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3114:28: note: 'wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>' has been explicitly marked deprecated here
+ 3114 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 wstring_convert {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/api/image_metadata.cpp:2:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/api/metadata.h:6:
+In file included from D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/vector:325:
+In file included from D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__format/formatter_bool.h:20:
+In file included from D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__format/formatter_integral.h:35:
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3257:1: warning: 'wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>' is deprecated [-Wdeprecated-declarations]
+ 3257 | wstring_convert<_Codecvt, _Elem, _WideAlloc, _ByteAlloc>::to_bytes(const _Elem* __frm, const _Elem* __frm_end) {
+      | ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3161:12: note: in instantiation of member function 'std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>::to_bytes' requested here
+ 3161 |     return to_bytes(__wstr.data(), __wstr.data() + __wstr.size());
+      |            ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/api/image_metadata.cpp:417:49: note: in instantiation of member function 'std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>::to_bytes' requested here
+  417 |             return trim_trailing_nuls(converter.to_bytes(text));
+      |                                                 ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3114:28: note: 'wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>' has been explicitly marked deprecated here
+ 3114 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 wstring_convert {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+
+      |                                                 ^
+
+3 warnings generated.
+
+[48/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/conditioning/conditioner.cpp.o
+[49/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/config.cpp.o
+[50/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/conditioning/prompt_input.cpp.o
+[51/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/conditioning/wan_audio.cpp.o
+[52/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/conditioning/textual_inversion.cpp.o
+[53/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/backend_fit.cpp.o
+[54/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/upscaler.cpp.o
+[55/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/cpu/modulate.cpp.o
+[56/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/cpu/registration.cpp.o
+[57/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/cpu/int8.cpp.o
+[58/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/cpu/w4.cpp.o
+[59/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/cpu/rope.cpp.o
+[60/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/console_output.cpp.o
+[61/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/compute_workspace.cpp.o
+[62/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/ggml_compat.cpp.o
+[63/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/ggml_extensions.cpp.o
+[64/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/ggml_extend.cpp.o
+[65/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/convert.cpp.o
+[66/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/ggml_extend_backend.cpp.o
+[67/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/api/options.cpp.o
+[68/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/execution_engine.cpp.o
+[69/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/image_geometry.cpp.o
+[70/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/ggml_runner.cpp.o
+[71/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/ggml_tensor_utils.cpp.o
+[72/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/option_types.cpp.o
+[73/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/ggml_graph_cut.cpp.o
+[74/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/image_tensor.cpp.o
+[75/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/parallel.cpp.o
+[76/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/pe_cache.cpp.o
+[77/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/max_vram.cpp.o
+[78/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/layer_split_partition.cpp.o
+[79/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/probe/backend_probe.cpp.o
+[80/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/regex.cpp.o
+[81/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/probe/conv_direct.cpp.o
+[82/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/segment_graph_bindings.cpp.o
+[83/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/runner_cache.cpp.o
+[84/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/segment_weight_pipeline.cpp.o
+[85/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/probe/flash_attn.cpp.o
+[86/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/arguments.cpp.o
+[87/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/audio.cpp.o
+[88/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/conditioning/llm_conditioner.cpp.o
+[89/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/conversion.cpp.o
+[90/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/condition.cpp.o
+[91/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/core/util.cpp.o
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/core/util.cpp:379:31: warning: 'codecvt_utf8<char32_t>' is deprecated [-Wdeprecated-declarations]
+  379 |     std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> converter;
+      |                               ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/codecvt:194:28: note: 'codecvt_utf8<char32_t>' has been explicitly marked deprecated here
+  194 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 codecvt_utf8 : public __codecvt_utf8<_Elem> {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/core/util.cpp:379:10: warning: 'wstring_convert<std::codecvt_utf8<char32_t>, char32_t>' is deprecated [-Wdeprecated-declarations]
+  379 |     std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> converter;
+      |          ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3114:28: note: 'wstring_convert<std::codecvt_utf8<char32_t>, char32_t>' has been explicitly marked deprecated here
+ 3114 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 wstring_convert {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/core/util.cpp:384:31: warning: 'codecvt_utf8<char32_t>' is deprecated [-Wdeprecated-declarations]
+  384 |     std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> converter;
+      |                               ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/codecvt:194:28: note: 'codecvt_utf8<char32_t>' has been explicitly marked deprecated here
+  194 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 codecvt_utf8 : public __codecvt_utf8<_Elem> {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/core/util.cpp:384:10: warning: 'wstring_convert<std::codecvt_utf8<char32_t>, char32_t>' is deprecated [-Wdeprecated-declarations]
+  384 |     std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> converter;
+      |          ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3114:28: note: 'wstring_convert<std::codecvt_utf8<char32_t>, char32_t>' has been explicitly marked deprecated here
+ 3114 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 wstring_convert {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/core/util.cpp:1:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/core/util.h:11:
+In file included from D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/vector:325:
+In file included from D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__format/formatter_bool.h:20:
+In file included from D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__format/formatter_integral.h:35:
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3257:1: warning: 'wstring_convert<std::codecvt_utf8<char32_t>, char32_t>' is deprecated [-Wdeprecated-declarations]
+ 3257 | wstring_convert<_Codecvt, _Elem, _WideAlloc, _ByteAlloc>::to_bytes(const _Elem* __frm, const _Elem* __frm_end) {
+      | ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3161:12: note: in instantiation of member function 'std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t>::to_bytes' requested here
+ 3161 |     return to_bytes(__wstr.data(), __wstr.data() + __wstr.size());
+      |            ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/core/util.cpp:385:22: note: in instantiation of member function 'std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t>::to_bytes' requested here
+  385 |     return converter.to_bytes(utf32_str);
+      |                      ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/locale:3114:28: note: 'wstring_convert<std::codecvt_utf8<char32_t>, char32_t>' has been explicitly marked deprecated here
+ 3114 | class _LIBCPP_TEMPLATE_VIS _LIBCPP_DEPRECATED_IN_CXX17 wstring_convert {
+      |                            ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:942:41: note: expanded from macro '_LIBCPP_DEPRECATED_IN_CXX17'
+  942 | #    define _LIBCPP_DEPRECATED_IN_CXX17 _LIBCPP_DEPRECATED
+      |                                         ^
+D:/codeagent/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/c++/v1/__config:915:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+
+  915 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+
+      |                                                 ^
+
+5 warnings generated.
+
+[92/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/detailer.cpp.o
+[93/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/image.cpp.o
+[94/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/component_loader.cpp.o
+[95/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/latents.cpp.o
+[96/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/vocab/vocab.cpp.o
+[97/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/detections.cpp.o
+[98/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/components.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/bindings/components.cpp:26:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+1 warning generated.
+
+[99/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/media.cpp.o
+[100/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/postprocess.cpp.o
+[101/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/lora.cpp.o
+[102/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/model.cpp.o
+[103/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/preview.cpp.o
+[104/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/regions.cpp.o
+[105/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/rng.cpp.o
+[106/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/relay_vsr.cpp.o
+[107/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/seedvr2.cpp.o
+[108/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/video_windows.cpp.o
+[109/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/video.cpp.o
+[110/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/values.cpp.o
+[111/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/predictor.cpp.o
+[112/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/context.cpp.o
+[113/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/dgl.cpp.o
+[114/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/sefi.cpp.o
+[115/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/graph_resources.cpp.o
+[116/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/executor.cpp.o
+[117/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/tensor_ops.cpp.o
+[118/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/indexing.cpp.o
+[119/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/graph.cpp.o
+[120/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/audio_vae.cpp.o
+[121/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/model_value.cpp.o
+[122/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/component_sources.cpp.o
+[123/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/animatediff.cpp.o
+[124/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/audio_encoder.cpp.o
+[125/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/bindings/registration.cpp.o
+[126/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/control.cpp.o
+[127/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/ip_adapter.cpp.o
+[128/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/image_upscale.cpp.o
+[129/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/denoising_parameterization.cpp.o
+[130/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/detail_detector.cpp.o
+[131/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/model_base.cpp.o
+[132/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/dit.cpp.o
+[133/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/lora.cpp.o
+[134/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/pulid.cpp.o
+[135/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/latent_upscaler.cpp.o
+[136/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/photomaker.cpp.o
+[137/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/audio.cpp.o
+[138/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/upscaler.cpp.o
+[139/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/relay_vsr.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/relay_vsr.cpp:6:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/upscaler/flash_vsr.hpp:5:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+1 warning generated.
+
+[140/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/control.cpp.o
+[141/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/detailer.cpp.o
+[142/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/ffmpeg.cpp.o
+[143/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/vae.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/vae.cpp:13:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:6:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/vae.cpp:13:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:70:10: warning: 'init_params' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   70 |     void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {
+      |          ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/common/ggml_block.hpp:34:18: note: overridden virtual function is here
+   34 |     virtual void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {}
+      |                  ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/vae.cpp:13:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:885:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  885 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/vae.cpp:14:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/ltx_vae.hpp:16:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/wan_vae.hpp:1432:13: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+ 1432 |         int get_encoder_output_channels(int input_channels) {
+
+      |             ^
+
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+4 warnings generated.
+
+[144/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/ffmpeg_process.cpp.o
+[145/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/media_encoding.cpp.o
+[146/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/model_runtime.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/model_runtime.cpp:27:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+1 warning generated.
+
+[147/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/media_input.cpp.o
+[148/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/vision_encoder.cpp.o
+[149/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/text_encoder.cpp.o
+[150/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/models/component_builders.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/component_builders.cpp:17:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:6:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/component_builders.cpp:17:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:70:10: warning: 'init_params' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   70 |     void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {
+      |          ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/common/ggml_block.hpp:34:18: note: overridden virtual function is here
+   34 |     virtual void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {}
+      |                  ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/component_builders.cpp:17:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:885:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  885 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/component_builders.cpp:18:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/hunyuan_vae.hpp:13:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/wan_vae.hpp:1432:13: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+ 1432 |         int get_encoder_output_channels(int input_channels) {
+      |             ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/component_builders.cpp:25:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/tae.hpp:804:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  804 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/models/component_builders.cpp:25:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/tae.hpp:890:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  890 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+6 warnings generated.
+
+[151/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/media.cpp.o
+[152/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/pulid.cpp.o
+[153/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/prompt.cpp.o
+[154/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/image.cpp.o
+[155/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/sampling_observer.cpp.o
+[156/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/preview.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/ops/preview.cpp:14:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+1 warning generated.
+
+[157/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/seedvr2.cpp.o
+[158/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/relay_vsr.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/dgl/ops/relay_vsr.cpp:8:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/upscaler/flash_vsr.hpp:5:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+1 warning generated.
+
+[159/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/vae.cpp.o
+[160/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/video_encoding.cpp.o
+[161/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/spectrum_cache.cpp.o
+[162/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/video.cpp.o
+[163/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/video_timing.cpp.o
+[164/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/predictor.cpp.o
+[165/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/video_webm.cpp.o
+[166/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/video_webp.cpp.o
+[167/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/sefi_sampling.cpp.o
+[168/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/video_windows.cpp.o
+[169/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/output_path.cpp.o
+[170/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/syntax/lexer.cpp.o
+[171/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/run_events.cpp.o
+[172/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/sampling.cpp.o
+[173/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/result.cpp.o
+[174/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/version.cpp.o
+[175/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/registry.cpp.o
+[176/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/tensor_io.cpp.o
+[177/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/value.cpp.o
+[178/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/adapter/lora_ops.cpp.o
+[179/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/syntax/parser.cpp.o
+[180/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/common/ggml_block.cpp.o
+[181/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/run_plan.cpp.o
+[182/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/dgl/ops/tensor.cpp.o
+[183/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/diffusion/relay_vsr.cpp.o
+[184/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/adapter/lora_merge.cpp.o
+[185/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/ernie_image.cpp.o
+[186/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/boogu_image.cpp.o
+[187/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/fibo2.cpp.o
+[188/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/flux2.cpp.o
+[189/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/flux3.cpp.o
+[190/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/anima.cpp.o
+[191/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/ideogram4.cpp.o
+[192/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/iris.cpp.o
+[193/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/hunyuan_video.cpp.o
+[194/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/flux.cpp.o
+[195/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/kandinsky_imagesr.cpp.o
+[196/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/hidream_o1.cpp.o
+[197/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/krea2.cpp.o
+[198/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/lens.cpp.o
+[199/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/lingbot_video.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/integrations/lingbot_video.cpp:1:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/diffusion/lingbot_video.hpp:373:22: warning: 'forward' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  373 |         ggml_tensor* forward(GGMLRunnerContext* ctx, ggml_tensor* x) {
+      |                      ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/common/ggml_block.hpp:61:26: note: overridden virtual function is here
+
+   61 |     virtual ggml_tensor* forward(GGMLRunnerContext* ctx, ggml_tensor* x) = 0;
+
+      |                          ^
+
+1 warning generated.
+
+[200/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/longcat.cpp.o
+[201/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/mage_flow.cpp.o
+[202/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/moss_image.cpp.o
+[203/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/minimax_h3.cpp.o
+[204/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/nucleus_image.cpp.o
+[205/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/minit2i.cpp.o
+[206/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/ming_image.cpp.o
+[207/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/ltxav.cpp.o
+[208/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/llada_image.cpp.o
+[209/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/pid.cpp.o
+[210/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/qwen_image.cpp.o
+[211/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/seedvr2.cpp.o
+[212/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/pixart.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/integrations/pixart.cpp:3:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:6:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/integrations/pixart.cpp:3:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:70:10: warning: 'init_params' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   70 |     void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {
+      |          ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/common/ggml_block.hpp:34:18: note: overridden virtual function is here
+   34 |     virtual void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {}
+      |                  ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/integrations/pixart.cpp:3:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:885:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  885 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+3 warnings generated.
+
+[213/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/upscaler/scale.cpp.o
+[214/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/z_image.cpp.o
+[215/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/vae/vae_tiling.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae_tiling.cpp:1:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+1 warning generated.
+
+[216/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/sensenova_u1.cpp.o
+[217/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_build_context.cpp.o
+[218/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_io/npy_io.cpp.o
+[219/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/sd3.cpp.o
+[220/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_io/gguf_io.cpp.o
+[221/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_io/torch_zip_io.cpp.o
+[222/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/sd.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/integrations/sd.cpp:4:
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:6:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:452:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  452 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+      |                 ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/integrations/sd.cpp:4:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:70:10: warning: 'init_params' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+   70 |     void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {
+      |          ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/common/ggml_block.hpp:34:18: note: overridden virtual function is here
+   34 |     virtual void init_params(ggml_context* ctx, const String2TensorStorage& tensor_storage_map = {}, const std::string prefix = "") {}
+      |                  ^
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/integrations/sd.cpp:4:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/auto_encoder_kl.hpp:885:9: warning: 'get_encoder_output_channels' overrides a member function but is not marked 'override' [-Winconsistent-missing-override]
+  885 |     int get_encoder_output_channels(int input_channels) {
+      |         ^
+D:/codeagent/src/sd/stable-diffusion.cpp-master/src/model/vae/vae.hpp:212:17: note: overridden virtual function is here
+  212 |     virtual int get_encoder_output_channels(int input_channels) = 0;
+
+      |                 ^
+
+3 warnings generated.
+
+[223/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_io/pickle_io.cpp.o
+[224/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_io/torch_legacy_io.cpp.o
+[225/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/z_image_l2p.cpp.o
+[226/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_registry.cpp.o
+[227/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model/integrations/wan.cpp.o
+[228/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_manager_lora.cpp.o
+[229/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_loader_files.cpp.o
+[230/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/runtime/audio_processing.cpp.o
+[231/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_manager.cpp.o
+[232/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_manager_files.cpp.o
+[233/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_io/safetensors_io.cpp.o
+[234/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/runtime/tiling.cpp.o
+[235/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/runtime/imatrix.cpp.o
+[236/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/runtime/guidance.cpp.o
+[237/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/bpe_tokenizer.cpp.o
+[238/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/model_loader.cpp.o
+[239/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/runtime/sample-cache.cpp.o
+[240/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/qwen2_tokenizer.cpp.o
+[241/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/sensenova_u1_tokenizer.cpp.o
+[242/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/clip_tokenizer.cpp.o
+[243/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/tokenize_util.cpp.o
+[244/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/version.cpp.o
+[245/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/gemma_tokenizer.cpp.o
+[246/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/mistral_tokenizer.cpp.o
+[247/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/tokenizer_config.cpp.o
+[248/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/accounting.cpp.o
+[249/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/file_read_queue.cpp.o
+[250/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/name_conversion.cpp.o
+[251/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/memory_budget.cpp.o
+[252/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/prefetch_reservations.cpp.o
+[253/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/tokenizer.cpp.o
+[254/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/hf_tokenizer.cpp.o
+[255/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/reclaim_planner.cpp.o
+[256/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/prefetch_job.cpp.o
+[257/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/prefetcher.cpp.o
+[258/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/residency_prefetch_policy.cpp.o
+[259/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/tokenizers/t5_unigram_tokenizer.cpp.o
+[260/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/residency_capacity.cpp.o
+[261/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/sources.cpp.o
+[262/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/weight_copy.cpp.o
+[263/297] Linking CXX static library ggml\src\libggml.a
+[264/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/ascii.c.o
+[265/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/residency_prepare.cpp.o
+[266/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/regenc.c.o
+[267/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/regerror.c.o
+[268/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/store.cpp.o
+[269/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/regcomp.c.o
+[270/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/st.c.o
+[271/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/residency_reclaim.cpp.o
+[272/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/weight_transfer.cpp.o
+[273/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/unicode_fold1_key.c.o
+[274/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/unicode_fold2_key.c.o
+[275/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/unicode_fold3_key.c.o
+[276/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/unicode_unfold_key.c.o
+[277/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/utf8.c.o
+[278/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/unicode.c.o
+[279/297] Building C object thirdparty/CMakeFiles/zip.dir/zip.c.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/zip.c:40:
+
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/miniz.h:4988:9: warning: Using fopen, ftello, fseeko, stat() etc. path for file I/O - this path may not support large files. [-W#pragma-messages]
+
+ 4988 | #pragma message(                                                               \
+
+      |         ^
+
+1 warning generated.
+
+[280/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/residency.cpp.o
+[281/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/regexec.c.o
+[282/297] Building C object thirdparty/CMakeFiles/sd-utf8proc.dir/utf8proc/utf8proc.c.o
+[283/297] Building C object thirdparty/CMakeFiles/onig.dir/oniguruma/regparse.c.o
+[284/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/__/common/log.cpp.o
+[285/297] Building CXX object CMakeFiles/stable-diffusion.dir/src/weights/weight_reader.cpp.o
+[286/297] Linking CXX static library libstable-diffusion.a
+[287/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/dgl_args.cpp.o
+[288/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/media_input.cpp.o
+[289/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/__/common/media_io.cpp.o
+In file included from D:/codeagent/src/sd/stable-diffusion.cpp-master/examples/common/media_io.cpp:12:
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:760:31: warning: expression result unused [-Wunused-value]
+  760 |     STBIR__DEBUG_ASSERT(scale <= 1);
+      |                         ~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:778:31: warning: expression result unused [-Wunused-value]
+  778 |     STBIR__DEBUG_ASSERT(scale <= 1);
+      |                         ~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1041:56: warning: expression result unused [-Wunused-value]
+ 1041 |     STBIR__DEBUG_ASSERT(in_last_pixel - in_first_pixel <= (int)ceil(stbir__filter_info_table[filter].support(1/scale) * 2)); // Taken directly from stbir__get_coefficient_width() which we can't call because we don't know if we're horizontal or vertical.
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1046:41: warning: expression result unused [-Wunused-value]
+ 1046 |     STBIR__DEBUG_ASSERT(contributor->n1 >= contributor->n0);
+      |                         ~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1064:128: warning: expression result unused [-Wunused-value]
+ 1064 |     STBIR__DEBUG_ASSERT(stbir__filter_info_table[filter].kernel((float)(in_last_pixel + 1) + 0.5f - in_center_of_out, 1/scale) == 0);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1066:38: warning: expression result unused [-Wunused-value]
+ 1066 |     STBIR__DEBUG_ASSERT(total_filter > 0.9);
+      |                         ~~~~~~~~~~~~ ^ ~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1067:38: warning: expression result unused [-Wunused-value]
+ 1067 |     STBIR__DEBUG_ASSERT(total_filter < 1.1f); // Make sure it's not way off.
+      |                         ~~~~~~~~~~~~ ^ ~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1089:59: warning: expression result unused [-Wunused-value]
+ 1089 |      STBIR__DEBUG_ASSERT(out_last_pixel - out_first_pixel <= (int)ceil(stbir__filter_info_table[filter].support(scale_ratio) * 2)); // Taken directly from stbir__get_coefficient_width() which we can't call because we don't know if we're horizontal or vertical.
+      |                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1094:41: warning: expression result unused [-Wunused-value]
+ 1094 |     STBIR__DEBUG_ASSERT(contributor->n1 >= contributor->n0);
+      |                         ~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1103:133: warning: expression result unused [-Wunused-value]
+ 1103 |     STBIR__DEBUG_ASSERT(stbir__filter_info_table[filter].kernel((float)(out_last_pixel + 1) + 0.5f - out_center_of_in, scale_ratio) == 0);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1138:35: warning: expression result unused [-Wunused-value]
+ 1138 |         STBIR__DEBUG_ASSERT(total > 0.9f);
+      |                             ~~~~~ ^ ~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1139:35: warning: expression result unused [-Wunused-value]
+ 1139 |         STBIR__DEBUG_ASSERT(total < 1.1f);
+      |                             ~~~~~ ^ ~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1427:47: warning: expression result unused [-Wunused-value]
+ 1427 |         STBIR__DEBUG_ASSERT(ring_buffer_index != stbir_info->ring_buffer_begin_index);
+      |                             ~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1459:32: warning: expression result unused [-Wunused-value]
+ 1459 |         STBIR__DEBUG_ASSERT(n1 >= n0);
+      |                             ~~ ^  ~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1460:32: warning: expression result unused [-Wunused-value]
+ 1460 |         STBIR__DEBUG_ASSERT(n0 >= -stbir_info->horizontal_filter_pixel_margin);
+      |                             ~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1461:32: warning: expression result unused [-Wunused-value]
+ 1461 |         STBIR__DEBUG_ASSERT(n1 >= -stbir_info->horizontal_filter_pixel_margin);
+      |                             ~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1462:32: warning: expression result unused [-Wunused-value]
+ 1462 |         STBIR__DEBUG_ASSERT(n0 < stbir_info->input_w + stbir_info->horizontal_filter_pixel_margin);
+      |                             ~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1463:32: warning: expression result unused [-Wunused-value]
+ 1463 |         STBIR__DEBUG_ASSERT(n1 < stbir_info->input_w + stbir_info->horizontal_filter_pixel_margin);
+      |                             ~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1471:53: warning: expression result unused [-Wunused-value]
+ 1471 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1480:53: warning: expression result unused [-Wunused-value]
+ 1480 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1490:53: warning: expression result unused [-Wunused-value]
+ 1490 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1501:53: warning: expression result unused [-Wunused-value]
+ 1501 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1514:53: warning: expression result unused [-Wunused-value]
+ 1514 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1537:25: warning: expression result unused [-Wunused-value]
+ 1537 |     STBIR__DEBUG_ASSERT(!stbir__use_width_upsampling(stbir_info));
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1555:53: warning: expression result unused [-Wunused-value]
+ 1555 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1576:53: warning: expression result unused [-Wunused-value]
+ 1576 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1598:53: warning: expression result unused [-Wunused-value]
+ 1598 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1621:53: warning: expression result unused [-Wunused-value]
+ 1621 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:1646:53: warning: expression result unused [-Wunused-value]
+ 1646 |                     STBIR__DEBUG_ASSERT(coefficient != 0);
+      |                                         ~~~~~~~~~~~ ^  ~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:2005:25: warning: expression result unused [-Wunused-value]
+ 2005 |     STBIR__DEBUG_ASSERT(!stbir__use_height_upsampling(stbir_info));
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:2079:66: warning: expression result unused [-Wunused-value]
+ 2079 |         STBIR__DEBUG_ASSERT(in_last_scanline - in_first_scanline <= stbir_info->vertical_filter_pixel_width);
+      |                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:2171:25: warning: expression result unused [-Wunused-value]
+ 2171 |     STBIR__DEBUG_ASSERT(!stbir__use_height_upsampling(stbir_info));
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:2180:68: warning: expression result unused [-Wunused-value]
+ 2180 |         STBIR__DEBUG_ASSERT(out_last_scanline - out_first_scanline <= stbir_info->vertical_filter_pixel_width);
+      |                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:2382:92: warning: expression result unused [-Wunused-value]
+ 2382 |         STBIR__DEBUG_ASSERT((size_t)STBIR__NEXT_MEMPTR(info->encode_buffer, unsigned char) == (size_t)tempmem + tempmem_size_in_bytes);
+      |                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:/codeagent/src/sd/stable-diffusion.cpp-master/thirdparty/stb_image_resize.h:2390:90: warning: expression result unused [-Wunused-value]
+
+ 2390 |         STBIR__DEBUG_ASSERT((size_t)STBIR__NEXT_MEMPTR(info->ring_buffer, unsigned char) == (size_t)tempmem + tempmem_size_in_bytes);
+
+      |                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+35 warnings generated.
+
+[290/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/dgl.cpp.o
+[291/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/__/common/download.cpp.o
+[292/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/__/common/dgl_model_sources.cpp.o
+[293/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/metadata_report.cpp.o
+[294/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/main.cpp.o
+[295/297] Building CXX object examples/cli/CMakeFiles/sd-cli.dir/__/common/common.cpp.o
+[296/297] Linking CXX executable bin\sd-cli

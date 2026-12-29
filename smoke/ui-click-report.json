@@ -1,0 +1,238 @@
+[
+  {
+    "mark": "0",
+    "id": "menuFile",
+    "view": "",
+    "text": "文件",
+    "disabled": false,
+    "before": "code,code/p0/n25189",
+    "after": "code,code/p0/n25189",
+    "changed": false
+  },
+  {
+    "mark": "1",
+    "id": "menuEdit",
+    "view": "",
+    "text": "编辑",
+    "disabled": false,
+    "before": "code,code/p0/n25189",
+    "after": "code,code/p0/n25189",
+    "changed": false
+  },
+  {
+    "mark": "2",
+    "id": "menuView",
+    "view": "",
+    "text": "视图",
+    "disabled": false,
+    "before": "code,code/p0/n25189",
+    "after": "code,code/p0/n25189",
+    "changed": true
+  },
+  {
+    "mark": "3",
+    "id": "menuHelp",
+    "view": "",
+    "text": "帮助",
+    "disabled": false,
+    "before": "code,code/p0/n25189",
+    "after": "code,code/p0/n25189",
+    "changed": false
+  },
+  {
+    "mark": "4",
+    "id": "modelPill",
+    "view": "",
+    "text": "本地引擎 · 可用",
+    "disabled": false,
+    "before": "code,code/p0/n25189",
+    "after": "settings,settings/p0/n25189",
+    "changed": true
+  },
+  {
+    "mark": "5",
+    "id": "btnModelLibrary",
+    "view": "",
+    "text": "模型库",
+    "disabled": false,
+    "before": "settings,settings/p0/n25189",
+    "after": "settings,settings/p0/n25189",
+    "changed": false
+  },
+  {
+    "mark": "6",
+    "id": "btnHistory",
+    "view": "",
+    "text": "历史",
+    "disabled": false,
+    "before": "settings,settings/p0/n25189",
+    "after": "settings,settings/p1/n25189",
+    "changed": true
+  },
+  {
+    "mark": "7",
+    "id": "btnNew",
+    "view": "",
+    "text": "＋ 新建对话",
+    "disabled": false,
+    "before": "settings,settings/p0/n25189",
+    "after": "settings,settings/p0/n25194",
+    "changed": true
+  },
+  {
+    "mark": "8",
+    "id": "",
+    "view": "chat",
+    "text": "对话",
+    "disabled": false,
+    "before": "settings,settings/p0/n25194",
+    "after": "chat,chat/p0/n25194",
+    "changed": true
+  },
+  {
+    "mark": "9",
+    "id": "",
+    "view": "code",
+    "text": "代码",
+    "disabled": false,
+    "before": "chat,chat/p0/n25194",
+    "after": "code,code/p0/n25194",
+    "changed": true
+  },
+  {
+    "mark": "10",
+    "id": "",
+    "view": "browser",
+    "text": "浏览器",
+    "disabled": false,
+    "before": "code,code/p0/n25194",
+    "after": "browser,browser/p0/n25194",
+    "changed": true
+  },
+  {
+    "mark": "11",
+    "id": "",
+    "view": "settings",
+    "text": "设置",
+    "disabled": false,
+    "before": "browser,browser/p0/n25194",
+    "after": "settings,settings/p0/n25194",
+    "changed": true
+  },
+  {
+    "mark": "47",
+    "id": "btnOpenWorkspace",
+    "view": "",
+    "text": "目录",
+    "disabled": false,
+    "before": "settings,settings/p0/n25194",
+    "after": "settings,settings/p0/n25194",
+    "changed": false
+  },
+  {
+    "mark": "48",
+    "id": "btnRefreshTree",
+    "view": "",
+    "text": "刷新",
+    "disabled": false,
+    "before": "settings,settings/p0/n25194",
+    "after": "settings,settings/p0/n25198",
+    "changed": true
+  },
+  {
+    "mark": "49",
+    "id": "btnNewFile",
+    "view": "",
+    "text": "＋",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p1/n25198",
+    "changed": true
+  },
+  {
+    "mark": "50",
+    "id": "btnAskExplain",
+    "view": "",
+    "text": "解释",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p0/n25198",
+    "changed": false
+  },
+  {
+    "mark": "51",
+    "id": "btnAskFix",
+    "view": "",
+    "text": "查错",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p0/n25198",
+    "changed": false
+  },
+  {
+    "mark": "52",
+    "id": "btnAskNote",
+    "view": "",
+    "text": "注释",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p0/n25198",
+    "changed": false
+  },
+  {
+    "mark": "53",
+    "id": "btnDeleteFile",
+    "view": "",
+    "text": "删除",
+    "disabled": false,
+    "skipped": "危险按钮未点"
+  },
+  {
+    "mark": "54",
+    "id": "btnSaveFile",
+    "view": "",
+    "text": "保存",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p0/n25198",
+    "changed": false
+  },
+  {
+    "mark": "55",
+    "id": "btnPreviewHtml",
+    "view": "",
+    "text": "预览网页",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p0/n25198",
+    "changed": true
+  },
+  {
+    "mark": "56",
+    "id": "btnRunJs",
+    "view": "",
+    "text": "运行 JS",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p0/n25198",
+    "changed": true
+  },
+  {
+    "mark": "57",
+    "id": "btnRunCmd",
+    "view": "",
+    "text": "运行命令",
+    "disabled": false,
+    "before": "settings,settings/p0/n25198",
+    "after": "settings,settings/p1/n25198",
+    "changed": true
+  },
+  {
+    "mark": "59",
+    "id": "btnClearOut",
+    "view": "",
+    "text": "清空",
+    "disabled": false,
+    "skipped": "危险按钮未点"
+  }
+]

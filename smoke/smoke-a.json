@@ -1,0 +1,11 @@
+[
+  {
+    "name": "sandbox_repair",
+    "mode": "独立文件",
+    "ok": false,
+    "ms": 8078,
+    "chars": 119,
+    "head": "容器环境自检与修复（AICoder-Container）： ✗ 查找容器发行版「AICoder-Container」：本机没有安装任何 WSL 发行版 守护进程：这台机器上还没有能用的容器发行版；不装它也能照常跑代码，只是少了一层隔离",
+    "files": []
+  }
+]

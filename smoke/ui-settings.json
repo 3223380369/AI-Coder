@@ -1,0 +1,207 @@
+{
+  "cardCount": 13,
+  "cards": [
+    {
+      "card": "card-model",
+      "title": "模型",
+      "total": 38,
+      "noId": 5,
+      "sample": [
+        "btnScanModels/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "setModelProfile/SELECT",
+        "btnModelAdvice/BUTTON"
+      ]
+    },
+    {
+      "card": "card-special",
+      "title": "专用子模型 每个角色独立选择 · 留空自动复用",
+      "total": 165,
+      "noId": 20,
+      "sample": [
+        "btnSpecialAdvice/BUTTON",
+        "btnSpecialAddFile/BUTTON",
+        "btnSpecialAddDir/BUTTON",
+        "btnSpecialTest/BUTTON",
+        "btnRoleRefresh/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON"
+      ]
+    },
+    {
+      "card": "card-library",
+      "title": "模型库 内置清单 · 真实下载/扫描后可选",
+      "total": 22,
+      "noId": 13,
+      "sample": [
+        "btnModelLibImportKnown/BUTTON",
+        "btnOpenModelDir/BUTTON",
+        "setModelCatalogUrl/INPUT/url",
+        "setModelCatalogTtl/SELECT",
+        "btnCatalogRefresh/BUTTON",
+        "modelLibSearch/INPUT/search",
+        "modelLibPageSize/SELECT",
+        "modelLibPrev/BUTTON/button"
+      ]
+    },
+    {
+      "card": "card-remote",
+      "title": "远程模型（OpenAI 兼容）",
+      "total": 5,
+      "noId": 0,
+      "sample": [
+        "setRemotePreset/SELECT",
+        "setProvider/SELECT",
+        "setRemoteBase/INPUT/text",
+        "setRemoteKey/INPUT/password",
+        "setRemoteModel/INPUT/text"
+      ]
+    },
+    {
+      "card": "card-engine",
+      "title": "推理引擎",
+      "total": 9,
+      "noId": 8,
+      "sample": [
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON",
+        "(无编号)/BUTTON"
+      ]
+    },
+    {
+      "card": "card-inference",
+      "title": "推理参数",
+      "total": 38,
+      "noId": 0,
+      "sample": [
+        "setCtx/INPUT/number",
+        "setGpu/INPUT/number",
+        "setThreads/INPUT/number",
+        "setBatch/INPUT/number",
+        "setTemp/INPUT/number",
+        "setTopP/INPUT/number",
+        "setTopK/INPUT/number",
+        "setRepeat/INPUT/number"
+      ]
+    },
+    {
+      "card": "card-envcheck",
+      "title": "环境自检",
+      "total": 2,
+      "noId": 0,
+      "sample": [
+        "btnEnvCheck/BUTTON",
+        "btnEnvRepairAll/BUTTON"
+      ]
+    },
+    {
+      "card": "card-tools",
+      "title": "工具与动态参数",
+      "total": 50,
+      "noId": 0,
+      "sample": [
+        "setToolPackUrl/INPUT/text",
+        "setToolPackMaxFiles/INPUT/number",
+        "setToolPackMaxMb/INPUT/number",
+        "setToolSchemaLimit/INPUT/number",
+        "setToolPromptChars/INPUT/number",
+        "setToolOutCap/INPUT/number",
+        "setToolFallbackChars/INPUT/number",
+        "setToolPackTimeout/INPUT/number"
+      ]
+    },
+    {
+      "card": "card-skills",
+      "title": "技能包",
+      "total": 13,
+      "noId": 5,
+      "sample": [
+        "setSkillPackEnabled/INPUT/checkbox",
+        "setSkillPromptLimit/INPUT/number",
+        "setSkillPromptChars/INPUT/number",
+        "btnSkillImportDir/BUTTON",
+        "btnSkillImportZip/BUTTON",
+        "btnSkillImportFile/BUTTON",
+        "btnSkillOpenRoot/BUTTON",
+        "btnSkillRefresh/BUTTON"
+      ]
+    },
+    {
+      "card": "card-exec",
+      "title": "执行、媒体与构建",
+      "total": 64,
+      "noId": 0,
+      "sample": [
+        "setJdkHome/INPUT/text",
+        "btnPickJdk/BUTTON",
+        "setAndroidSdk/INPUT/text",
+        "btnPickSdk/BUTTON",
+        "setGradleHome/INPUT/text",
+        "setRuntimeDir/INPUT/text",
+        "btnPickRuntime/BUTTON",
+        "btnClearRuntime/BUTTON"
+      ]
+    },
+    {
+      "card": "card-search",
+      "title": "联网与检索",
+      "total": 25,
+      "noId": 0,
+      "sample": [
+        "setEngine/SELECT",
+        "setProxy/INPUT",
+        "setSearchPages/INPUT/number",
+        "setSearchMaxPages/INPUT/number",
+        "setGithubToken/INPUT",
+        "setSemanticKey/INPUT",
+        "srcBing/INPUT/checkbox",
+        "srcSo/INPUT/checkbox"
+      ]
+    },
+    {
+      "card": "card-workspace",
+      "title": "工作区与数据",
+      "total": 16,
+      "noId": 0,
+      "sample": [
+        "btnChangeWorkspace/BUTTON",
+        "btnPathsDoctor/BUTTON",
+        "setTts/INPUT/checkbox",
+        "setLocalApi/INPUT/checkbox",
+        "setApiPort/INPUT/number",
+        "setApiToken/INPUT/password",
+        "setApiHost/INPUT/text",
+        "setReadCap/INPUT/number"
+      ]
+    },
+    {
+      "card": "card-kb",
+      "title": "知识库",
+      "total": 11,
+      "noId": 2,
+      "sample": [
+        "setKbTopN/INPUT/number",
+        "setKbMinScore/INPUT/number",
+        "btnAddKbFile/BUTTON",
+        "btnAddKbText/BUTTON",
+        "btnOpenKbDir/BUTTON",
+        "btnClearKb/BUTTON",
+        "btnRefreshKb/BUTTON",
+        "kbQuery/INPUT"
+      ]
+    }
+  ],
+  "totalCtrls": 458,
+  "totalNoId": 53,
+  "envCheckLen": 1253
+}

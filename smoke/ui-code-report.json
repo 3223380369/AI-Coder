@@ -1,0 +1,61 @@
+[
+  {
+    "name": "进入代码视图",
+    "detail": "code,code"
+  },
+  {
+    "name": "新建代码文件",
+    "detail": {
+      "dialogShown": true,
+      "openedName": "未打开文件"
+    }
+  },
+  {
+    "name": "保存",
+    "detail": "已保存"
+  },
+  {
+    "name": "运行代码",
+    "detail": "退出码 0（成功）\n界面跑代码成功\n\n[stderr]"
+  },
+  {
+    "name": "清空输出",
+    "detail": "\"\""
+  },
+  {
+    "name": "解释",
+    "detail": {
+      "view": "chat,chat",
+      "input": "请解释这个文件的整体逻辑、关键函数和潜在坑。文件：冒烟代码.js\n\n```\nco"
+    }
+  },
+  {
+    "name": "查错",
+    "detail": {
+      "view": "settings,settings",
+      "input": "请检查这个文件的 bug、边界问题和逻辑漏洞，给出可直接落地的修改。文件：冒烟代"
+    }
+  },
+  {
+    "name": "注释",
+    "detail": {
+      "view": "settings,settings",
+      "input": "请给这个文件补充清晰的中文注释，不要改变原有行为。文件：冒烟代码.js\n\n```"
+    }
+  },
+  {
+    "name": "刷新文件树",
+    "detail": {
+      "前": 49,
+      "后": 49
+    }
+  },
+  {
+    "name": "网页预览",
+    "detail": {
+      "文件": "冒烟代码.js",
+      "预览层可见": true,
+      "提示": "已保存"
+    }
+  }
+]
