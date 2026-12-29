@@ -1,0 +1,14 @@
+# Target labels
+ ggml-vulkan-shaderc-build
+# Source files and their labels
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/CMakeFiles/ggml-vulkan-shaderc-build
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/CMakeFiles/ggml-vulkan-shaderc-build.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/CMakeFiles/ggml-vulkan-shaderc-build-complete.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-build.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-configure.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-download.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-install.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-mkdir.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-patch.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-toolchain.rule
+D:/codeagent/build/shared-x64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-update.rule
