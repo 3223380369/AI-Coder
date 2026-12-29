@@ -1,0 +1,3 @@
+repository='external project URL'
+module='https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/ef96ed763b43b59b33b31b362f09a02b729fa1c9'
+tag='SHA256=82c62146083fd558735a3171cf97cfc47903ca7d368482e87f94bd44883c0f00'
