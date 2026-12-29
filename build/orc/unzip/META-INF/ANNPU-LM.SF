@@ -1,0 +1,194 @@
+Signature-Version: 1.0
+Created-By: 1.0 (Android)
+SHA-256-Digest-Manifest: GYFD2IxQFMDkXyyt20rcIjWiWUzJ94tj/eKsrLruEy4=
+X-Android-APK-Signed: 2, 3
+
+Name: AndroidManifest.xml
+SHA-256-Digest: NU1/o2d10ixYVv8Gdioj8DBx1fJmXNSv53SpBg5GM8A=
+
+Name: assets/app.js
+SHA-256-Digest: /WMHgD36xpGfyfoqYkRkxbnPzRi5iru7mRa191iY00Y=
+
+Name: assets/app.js.pristine
+SHA-256-Digest: i5C3TJMFs2pSW8cHOPlrb9N+V+eTI19oj4CVZOLdjEc=
+
+Name: assets/app.js.terser
+SHA-256-Digest: soPKFex+T8TyDdlf2B4mnK9yXs0sGZ6JPv8QkBOhJu4=
+
+Name: assets/engines.json
+SHA-256-Digest: wwuvKxhwH7dVwnalnJ/zOpXQiCng3r9Mtny8IpjZ/LI=
+
+Name: assets/index.html
+SHA-256-Digest: seKnHJ/D+pFyX3HLNyfuI/pR54tvaB+cMhW2mf2xoi8=
+
+Name: assets/index.html.bak-vc141
+SHA-256-Digest: B/rzvOXTiviaXaG7Nv6uM07EoCLQ4YmOvQGAB5oA9vM=
+
+Name: assets/index.html.bak-vc152
+SHA-256-Digest: 35SBkNXIL4fUhoYcyZ89Zz1rto8C2rKuNstsvva/dK0=
+
+Name: assets/index.html.bak-vc153
+SHA-256-Digest: IiFeJyerlHpo8tOwKt7zf2V+Vu8mpY59r344nRzD/Cs=
+
+Name: assets/index.html.bak-vc156
+SHA-256-Digest: B/aLeuRjp2dLRwtLtuVeeBH4F11609UGJEclAfB/Xlo=
+
+Name: assets/index.html.bak-vc157
+SHA-256-Digest: g2iBoek/EXkX9h2VYPCTPLgE3N5stoCr1kOUqaqSR3I=
+
+Name: assets/profiles.json
+SHA-256-Digest: p31hPUh4mDsz4O9tqkhTN6upPIe9cNewN4Pd2fcR0P0=
+
+Name: assets/rag/bge-small-zh-v1.5-q8_0.gguf
+SHA-256-Digest: eBxxFPJ/tp2tXmVvei+jVsKaCpuelrVkEdofajjEdCc=
+
+Name: classes.dex
+SHA-256-Digest: t0o77hvZncgQt8Yv28smSGrvLytYes8jPnFVKnYYPtA=
+
+Name: lib/arm64-v8a/android.hardware.common-V2-ndk.so
+SHA-256-Digest: CK3LWvPaE7mMGytDt0Nqzry2SpR1qZRrl8fP+DvhmUQ=
+
+Name: lib/arm64-v8a/lbmggml-base.so
+SHA-256-Digest: SI4CnRPBYqqTutEsk3m4kojM/lf49D0N3OllWK1GWgg=
+
+Name: lib/arm64-v8a/lbmggml-cpu.so
+SHA-256-Digest: F2uE4/Ke3M6U7BnCcWS3EBdTdclVQ0ejOP64RdngKEM=
+
+Name: lib/arm64-v8a/lbmggml-hexagon.so
+SHA-256-Digest: K4ZLJu9RTnSEJTlMb7R/an2JYO+dfvssNGESfTp2Y/w=
+
+Name: lib/arm64-v8a/lbmggml.so
+SHA-256-Digest: CLrH9F2EHqTDAVGXj9g+TUIfeca6aGY+CvDvByLUzY0=
+
+Name: lib/arm64-v8a/lbmlibggml-htp-v73.so
+SHA-256-Digest: uxviCh+PGW6F7keBI6qsPk1RDJ3FXZAWk21EeahcWoc=
+
+Name: lib/arm64-v8a/lbmlibggml-htp-v75.so
+SHA-256-Digest: tNP4sDH0UOCpsWON6GZvDsflNI4dSdm0U6ksMVe/E/g=
+
+Name: lib/arm64-v8a/lbmlibggml-htp-v79.so
+SHA-256-Digest: psggKpHEgqtJ78FJwyb3lgrL3cJG1TnNFObKO9tcSYs=
+
+Name: lib/arm64-v8a/lbmlibggml-htp-v81.so
+SHA-256-Digest: a3seSKZmqYZ/5KfiEk93+k20JsOt/NEJw75yIVPDxEY=
+
+Name: lib/arm64-v8a/lbmllama-common.so
+SHA-256-Digest: st5TcUuiOr+uQNgEtssVCZDQ+bJAj5R+/sXolL3XL5E=
+
+Name: lib/arm64-v8a/lbmllama.so
+SHA-256-Digest: FkDs7Hhp6NMwVuEUbXUjmxVsKTG5LD8/MqcJj68+BV4=
+
+Name: lib/arm64-v8a/libOCLstub.so
+SHA-256-Digest: egH+/Cc5ywBErQSCK0p9dHqYnAyjMqgmiEVcZsDPZVA=
+
+Name: lib/arm64-v8a/libbase.so
+SHA-256-Digest: OsmZo8FxyMpzNtpaepSy2/uaF3LNUGMSbSUdvi5nzVc=
+
+Name: lib/arm64-v8a/libbmoecli.so
+SHA-256-Digest: lbVT7UsY51AiqcfLuOLoY/Okz8hX3aDML15zJqrQoEg=
+
+Name: lib/arm64-v8a/libbmoehttp.so
+SHA-256-Digest: IB0vjccN++yL4uGVVijozKmZbx5UnWyV2six5HgTWVk=
+
+Name: lib/arm64-v8a/libc++.so
+SHA-256-Digest: 3yU1nzECsisAsaQteQdr/ewx75mU+LkXFkTxZFVWKNM=
+
+Name: lib/arm64-v8a/libcdsprpc.so
+SHA-256-Digest: xAiYb6Yt3wUtdgszcm7KjIoCU2lOHo31jFNlVWaX4Tk=
+
+Name: lib/arm64-v8a/libcutils.so
+SHA-256-Digest: gKLfFeYzZV7oVAFmZLoj/w0ueXjDAeH7HWmJJS09RXk=
+
+Name: lib/arm64-v8a/libdmabufheap.so
+SHA-256-Digest: 8aIe0/6PuIASCgpN45zXQUs0r2YCAjQq5YpqJ4qRnJA=
+
+Name: lib/arm64-v8a/libggml-base.so
+SHA-256-Digest: l3NNdlY5YEw8J1Nn7hgUh45f0xx6Ac5jyU0G3NblAPo=
+
+Name: lib/arm64-v8a/libggml-cpu.so
+SHA-256-Digest: e292rzK18xa3oT1+Y3VPA4U6kKeP1dGt1D+alWX/dWk=
+
+Name: lib/arm64-v8a/libggml-hexagon.so
+SHA-256-Digest: qngJp3CYWGf+R08CdtksHxB2t85b7XJqj3IX8imxLQQ=
+
+Name: lib/arm64-v8a/libggml-htp-v73.so
+SHA-256-Digest: iZEu5tBdG92DNpiwnw/aUPfak08U+nP6ZFyU8taeS4U=
+
+Name: lib/arm64-v8a/libggml-htp-v75.so
+SHA-256-Digest: 63M+63C8k1KuEaXLyN0TPEDQooWWa5F1d7FaGhcrad8=
+
+Name: lib/arm64-v8a/libggml-htp-v79.so
+SHA-256-Digest: d6vmzS1/+2ZIResKhc6lvxSBjSsOhSxlVvij39Kuf88=
+
+Name: lib/arm64-v8a/libggml-htp-v81.so
+SHA-256-Digest: krHRAtQ8XABqUeE4LFd0cpLzmHDG77ttqD6lqFe8/Gc=
+
+Name: lib/arm64-v8a/libggml-htp-v85.so
+SHA-256-Digest: rBSPs7Sd0DxTiHcSw96M+sP3fGdgJbbaNKrhr7zd9q4=
+
+Name: lib/arm64-v8a/libggml-opencl.so
+SHA-256-Digest: 5KkvWF/rZsRr/AI2z2yfYjVRzOu1UIgFXJ8E0uo5a1E=
+
+Name: lib/arm64-v8a/libggml.so
+SHA-256-Digest: XL97vHZm0SZGUK1ej3BjKtJaj9pJyxW+VFbQbix2QLk=
+
+Name: lib/arm64-v8a/libhardware.so
+SHA-256-Digest: QrgzgHGeAwetPUCWh1H9f4vqYPyEdcw5R3ttrE5aFfs=
+
+Name: lib/arm64-v8a/libhidlbase.so
+SHA-256-Digest: witYk3s38IYiIiKzLccOMl0bxOSGeQM9YaogTHBLtt8=
+
+Name: lib/arm64-v8a/libjnisrv.so
+SHA-256-Digest: Ont/hkpQhBHIAJ6ixrKy8LVYJGRE3wBRrIGry2oA2MU=
+
+Name: lib/arm64-v8a/libllama-common.so
+SHA-256-Digest: bZK3qNW7wCcn1WIoEQ7Qkxbj7pMMhwzqRvWPK7n8XTo=
+
+Name: lib/arm64-v8a/libllama-server-impl.so
+SHA-256-Digest: TJb/vV7Rh7+BFpZFJR1/rgZIdjFo9jXBXvnhtcuYJA0=
+
+Name: lib/arm64-v8a/libllama.so
+SHA-256-Digest: 0noTX6HQXsj0zKkRkh9ZuowwLZoVOq7sdkqzBCd3zJQ=
+
+Name: lib/arm64-v8a/libllamaserver.so
+SHA-256-Digest: CSxySGOM8br2wvqbp0rAO4Xst0DdBnH0n/n1xCHLD0c=
+
+Name: lib/arm64-v8a/libmtmd.so
+SHA-256-Digest: k2QATw1lyHMokqmJKPGcEDkeCpykrtUQ/skPI9UyB80=
+
+Name: lib/arm64-v8a/libonnxruntime.so
+SHA-256-Digest: 4EIcGCIk0s0wYukhs9etRsfMjLkDDQU+vksqNm8hPeA=
+
+Name: lib/arm64-v8a/libsherpa-onnx-c-api.so
+SHA-256-Digest: GDXZ4RGBG/Qt0AxMHWXF31+1RMoksjA5Hx6zJ8RuIT0=
+
+Name: lib/arm64-v8a/libsherpa-onnx-jni.so
+SHA-256-Digest: 2gt1HckHJKD2lJiY6oYduinRbSYLMUmTOnvY2FL35AE=
+
+Name: lib/arm64-v8a/libutils.so
+SHA-256-Digest: WAIgQrzgPxPENk2//CTE7I2JAXZFMql5ZFSCXlsPYX4=
+
+Name: lib/arm64-v8a/libvmmem.so
+SHA-256-Digest: n9nj8l1isZbb2XNMnkAIUUJI4ebUQApXFKSzzvEWGf8=
+
+Name: lib/arm64-v8a/vendor.qti.hardware.dsp-V1-ndk.so
+SHA-256-Digest: tvfwCofj3Cdvjaxx4AH2gsFSful0gV+zfTMznVArirU=
+
+Name: res/mipmap-hdpi-v4/ic_launcher.png
+SHA-256-Digest: pSRGMO+U8VN+kSvkNog0BoaNVU6f/HUd3YWmknW6Gwk=
+
+Name: res/mipmap-mdpi-v4/ic_launcher.png
+SHA-256-Digest: yIQDFLNXv/QxC1f4sXXfJcfY7EZvdTrl5nWXpvry0rQ=
+
+Name: res/mipmap-xhdpi-v4/ic_launcher.png
+SHA-256-Digest: YkB3EOzYJQP9Tdm0QecfvMc5Ort2cWbzuRsL19FXlNo=
+
+Name: res/mipmap-xxhdpi-v4/ic_launcher.png
+SHA-256-Digest: MxpxWen32jeW8YONnjA5+FURDS9YIOIbgN0ZlQwxkrU=
+
+Name: res/mipmap-xxxhdpi-v4/ic_launcher.png
+SHA-256-Digest: 3T11NeE1JPlst1kj/8o2PjDzWv+oWOQZUHDVuN15HYk=
+
+Name: resources.arsc
+SHA-256-Digest: 0aI5h5N8g9JIccCdY5vJF8Z7Wc2Z0vTcG1rOVdrABqE=
+

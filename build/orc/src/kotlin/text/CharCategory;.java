@@ -1,0 +1,38 @@
+package kotlin.text;
+public final enum class CharCategory extends java.lang.Enum {
+    private static final synthetic kotlin.enums.EnumEntries $ENTRIES;
+    private static final synthetic kotlin.text.CharCategory[] $VALUES;
+    public static final enum kotlin.text.CharCategory COMBINING_SPACING_MARK;
+    public static final enum kotlin.text.CharCategory CONNECTOR_PUNCTUATION;
+    public static final enum kotlin.text.CharCategory CONTROL;
+    public static final enum kotlin.text.CharCategory CURRENCY_SYMBOL;
+    public static final kotlin.text.CharCategory$Companion Companion;
+    public static final enum kotlin.text.CharCategory DASH_PUNCTUATION;
+    public static final enum kotlin.text.CharCategory DECIMAL_DIGIT_NUMBER;
+    public static final enum kotlin.text.CharCategory ENCLOSING_MARK;
+    public static final enum kotlin.text.CharCategory END_PUNCTUATION;
+    public static final enum kotlin.text.CharCategory FINAL_QUOTE_PUNCTUATION;
+    public static final enum kotlin.text.CharCategory FORMAT;
+    public static final enum kotlin.text.CharCategory INITIAL_QUOTE_PUNCTUATION;
+    public static final enum kotlin.text.CharCategory LETTER_NUMBER;
+    public static final enum kotlin.text.CharCategory LINE_SEPARATOR;
+    public static final enum kotlin.text.CharCategory LOWERCASE_LETTER;
+    public static final enum kotlin.text.CharCategory MATH_SYMBOL;
+    public static final enum kotlin.text.CharCategory MODIFIER_LETTER;
+    public static final enum kotlin.text.CharCategory MODIFIER_SYMBOL;
+    public static final enum kotlin.text.CharCategory NON_SPACING_MARK;
+    public static final enum kotlin.text.CharCategory OTHER_LETTER;
+    public static final enum kotlin.text.CharCategory OTHER_NUMBER;
+    public static final enum kotlin.text.CharCategory OTHER_PUNCTUATION;
+    public static final enum kotlin.text.CharCategory OTHER_SYMBOL;
+    public static final enum kotlin.text.CharCategory PARAGRAPH_SEPARATOR;
+    public static final enum kotlin.text.CharCategory PRIVATE_USE;
+    public static final enum kotlin.text.CharCategory SPACE_SEPARATOR;
+    public static final enum kotlin.text.CharCategory START_PUNCTUATION;
+    public static final enum kotlin.text.CharCategory SURROGATE;
+    public static final enum kotlin.text.CharCategory TITLECASE_LETTER;
+    public static final enum kotlin.text.CharCategory UNASSIGNED;
+    public static final enum kotlin.text.CharCategory UPPERCASE_LETTER;
+    private final String code;
+    private final int value;
+}

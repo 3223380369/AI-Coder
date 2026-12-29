@@ -1,0 +1,31 @@
+package org.jsoup.parser;
+public class HtmlTreeBuilder extends org.jsoup.parser.TreeBuilder {
+    static final synthetic boolean $assertionsDisabled = False;
+    public static final int MaxScopeSearchDepth = 100;
+    static final String[] TagMathMlTextIntegration = None;
+    static final String[] TagSearchButton = None;
+    static final String[] TagSearchEndTags = None;
+    static final String[] TagSearchList = None;
+    static final String[] TagSearchSelectScope = None;
+    static final String[] TagSearchSpecial = None;
+    static final String[] TagSearchTableScope = None;
+    static final String[] TagSvgHtmlIntegration = None;
+    static final String[] TagThoroughSearchEndTags = None;
+    static final String[] TagsSearchInScope = None;
+    private static final int maxQueueDepth = 256;
+    private static final int maxUsedFormattingElements = 12;
+    private boolean baseUriSetFromDoc;
+    private org.jsoup.nodes.Element contextElement;
+    private org.jsoup.parser.Token$EndTag emptyEnd;
+    private org.jsoup.nodes.FormElement formElement;
+    private java.util.ArrayList formattingElements;
+    private boolean fosterInserts;
+    private boolean fragmentParsing;
+    private boolean framesetOk;
+    private org.jsoup.nodes.Element headElement;
+    private org.jsoup.parser.HtmlTreeBuilderState originalState;
+    private java.util.List pendingTableCharacters;
+    private final String[] specificScopeTarget;
+    private org.jsoup.parser.HtmlTreeBuilderState state;
+    private java.util.ArrayList tmplInsertMode;
+}

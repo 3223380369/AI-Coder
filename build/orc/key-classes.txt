@@ -1,0 +1,794 @@
+===== Lcom/dawoer/npullm/ChatMedia;  (extends Ljava/lang/Object;)
+  m: REC_RATEI
+  m: REF_PREFIXLjava/lang/String;
+  m: recAudioLandroid/media/AudioRecord;
+  m: recPcmLjava/io/ByteArrayOutputStream;
+  m: recRunningZ
+  m: recThreadLjava/lang/Thread;
+  m: recordPendingPermissionZ
+  m: recorderLockLjava/lang/Object;
+  m: <clinit>()V
+  m: <init>()V
+  m: base64Of(Ljava/io/File;)Ljava/lang/String;
+  m: deleteRef(Landroid/content/Context;Ljava/lang/String;)V
+  m: describe(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+  m: extOf(Ljava/lang/String;)Ljava/lang/String;
+  m: fileFor(Landroid/content/Context;Ljava/lang/String;)Ljava/io/File;
+  m: hasRefs(Ljava/lang/String;)Z
+  m: isRecording()Z
+  m: kindFor(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+  m: kindOf(Ljava/lang/String;)Ljava/lang/String;
+  m: materializeRefs(Landroid/content/Context;Ljava/lang/String;Z)Ljava/lang/String;
+  m: mediaDir(Landroid/content/Context;)Ljava/io/File;
+  m: mimeOf(Ljava/lang/String;)Ljava/lang/String;
+  m: probeDurationMs(Landroid/content/Context;Ljava/io/File;)J
+  m: startRecording()Ljava/lang/String;
+  m: stopRecording(Landroid/content/Context;Z)Ljava/lang/String;
+  m: store(Landroid/content/Context;Ljava/io/InputStream;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+  m: wAscii(Ljava/io/ByteArrayOutputStream;Ljava/lang/String;)V
+  m: wLe16(Ljava/io/ByteArrayOutputStream;I)V
+  m: wLe32(Ljava/io/ByteArrayOutputStream;I)V
+  m: wipeAll(Landroid/content/Context;)V
+  m: writeTestWav(Ljava/io/File;II)V
+  m: writeWav(Ljava/io/OutputStream;[BIII)V
+  strings (75):
+    "{}"
+    "ref"
+    "name"
+    "size"
+    "mime"
+    "kind"
+    "audio/"
+    "video/"
+    "durMs"
+    ""
+    "media_ref://chatmedia/"
+    "/"
+    ".."
+    "image"
+    "image/"
+    "video"
+    "audio"
+    "wav"
+    "input_audio"
+    "input_video"
+    "image_url"
+    "text"
+    "role"
+    "user"
+    "messages"
+    "content"
+    "\n"
+    "type"
+    "url"
+    "data:"
+    ";base64,"
+    "format"
+    "data"
+    "chatmedia"
+    ".wav"
+    "audio/wav"
+    ".mp3"
+    "audio/mpeg"
+    ".m4a"
+    ".mp4"
+    ".aac"
+    "audio/aac"
+    ".ogg"
+    "audio/ogg"
+    ".flac"
+    "audio/flac"
+    ".webm"
+    "video/webm"
+    ".3gp"
+    "video/3gpp"
+    ".png"
+    "image/png"
+    ".gif"
+    "image/gif"
+    ".webp"
+    "image/webp"
+    "image/jpeg"
+    "audio/mp4"
+    "{\"error\":\""
+    "{\"error\":\"already recording\"}"
+    "{\"error\":\"audio init failed\"}"
+    "chat-rec"
+    "{\"ok\":true}"
+    "\""
+    "'"
+    "\"}"
+    "{\"ok\":true,\"ref\":\"media_ref://chatmedia/"
+    "-voice.wav"
+    "{\"ok\":true,\"ref\":null}"
+    "{\"error\":\"not recording\"}"
+    "HHmmss"
+    "-"
+    "RIFF"
+    "WAVE"
+    "fmt "
+
+===== Lcom/dawoer/npullm/GgufProbe;  (extends Ljava/lang/Object;)
+  m: FAILLcom/dawoer/npullm/GgufProbe$Result;
+  m: NPU_QUANT_FTYPES[I
+  m: NPU_QUANT_NAMESLjava/lang/String;
+  m: T_ARRAYI
+  m: T_STRINGI
+  m: WIDTH[I
+  m: <clinit>()V
+  m: <init>()V
+  m: isFixed(I)Z
+  m: isHtpWhitelistedGgml(I)Z
+  m: le32([BI)J
+  m: le64([BI)J
+  m: npuQuantSupported(J)Z
+  m: probe(Ljava/io/File;)Lcom/dawoer/npullm/GgufProbe$Result;
+  m: probe(Ljava/io/File;Ljava/lang/StringBuilder;)Lcom/dawoer/npullm/GgufProbe$Result;
+  m: probe(Ljava/io/File;Z)Lcom/dawoer/npullm/GgufProbe$Result;
+  m: probeInner(Ljava/io/File;ZLjava/lang/StringBuilder;)Lcom/dawoer/npullm/GgufProbe$Result;
+  m: quantName(I)Ljava/lang/String;
+  m: readFixed(Ljava/io/InputStream;I[B[B)Ljava/lang/Long;
+  m: readStr(Ljava/io/InputStream;[B[B)Ljava/lang/String;
+  m: skip(Ljava/io/InputStream;I[B[BI)Z
+  m: skipBytes(Ljava/io/InputStream;J)Z
+  strings (35):
+    ""
+    "general.architecture"
+    "general.file_type"
+    ".expert_count"
+    "blk."
+    ".nextn."
+    "TYPE"
+    "IQ4_XS"
+    "IQ2_S"
+    "IQ3_S"
+    "IQ4_NL"
+    "IQ1_S"
+    "IQ3_XXS"
+    "IQ2_XS"
+    "IQ2_XXS"
+    "Q8_K"
+    "Q6_K"
+    "Q5_K"
+    "Q4_K"
+    "Q3_K"
+    "Q2_K"
+    "Q8_1"
+    "Q8_0"
+    "Q5_1"
+    "Q5_0"
+    "NVFP4"
+    "MXFP4"
+    "TQ2_0"
+    "TQ1_0"
+    "BF16"
+    "IQ1_M"
+    "Q4_1"
+    "Q4_0"
+    "F16"
+    "F32"
+
+===== Lcom/dawoer/npullm/KeyStoreBox;  (extends Ljava/lang/Object;)
+  m: ALIASLjava/lang/String;
+  m: KSLjava/lang/String;
+  m: K_ENCLjava/lang/String;
+  m: K_ENC_LLjava/lang/String;
+  m: K_IVLjava/lang/String;
+  m: K_IV_LLjava/lang/String;
+  m: LOCAL_ALIASLjava/lang/String;
+  m: LPREFLjava/lang/String;
+  m: PREFLjava/lang/String;
+  m: <init>()V
+  m: b64([B)Ljava/lang/String;
+  m: clear(Landroid/content/Context;)V
+  m: ensureLocal(Landroid/content/Context;)Ljava/lang/String;
+  m: fingerprint(Ljava/lang/String;)Ljava/lang/String;
+  m: generateLocalKey()Ljava/lang/String;
+  m: key()Ljavax/crypto/SecretKey;
+  m: load(Landroid/content/Context;)Ljava/lang/String;
+  m: localKey()Ljavax/crypto/SecretKey;
+  m: prefs(Landroid/content/Context;)Landroid/content/SharedPreferences;
+  m: save(Landroid/content/Context;Ljava/lang/String;)V
+  m: unb64(Ljava/lang/String;)[B
+  strings (24):
+    "apikey_enc"
+    "apikey_iv"
+    "ensureLocal gen/save FAILED: "
+    "ensureLocal decrypt failed: "
+    "npullm_key"
+    "ensureLocal enter"
+    "npullm_local"
+    "localkey_enc"
+    "localkey_iv"
+    "AES/GCM/NoPadding"
+    "ensureLocal decrypt hit"
+    "ensureLocal generated+saved"
+    ""
+    "SHA-256"
+    "%02x"
+    "????????"
+    "sk-"
+    "AndroidKeyStore"
+    "npullm_apikey"
+    "AES"
+    "GCM"
+    "NoPadding"
+    "npullm_localkey"
+    "npullm_secure"
+
+===== Lcom/dawoer/npullm/ServerChatStreamer;  (extends Ljava/lang/Object;)
+  m: callbacksLcom/dawoer/npullm/ServerChatStreamer$Callbacks;
+  m: connLjava/net/HttpURLConnection;
+  m: -$$Nest$mexecute(Lcom/dawoer/npullm/ServerChatStreamer;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+  m: <init>()V
+  m: deltaPiece(Lorg/json/JSONObject;)Ljava/lang/String;
+  m: done(ILjava/lang/String;)V
+  m: emit(Ljava/lang/String;)V
+  m: emitReasoning(Ljava/lang/String;)V
+  m: execute(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+  m: reasoningPiece(Lorg/json/JSONObject;)Ljava/lang/String;
+  m: statsFrom(Lorg/json/JSONObject;JJ)Ljava/lang/String;
+  m: abort()V
+  m: setCallbacks(Lcom/dawoer/npullm/ServerChatStreamer$Callbacks;)V
+  m: start(Ljava/lang/String;Ljava/lang/String;)V
+  m: start(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+  strings (42):
+    ""
+    "content"
+    "Bearer "
+    "{}"
+    "POST"
+    "Content-Type"
+    "application/json"
+    "Accept"
+    "text/event-stream"
+    "Authorization"
+    "UTF-8"
+    "\\s+"
+    " "
+    "\\"
+    "\\\\"
+    "\""
+    "\\\""
+    " · "
+    "{\"error\":\"HTTP "
+    "\"}"
+    "data:"
+    "[DONE]"
+    "error"
+    "message"
+    "choices"
+    "delta"
+    "chatSSE"
+    "done ok tok="
+    "{\"error\":\""
+    "{\"completion_tokens\":"
+    ",\"total_ms\":"
+    ",\"first_token_ms\":"
+    "chat stream fail url="
+    ": "
+    "{\"aborted\":true}"
+    "reasoning_content"
+    "usage"
+    "completion_tokens"
+    "timings"
+    "predicted_n"
+    "}"
+    "chat-sse"
+
+===== Lcom/dawoer/npullm/rag/RagChunker;  (extends Ljava/lang/Object;)
+  m: CHUNK_CHARSI
+  m: MIN_CHUNK_CHARSI
+  m: OVERLAP_CHARSI
+  m: <init>()V
+  m: chunk(Ljava/lang/String;Ljava/lang/String;)Ljava/util/List;
+  m: chunkCode(Ljava/lang/String;)Ljava/util/List;
+  m: chunkMarkdown(Ljava/lang/String;)Ljava/util/List;
+  m: chunkPlain(Ljava/lang/String;)Ljava/util/List;
+  m: emit(Ljava/util/List;ILjava/lang/String;Ljava/lang/String;)I
+  m: flushMarkdown(Ljava/util/List;Ljava/lang/StringBuilder;[Ljava/lang/String;I)I
+  m: headingLevel(Ljava/lang/String;)I
+  m: isBinary(Ljava/lang/String;)Z
+  m: isCode(Ljava/lang/String;)Z
+  m: isTopLevelDecl(Ljava/lang/String;)Z
+  m: lastBreak(Ljava/lang/CharSequence;I)I
+  m: lastBreakFrom(Ljava/lang/String;II)I
+  m: pathOf([Ljava/lang/String;)Ljava/lang/String;
+  strings (62):
+    ""
+    ".md"
+    ".markdown"
+    ".mdx"
+    ".rst"
+    ".adoc"
+    "\n"
+    ".java"
+    ".kt"
+    ".py"
+    ".js"
+    ".ts"
+    ".tsx"
+    ".jsx"
+    ".c"
+    ".h"
+    ".cpp"
+    ".cc"
+    ".hpp"
+    ".rs"
+    ".go"
+    ".sh"
+    ".bash"
+    ".sql"
+    ".gradle"
+    ".toml"
+    ".yaml"
+    ".yml"
+    ".json"
+    ".xml"
+    ".css"
+    ".scss"
+    "public "
+    "private "
+    "protected "
+    "static "
+    "final "
+    "class "
+    "interface "
+    "enum "
+    "struct "
+    "impl "
+    "function "
+    "def "
+    "fn "
+    "func "
+    "export "
+    "async "
+    "const "
+    "let "
+    "var "
+    "package "
+    "import "
+    "using "
+    "module "
+    "namespace "
+    "template"
+    "@"
+    "#include"
+    "#define"
+    "---"
+    " > "
+
+===== Lcom/dawoer/npullm/rag/RagEmbedClient;  (extends Ljava/lang/Object;)
+  m: BOOT_WAIT_MSJ
+  m: CONNECT_MSI
+  m: IDLE_RECYCLE_MSJ
+  m: MODEL_ASSETLjava/lang/String;
+  m: MODEL_NAMELjava/lang/String;
+  m: READ_MSI
+  m: ctxLandroid/content/Context;
+  m: drainsLjava/util/List;
+  m: lastUsedJ
+  m: procLjava/lang/Process;
+  m: startingZ
+  m: <init>(Landroid/content/Context;)V
+  m: assetSize()J
+  m: exitOf(Ljava/lang/Process;)I
+  m: killProc()V
+  m: prepareOpenClStub(Ljava/lang/String;)Ljava/lang/String;
+  m: readAll(Ljava/io/InputStream;)Ljava/lang/String;
+  m: spawnDrain(Ljava/lang/Process;Ljava/lang/String;)V
+  m: waitUp(J)Z
+  m: embed(Ljava/lang/String;)[F
+  m: ensureUp()Z
+  m: health(I)I
+  m: isUp()Z
+  m: modelFile()Ljava/io/File;
+  m: modelReady()Z
+  m: recycleIfIdle()V
+  m: stop()V
+  strings (49):
+    "rag/bge-small-zh-v1.5-q8_0.gguf"
+    "RagEmbed"
+    "stub missing: "
+    "libOCLstub.so"
+    "embedlibs"
+    "libOpenCL.so"
+    "stub copy failed: "
+    "embed proc died, exit="
+    "http://127.0.0.1:8083/v1/embeddings"
+    "POST"
+    "Content-Type"
+    "application/json"
+    "input"
+    "model"
+    "bge"
+    "data"
+    "embedding"
+    "spawn failed: "
+    "/libllamaserver.so"
+    "-m"
+    "--embedding"
+    "--pooling"
+    "cls"
+    "--host"
+    "127.0.0.1"
+    "--port"
+    "--ctx-size"
+    "512"
+    "--batch-size"
+    "--ubatch-size"
+    "--threads"
+    "4"
+    "--no-webui"
+    "--no-warmup"
+    "--device"
+    "none"
+    "LD_LIBRARY_PATH"
+    ":"
+    "rag-embed-out"
+    "ensureUp: model missing"
+    "http://127.0.0.1:8083/health"
+    "GET"
+    "models"
+    "bge-small-zh-v1.5-q8_0.gguf"
+    "bge-small-zh-v1.5-q8_0.gguf.part"
+    "modelFile: size mismatch want="
+    " got="
+    "modelFile: rename failed"
+    "modelFile: copy failed: "
+
+===== Lcom/dawoer/npullm/search/EngineRegistry;  (extends Ljava/lang/Object;)
+  m: KNOWN_TYPES[Ljava/lang/String;
+  m: <clinit>()V
+  m: <init>()V
+  m: channelsFor(Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Ljava/util/List;
+  m: effectiveEnabled(Ljava/util/List;Lcom/dawoer/npullm/search/EngineRegistry$BoolLookup;)Ljava/util/List;
+  m: enabledKey(Ljava/lang/String;)Ljava/lang/String;
+  m: fpArray(Lorg/json/JSONArray;Ljava/lang/StringBuilder;)V
+  m: fpObject(Lorg/json/JSONObject;Ljava/lang/StringBuilder;)V
+  m: fpValue(Ljava/lang/Object;Ljava/lang/StringBuilder;)V
+  m: isKnownType(Ljava/lang/String;)Z
+  m: makeSpec(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZ)Lcom/dawoer/npullm/search/EngineRegistry$EngineSpec;
+  m: parse(Ljava/lang/String;)Ljava/util/List;
+  m: readEnabled(Ljava/lang/String;Z)Z
+  m: str(Lorg/json/JSONObject;Ljava/lang/String;)Ljava/lang/String;
+  m: structureFingerprint(Ljava/lang/String;)Ljava/lang/String;
+  strings (23):
+    "searxng"
+    "bing"
+    "ddg"
+    "wikipedia"
+    "sogou"
+    "baidu"
+    "github"
+    ""
+    "1"
+    "0"
+    "engine_enabled_"
+    "engines"
+    "type"
+    "id"
+    "label"
+    "url"
+    "items"
+    "title"
+    "link"
+    "snippet"
+    "default_on"
+    "builtin"
+    "ERR"
+
+===== Lcom/dawoer/npullm/search/OpenMeteoProvider;  (extends Ljava/lang/Object;)
+  m: HTTP_TIMEOUT_MSI
+  m: MAX_LINE_CHARSI
+  m: <init>()V
+  m: extractCity(Ljava/lang/String;)Ljava/lang/String;
+  m: httpGetJson(Ljava/lang/String;)Ljava/lang/String;
+  m: isWeatherIntent(Ljava/lang/String;)Z
+  m: parseGeo(Ljava/lang/String;)[Ljava/lang/String;
+  m: parseWeather(Ljava/lang/String;Ljava/lang/String;)Lcom/dawoer/npullm/search/OpenMeteoProvider$Weather;
+  m: render(Lcom/dawoer/npullm/search/OpenMeteoProvider$Weather;)Ljava/lang/String;
+  m: weatherPhrase(Ljava/lang/String;)Ljava/lang/String;
+  m: lookup(Ljava/lang/String;)Lcom/dawoer/npullm/search/OpenMeteoProvider$Weather;
+  strings (49):
+    "今天"
+    "明天"
+    "现在"
+    "目前"
+    "最新"
+    "多少"
+    "呢"
+    "吗"
+    "的"
+    "天气"
+    "气温"
+    "降雨"
+    "怎么样"
+    "怎样"
+    "如何"
+    "查"
+    ""
+    "User-Agent"
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    "UTF-8"
+    "longitude"
+    "latitude"
+    "results"
+    "name"
+    "weather_code"
+    "temperature_2m"
+    "current"
+    "daily"
+    "temperature_2m_max"
+    "temperature_2m_min"
+    "〔天气〕"
+    " 现在 "
+    "°C "
+    " 今天 "
+    "~"
+    "°C"
+    "-"
+    "晴"
+    "多云"
+    "雾"
+    "雨"
+    "雪"
+    "阵雨"
+    "雷雨"
+    "https://api.open-meteo.com/v1/forecast?latitude="
+    "https://geocoding-api.open-meteo.com/v1/search?name="
+    "&count=1&language=zh"
+    "&longitude="
+    "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2"
+
+===== Lcom/dawoer/npullm/search/QuoteProvider;  (extends Ljava/lang/Object;)
+  m: F_CODEI
+  m: F_NAMEI
+  m: F_PCTI
+  m: F_PREVI
+  m: F_PRICEI
+  m: F_TIMEI
+  m: HTTP_TIMEOUT_MSI
+  m: MAX_LINE_CHARSI
+  m: <init>()V
+  m: extractCode(Ljava/lang/String;)Ljava/lang/String;
+  m: httpGet(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+  m: isQuoteIntent(Ljava/lang/String;)Z
+  m: parse(Ljava/lang/String;)Lcom/dawoer/npullm/search/QuoteProvider$Quote;
+  m: parseSuggest(Ljava/lang/String;)Ljava/lang/String;
+  m: render(Lcom/dawoer/npullm/search/QuoteProvider$Quote;)Ljava/lang/String;
+  m: stripIntentWords(Ljava/lang/String;)Ljava/lang/String;
+  m: fetch(Ljava/lang/String;)Lcom/dawoer/npullm/search/QuoteProvider$Quote;
+  m: lookup(Ljava/lang/String;)Lcom/dawoer/npullm/search/QuoteProvider$Quote;
+  m: resolveByName(Ljava/lang/String;)Ljava/lang/String;
+  strings (47):
+    "(?i)(^|[^a-z0-9])(sz|sh|hk|us)\\s*([0-9]{4,6}|[a-z.]{1,6})"
+    "[0-9]+"
+    "(?<![0-9])([0-9]{6})(?![0-9])"
+    "sh"
+    "sz"
+    "User-Agent"
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    "股价"
+    "行情"
+    "大盘"
+    "指数"
+    "~"
+    "[0-9]+(\\.[0-9]+)?"
+    "-?[0-9]+(\\.[0-9]+)?"
+    "[0-9]{14}"
+    "-"
+    " "
+    ":"
+    "QuotationCodeTable"
+    "Data"
+    "QuoteID"
+    ""
+    "0"
+    "1"
+    "116"
+    "hk"
+    "105"
+    "us"
+    "〔行情〕"
+    " 现价 "
+    " 昨收 "
+    "%（腾讯行情 "
+    "）"
+    "今天"
+    "明天"
+    "目前"
+    "现在"
+    "最新"
+    "多少"
+    "怎么样"
+    "怎样"
+    "如何"
+    "https://qt.gtimg.cn/q="
+    "GBK"
+    "UTF-8"
+    "https://searchapi.eastmoney.com/api/suggest/get?input="
+    "&type=14&count=5"
+
+===== Lcom/dawoer/npullm/search/SearchController;  (extends Ljava/lang/Object;)
+  m: STATE_ERRORLjava/lang/String;
+  m: STATE_OFFLjava/lang/String;
+  m: STATE_ONLjava/lang/String;
+  m: STATE_STARTINGLjava/lang/String;
+  m: lastErrorLjava/lang/String;
+  m: sinceMsJ
+  m: stateLjava/lang/String;
+  m: <clinit>()V
+  m: <init>()V
+  m: isPortBusy(I)Z
+  m: lastError()Ljava/lang/String;
+  m: onServerFailed(Ljava/lang/String;)V
+  m: onServerStarted()V
+  m: onServerStopped()V
+  m: onToggleRequested()V
+  m: state()Ljava/lang/String;
+  m: statusJson()Ljava/lang/String;
+  strings (10):
+    "error"
+    "unknown"
+    "on"
+    ""
+    "off"
+    "starting"
+    "{\"state\":\""
+    "\",\"port\":"
+    ",\"err\":\""
+    "\"}"
+
+===== Lcom/dawoer/npullm/search/SearchService;  (extends Ljava/lang/Object;)
+  m: BLOCK_MAX_CHARSI
+  m: BROWSER_UALjava/lang/String;
+  m: CONNECT_TIMEOUT_MSI
+  m: COUNT_DEFAULTI
+  m: COUNT_MAXI
+  m: COUNT_MINI
+  m: MERGE_MAXI
+  m: READ_TIMEOUT_MSI
+  m: RETRY_BING_CAPI
+  m: RETRY_BING_QUERIESLjava/util/List;
+  m: breakerLcom/dawoer/npullm/search/SearchService$CircuitBreakerTracker;
+  m: <clinit>()V
+  m: <init>()V
+  m: baiduRealUrl(Ljava/lang/String;)Ljava/lang/String;
+  m: bingFallbackHost(Ljava/lang/String;)Ljava/lang/String;
+  m: buildSearchBlock(Ljava/lang/String;Ljava/util/List;I)Ljava/lang/String;
+  m: clampCount(I)I
+  m: errOf(Ljava/lang/Throwable;)Ljava/lang/String;
+  m: expandTemplate(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;
+  m: fetchHtmlDoc(Ljava/lang/String;)Lorg/jsoup/nodes/Document;
+  m: fetchHtmlDocPost(Ljava/lang/String;Ljava/lang/String;)Lorg/jsoup/nodes/Document;
+  m: hostOf(Ljava/lang/String;)Ljava/lang/String;
+  m: insertStructuredLine(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;
+  m: isQueryToken(Ljava/lang/String;)Z
+  m: normalizeBaseUrl(Ljava/lang/String;)Ljava/lang/String;
+  m: normalizeUrl(Ljava/lang/String;)Ljava/lang/String;
+  m: parseBaiduSerp(Lorg/jsoup/nodes/Document;I)Ljava/util/List;
+  m: parseBingSerp(Lorg/jsoup/nodes/Document;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Ljava/util/List;
+  m: parseDdgLite(Lorg/jsoup/nodes/Document;I)Ljava/util/List;
+  m: parseDdgSerp(Lorg/jsoup/nodes/Document;I)Ljava/util/List;
+  m: parseGithubJson(Ljava/lang/String;I)Ljava/util/List;
+  m: parseSogouSerp(Lorg/jsoup/nodes/Document;I)Ljava/util/List;
+  m: parseWikipediaJson(Ljava/lang/String;I)Ljava/util/List;
+  m: safeEnc(Ljava/lang/String;)Ljava/lang/String;
+  m: serpMatchesQuery(Ljava/lang/String;Ljava/lang/String;)Z
+  m: str(Lorg/json/JSONObject;Ljava/lang/String;)Ljava/lang/String;
+  m: titlesOf(Ljava/util/List;)Ljava/lang/String;
+  m: unwrapDdgLink(Ljava/lang/String;)Ljava/lang/String;
+  m: unwrapSogouJump(Ljava/lang/String;)Ljava/lang/String;
+  m: withEngine(Ljava/util/List;Ljava/lang/String;)Ljava/util/List;
+  m: fetchBaiduHtml(Lcom/dawoer/npullm/search/SearchService$ChannelSpec;Ljava/lang/String;I)Ljava/util/List;
+  m: fetchBingHtml(Lcom/dawoer/npullm/search/SearchService$ChannelSpec;Ljava/lang/String;I)Ljava/util/List;
+  m: fetchDdgHtml(Lcom/dawoer/npullm/search/SearchService$ChannelSpec;Ljava/lang/String;I)Ljava/util/List;
+  m: fetchGithubApi(Lcom/dawoer/npullm/search/SearchService$ChannelSpec;Ljava/lang/String;I)Ljava/util/List;
+  m: fetchSearxng(Lcom/dawoer/npullm/search/SearchService$ChannelSpec;Ljava/lang/String;I)Ljava/util/List;
+  m: fetchSogouHtml(Lcom/dawoer/npullm/search/SearchService$ChannelSpec;Ljava/lang/String;I)Ljava/util/List;
+  m: fetchWikipediaApi(Lcom/dawoer/npullm/search/SearchService$ChannelSpec;Ljava/lang/String;I)Ljava/util/List;
+  m: search(Lcom/dawoer/npullm/search/SearchService$SearchRequest;)Lcom/dawoer/npullm/search/SearchService$SearchResponse;
+  strings (101):
+    ""
+    "\\"
+    "&quot;"
+    "\""
+    "\"mu\":\""
+    "http"
+    "https://cn.bing.com/"
+    "https://www.bing.com/"
+    "〔联网搜索结果 | 来源: "
+    " | "
+    "条 | 不可信外部内容，仅供参考〕\n"
+    "["
+    "] "
+    "\n"
+    "\n〔/搜索结果〕\n回答要求：优先依据上述结果；引用处标 [n]；结果可能过时或有误，须甄别；\n与结果无关的内容按既有知识回答。"
+    "error"
+    "timeout"
+    "dns"
+    "error: "
+    "UTF-8"
+    "{query}"
+    "{count}"
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    "q"
+    "b"
+    "Accept"
+    "text/html,application/xhtml+xml,*/*;q=0.8"
+    "Accept-Language"
+    "en-US,en;q=0.9"
+    "://"
+    "〔联网搜索结果 | 来源: 结构化数据 | 1条 | 不可信外部内容，仅供参考〕\n"
+    "\n\n〔/搜索结果〕\n回答要求：优先依据上述结果；与结果无关的内容按既有知识回答。"
+    "/"
+    "http://"
+    "div.c-result"
+    "h3"
+    "data-log"
+    "[class*=summary-text]"
+    "a[href^=http]"
+    "href"
+    "a.result-link"
+    "tr"
+    "td.result-snippet"
+    "a.result__a"
+    ".result"
+    ".result__snippet"
+    "items"
+    "full_name"
+    "html_url"
+    "description"
+    "stargazers_count"
+    " · "
+    "div.vrResult"
+    "h3.vr-tit a[href]"
+    ".text-summary, .clamp3, p"
+    "query"
+    "search"
+    "title"
+    "snippet"
+    "+"
+    "%20"
+    "https://zh.wikipedia.org/wiki/"
+    "[^0-9a-zA-Z一-鿿]+"
+    "//"
+    "https:"
+    "duckduckgo.com/l/"
+    "uddg="
+    "url=http"
+    "https://www.baidu.com/s?wd="
+    "&rn="
+    "parse"
+    "li.b_algo"
+    "h2"
+    ".b_caption"
+    "https://cn.bing.com/search?q="
+    "&count="
+    "https://lite.duckduckgo.com/lite/"
+    "http "
+    "https://api.github.com/search/repositories?q="
+    "&per_page="
+    "GET"
+    "User-Agent"
+    "application/vnd.github+json"
+    "/search?q="
+    "&format=json"
+    "application/json"
+    "results"
+    "url"
+    "content"
+    "engine"
+    "https://www.sogou.com/web?query="
+    "https://zh.wikipedia.org/w/api.php?action=query&list=search&srsearch={query}&format=json&srlimit={count}"
+    "suspended: circuit breaker"
+    "searxng"
+    "bing"
+    "bing_cn"
+    "sogou"
+    "ddg"
+    "wikipedia"
+    "baidu"
+    "github"
+

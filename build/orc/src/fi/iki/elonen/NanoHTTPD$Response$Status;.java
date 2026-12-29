@@ -1,0 +1,38 @@
+package fi.iki.elonen;
+public final enum class NanoHTTPD$Response$Status extends java.lang.Enum implements fi.iki.elonen.NanoHTTPD$Response$IStatus {
+    private static final synthetic fi.iki.elonen.NanoHTTPD$Response$Status[] $VALUES;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status ACCEPTED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status BAD_REQUEST;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status CONFLICT;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status CREATED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status EXPECTATION_FAILED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status FORBIDDEN;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status FOUND;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status GONE;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status INTERNAL_ERROR;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status LENGTH_REQUIRED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status METHOD_NOT_ALLOWED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status MULTI_STATUS;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status NOT_ACCEPTABLE;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status NOT_FOUND;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status NOT_IMPLEMENTED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status NOT_MODIFIED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status NO_CONTENT;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status OK;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status PARTIAL_CONTENT;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status PAYLOAD_TOO_LARGE;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status PRECONDITION_FAILED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status RANGE_NOT_SATISFIABLE;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status REDIRECT;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status REDIRECT_SEE_OTHER;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status REQUEST_TIMEOUT;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status SERVICE_UNAVAILABLE;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status SWITCH_PROTOCOL;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status TEMPORARY_REDIRECT;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status TOO_MANY_REQUESTS;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status UNAUTHORIZED;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status UNSUPPORTED_HTTP_VERSION;
+    public static final enum fi.iki.elonen.NanoHTTPD$Response$Status UNSUPPORTED_MEDIA_TYPE;
+    private final String description;
+    private final int requestStatus;
+}
