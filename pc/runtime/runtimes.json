@@ -1,0 +1,32 @@
+{
+  "win:python": {
+    "name": "python",
+    "dir": "D:\\codeagent\\pc\\runtime\\win-python",
+    "rel": "win-python",
+    "bin": "",
+    "exe": "python.exe",
+    "platform": "win",
+    "version": "Python 3.12.7",
+    "at": 1797842826773
+  },
+  "linux:python": {
+    "name": "python",
+    "dir": "D:\\codeagent\\pc\\runtime\\linux-python",
+    "rel": "linux-python",
+    "bin": "python/bin",
+    "exe": "python3",
+    "platform": "linux",
+    "version": "Python 3.12.16",
+    "at": 1797842826775
+  },
+  "linux:node": {
+    "name": "node",
+    "dir": "D:\\codeagent\\pc\\runtime\\linux-node",
+    "rel": "linux-node",
+    "bin": "node-v22.23.2-linux-x64/bin",
+    "exe": "node",
+    "platform": "linux",
+    "version": "v22.23.2",
+    "at": 1797842826777
+  }
+}
