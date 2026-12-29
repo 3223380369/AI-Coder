@@ -1,0 +1,3 @@
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/CMakeFiles/glslang-populate.dir
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/CMakeFiles/edit_cache.dir
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/CMakeFiles/rebuild_cache.dir

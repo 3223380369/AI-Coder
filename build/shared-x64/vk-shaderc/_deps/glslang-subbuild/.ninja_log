@@ -1,0 +1,21 @@
+# ninja log v5
+1	240	8201810035160889	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-mkdir	840366af2ca71b15
+1	240	8201810035160889	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-mkdir	840366af2ca71b15
+241	110147	8201811134202304	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-download	ecb7023d1de36ff1
+241	110147	8201811134202304	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-download	ecb7023d1de36ff1
+110147	110227	8201811135022045	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-update	2d7d35430ee2a67c
+110147	110227	8201811135022045	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-update	2d7d35430ee2a67c
+110228	110309	8201811135840908	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-patch	770237f8f09c3373
+110228	110309	8201811135840908	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-patch	770237f8f09c3373
+110309	110402	8201811136763105	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-configure	9946d9253d5158e0
+110309	110402	8201811136763105	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-configure	9946d9253d5158e0
+110402	110498	8201811137726287	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-build	c7ed43453ad48837
+110402	110498	8201811137726287	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-build	c7ed43453ad48837
+110498	110578	8201811138525988	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-install	fb643526896143fe
+110498	110578	8201811138525988	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-install	fb643526896143fe
+110579	110655	8201811139325372	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-test	8bf50bdde24a7574
+110579	110655	8201811139325372	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-test	8bf50bdde24a7574
+110656	110761	8201811140368375	CMakeFiles/glslang-populate-complete	b58fc7b0ff7d9cbc
+110656	110761	8201811140368375	glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-done	b58fc7b0ff7d9cbc
+110656	110761	8201811140368375	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/CMakeFiles/glslang-populate-complete	b58fc7b0ff7d9cbc
+110656	110761	8201811140368375	D:/codeagent/build/shared-x64/vk-shaderc/_deps/glslang-subbuild/glslang-populate-prefix/src/glslang-populate-stamp/glslang-populate-done	b58fc7b0ff7d9cbc

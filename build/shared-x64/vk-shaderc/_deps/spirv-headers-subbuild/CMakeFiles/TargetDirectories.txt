@@ -1,0 +1,3 @@
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-headers-subbuild/CMakeFiles/spirv-headers-populate.dir
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-headers-subbuild/CMakeFiles/edit_cache.dir
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/spirv-headers-subbuild/CMakeFiles/rebuild_cache.dir

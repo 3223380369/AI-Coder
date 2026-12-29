@@ -1,0 +1,14 @@
+# Target labels
+ shaderc-populate
+# Source files and their labels
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/CMakeFiles/shaderc-populate-complete.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-build.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-configure.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-download.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-install.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-mkdir.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-patch.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-test.rule
+D:/codeagent/build/shared-x64/vk-shaderc/_deps/shaderc-subbuild/shaderc-populate-prefix/src/shaderc-populate-stamp/shaderc-populate-update.rule
