@@ -1,0 +1,1354 @@
+#include "android_env_guard.h"
+#include "android_prop_bridge.h"
+#include "local_api_status.h"
+#include "local_api_telemetry.h"
+#include "moe_config.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <unistd.h>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond, msg, ...) do { \
+    if (!(cond)) { \
+        std::fprintf(stderr, "FAIL [%s:%d]: " msg "\n", __FILE__, __LINE__, ##__VA_ARGS__); \
+        ++g_fail; \
+    } else { \
+        ++g_pass; \
+    } \
+} while (0)
+
+static bool env_equals(const char * name, const char * expected) {
+    const char * v = std::getenv(name);
+    if (expected == nullptr) {
+        return v == nullptr;
+    }
+    return v != nullptr && std::strcmp(v, expected) == 0;
+}
+
+static void test_qwen4_target_sync_default() {
+    constexpr const char * scope = "LLAMA_Q4_TARGET_SYNC_SCOPE";
+    mobiinfer::ScopedEnvGuard outer;
+    outer.unset(scope);
+    using mobiinfer::HexagonHtpArch;
+    using mobiinfer::use_gsq_v81_profile;
+    using mobiinfer::use_gsq_sm8850_profile;
+    CHECK(use_gsq_v81_profile(true, HexagonHtpArch::V81), "v81 enum enables GSQ profile");
+    CHECK(use_gsq_v81_profile(true, 81), "v81 int enables GSQ profile");
+    CHECK(!use_gsq_v81_profile(false, 81), "non-GSQ model on v81 keeps defaults");
+    CHECK(!use_gsq_v81_profile(true, 79), "v79 keeps defaults");
+    CHECK(!use_gsq_v81_profile(true, 85), "v85 keeps defaults");
+    CHECK(!use_gsq_v81_profile(true, 0), "unknown arch keeps defaults");
+    CHECK(use_gsq_sm8850_profile(true, "SM8850"), "phone GSQ profile");
+    CHECK(use_gsq_sm8850_profile(true, "SM8850P"), "tablet GSQ profile");
+    CHECK(use_gsq_sm8850_profile(true, "SM8850-AC"), "AC variant GSQ profile");
+    CHECK(use_gsq_sm8850_profile(true, "QTI SM8850-AB"), "prefixed variant GSQ profile");
+    CHECK(!use_gsq_sm8850_profile(false, "SM8850P"), "other tablet models keep their defaults");
+    CHECK(!use_gsq_sm8850_profile(true, "SM8750P"), "older tablet keeps its defaults");
+    CHECK(!use_gsq_sm8850_profile(true, "SM8975P"), "v85 device keeps its defaults");
+    CHECK(!use_gsq_sm8850_profile(true, "SM88500"), "longer numeric token keeps its defaults");
+    CHECK(!use_gsq_sm8850_profile(true, "XSM8850"), "alnum prefix keeps its defaults");
+    for (bool gsq_v81 : {true, false}) {
+        mobiinfer::ScopedEnvGuard runtime;
+        mobiinfer::apply_qwen4_target_sync_default(runtime, gsq_v81);
+        CHECK(env_equals(scope, gsq_v81 ? "0" : "3"), "target sync follows the device and model profile");
+    }
+    CHECK(env_equals(scope, nullptr), "target sync default ends with the runtime");
+    outer.set(scope, "2");
+    mobiinfer::ScopedEnvGuard runtime;
+    mobiinfer::apply_qwen4_target_sync_default(runtime, true);
+    CHECK(env_equals(scope, "2"), "honor explicit target sync override");
+}
+
+static void test_hexagon_htp_arch_detection() {
+    using mobiinfer::HexagonHtpArch;
+    using mobiinfer::decode_fastrpc_arch_ver;
+    using mobiinfer::default_htp_sessions_for_arch;
+    using mobiinfer::detect_hexagon_htp_arch;
+    using mobiinfer::detect_hexagon_htp_arch_version;
+    using mobiinfer::use_v81_16g_q2k_prefetch_profile;
+
+    // 1. Hardware-probed DSP arch takes precedence over unknown or conflicting SoC strings.
+    CHECK(detect_hexagon_htp_arch(81, "UNKNOWN_SOC") == HexagonHtpArch::V81,
+          "probed v81 overrides unknown SoC");
+    CHECK(detect_hexagon_htp_arch_version(81, "UNKNOWN_SOC") == 81,
+          "probed v81 version overrides unknown SoC");
+    CHECK(detect_hexagon_htp_arch(79, "SM8850") == HexagonHtpArch::V79,
+          "probed v79 overrides conflicting SoC");
+    CHECK(detect_hexagon_htp_arch(85, "") == HexagonHtpArch::V85,
+          "probed v85 works with empty SoC");
+    CHECK(detect_hexagon_htp_arch_version(87, "SM8850") == 87,
+          "future probed DSP arch preserved without SoC fallback");
+
+    // 2. Clean prefix/token fallback when probed_dsp_arch <= 0.
+    CHECK(detect_hexagon_htp_arch(0, "SM8975") == HexagonHtpArch::V85, "SM8975 -> v85");
+    CHECK(detect_hexagon_htp_arch(-1, "SM8975P") == HexagonHtpArch::V85, "SM8975P -> v85");
+    CHECK(detect_hexagon_htp_arch(0, "SM8850") == HexagonHtpArch::V81, "SM8850 -> v81");
+    CHECK(detect_hexagon_htp_arch(0, "SM8850P") == HexagonHtpArch::V81, "SM8850P -> v81");
+    CHECK(detect_hexagon_htp_arch(0, "SM8850-AB") == HexagonHtpArch::V81, "SM8850-AB -> v81");
+    CHECK(detect_hexagon_htp_arch(0, "SM8850-AC") == HexagonHtpArch::V81, "SM8850-AC -> v81");
+    CHECK(detect_hexagon_htp_arch(0, "sm8850p") == HexagonHtpArch::V81, "lowercase sm8850p -> v81");
+    CHECK(detect_hexagon_htp_arch(0, "QTI SM8850-AC") == HexagonHtpArch::V81, "QTI SM8850-AC -> v81");
+    CHECK(detect_hexagon_htp_arch(0, "SM8750") == HexagonHtpArch::V79, "SM8750 -> v79");
+    CHECK(detect_hexagon_htp_arch(0, "SM8750-AB") == HexagonHtpArch::V79, "SM8750-AB -> v79");
+    CHECK(detect_hexagon_htp_arch(0, "SM8650-QRD") == HexagonHtpArch::V75, "SM8650-QRD -> v75");
+    CHECK(detect_hexagon_htp_arch(0, "SM8635") == HexagonHtpArch::V75, "SM8635 -> v75");
+    CHECK(detect_hexagon_htp_arch(0, "SM7675") == HexagonHtpArch::V75, "SM7675 -> v75");
+    CHECK(detect_hexagon_htp_arch(0, "SM7550") == HexagonHtpArch::V75, "SM7550 -> v75");
+    CHECK(detect_hexagon_htp_arch(0, "QTI SM8550-AC") == HexagonHtpArch::V73, "SM8550-AC -> v73");
+    CHECK(detect_hexagon_htp_arch(0, "SM8475P") == HexagonHtpArch::V73, "SM8475P -> v73");
+    CHECK(detect_hexagon_htp_arch(0, "sm8450-ab") == HexagonHtpArch::V73, "sm8450-ab -> v73");
+
+    // 3. Non-Qualcomm and boundary-invalid tokens resolve cleanly to UNKNOWN (0).
+    CHECK(detect_hexagon_htp_arch_version(0, "") == 0, "empty SoC -> 0");
+    CHECK(detect_hexagon_htp_arch_version(0, "Exynos 2400") == 0, "Exynos -> 0");
+    CHECK(detect_hexagon_htp_arch_version(0, "MT6991") == 0, "MediaTek -> 0");
+    CHECK(detect_hexagon_htp_arch_version(0, "Tensor G4") == 0, "Tensor -> 0");
+    CHECK(detect_hexagon_htp_arch_version(0, "SM85500") == 0, "SM85500 rejected");
+    CHECK(detect_hexagon_htp_arch_version(0, "SM88500") == 0, "SM88500 rejected");
+    CHECK(detect_hexagon_htp_arch_version(0, "XSM8650") == 0, "XSM8650 rejected");
+
+    // 4. FastRPC ARCH_VER BCD decoder.
+    CHECK(decode_fastrpc_arch_ver(0x73u) == 73, "BCD 0x73 -> 73");
+    CHECK(decode_fastrpc_arch_ver(0x75u) == 75, "BCD 0x75 -> 75");
+    CHECK(decode_fastrpc_arch_ver(0x79u) == 79, "BCD 0x79 -> 79");
+    CHECK(decode_fastrpc_arch_ver(0x81u) == 81, "BCD 0x81 -> 81");
+    CHECK(decode_fastrpc_arch_ver(0x85u) == 85, "BCD 0x85 -> 85");
+    CHECK(decode_fastrpc_arch_ver(0x00000181u) == 81, "high bytes masked off");
+    CHECK(decode_fastrpc_arch_ver(0x00u) == 0, "0x00 -> 0");
+    CHECK(decode_fastrpc_arch_ver(0xABu) == 0, "non-BCD 0xAB -> 0");
+
+    // 5. HTP session defaults by HTP arch: v79 dual-CDSP (2), >= v81 & legacy/unknown (1).
+    CHECK(default_htp_sessions_for_arch(HexagonHtpArch::V79) == 2, "v79 defaults to 2 sessions");
+    CHECK(default_htp_sessions_for_arch(79) == 2, "79 defaults to 2 sessions");
+    CHECK(default_htp_sessions_for_arch(HexagonHtpArch::V81) == 1, "v81 defaults to 1 session");
+    CHECK(default_htp_sessions_for_arch(HexagonHtpArch::V85) == 1, "v85 defaults to 1 session");
+    CHECK(default_htp_sessions_for_arch(HexagonHtpArch::V75) == 1, "v75 defaults to 1 session");
+    CHECK(default_htp_sessions_for_arch(HexagonHtpArch::V73) == 1, "v73 defaults to 1 session");
+    CHECK(default_htp_sessions_for_arch(HexagonHtpArch::UNKNOWN) == 1, "unknown defaults to 1 session");
+
+    // 6. v81 16 GB elastic Q2_K prefetch profile gating.
+    CHECK(use_v81_16g_q2k_prefetch_profile(true, true, true, 11200, 4096, 81),
+          "v81 16G Q2_K 11200/4096 enables prefetch=8 profile");
+    CHECK(!use_v81_16g_q2k_prefetch_profile(true, true, true, 11200, 4096, 79),
+          "v79 does not enable v81 prefetch profile");
+    CHECK(!use_v81_16g_q2k_prefetch_profile(true, true, true, 11200, 4096, 85),
+          "v85 does not enable v81 prefetch profile");
+    CHECK(!use_v81_16g_q2k_prefetch_profile(true, true, true, 11200, 4096, 0),
+          "unknown arch does not enable v81 prefetch profile");
+}
+
+static void test_idle_snapshot_precision() {
+    constexpr const char * compact = "LLAMA_KV_OFFLOAD_IDLE_COMPACT";
+    mobiinfer::ScopedEnvGuard outer;
+    outer.unset(compact);
+    {
+        mobiinfer::ScopedEnvGuard runtime;
+        mobiinfer::apply_idle_snapshot_default(runtime);
+        CHECK(env_equals(compact, "0"), "preserve recurrent state precision on resume");
+    }
+    CHECK(env_equals(compact, nullptr), "precision default ends with the runtime");
+    outer.set(compact, "1");
+    mobiinfer::ScopedEnvGuard runtime;
+    mobiinfer::apply_idle_snapshot_default(runtime);
+    CHECK(env_equals(compact, "1"), "honor explicit compact snapshots");
+}
+
+static void test_set_and_restore_absent_env() {
+    const char * kVar = "MOBIINFER_TEST_ABSENT_VAR";
+    ::unsetenv(kVar);
+    CHECK(env_equals(kVar, nullptr), "precondition: var absent");
+
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        CHECK(guard.empty(), "fresh guard is empty");
+        CHECK(guard.set(kVar, "42"), "set succeeds");
+        CHECK(env_equals(kVar, "42"), "env visible inside scope");
+        CHECK(guard.size() == 1, "guard tracks 1 entry");
+        CHECK(guard.tracks(kVar), "guard tracks var");
+    }
+
+    CHECK(env_equals(kVar, nullptr), "absent var unset after scope exit");
+}
+
+static void test_overwrite_and_restore_existing_env() {
+    const char * kVar = "MOBIINFER_TEST_EXISTING_VAR";
+    ::setenv(kVar, "original_value", 1);
+
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        guard.set(kVar, "first_override");
+        CHECK(env_equals(kVar, "first_override"), "first override applied");
+        guard.set(kVar, "second_override");
+        CHECK(env_equals(kVar, "second_override"), "second override applied");
+        guard.unset(kVar);
+        CHECK(env_equals(kVar, nullptr), "unset inside scope works");
+        guard.set(kVar, "final_override");
+        CHECK(env_equals(kVar, "final_override"), "final override applied");
+        CHECK(guard.size() == 1, "multiple writes to same key keep single initial snapshot");
+    }
+
+    CHECK(env_equals(kVar, "original_value"), "original value restored exactly");
+    ::unsetenv(kVar);
+}
+
+static void test_unset_existing_env_restores_value() {
+    const char * kVar = "MOBIINFER_TEST_UNSET_VAR";
+    ::setenv(kVar, "keep_me", 1);
+
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        CHECK(guard.unset(kVar), "unset succeeds");
+        CHECK(env_equals(kVar, nullptr), "var removed inside scope");
+    }
+
+    CHECK(env_equals(kVar, "keep_me"), "original value restored after guarded unset");
+    ::unsetenv(kVar);
+}
+
+static void test_set_if_unset_and_prewarm_pin_policy() {
+    const char * kPin = "LLAMA_MOE_PREWARM_PIN";
+
+    // Case 1: absent -> default "0" applied, restored to absent on teardown.
+    ::unsetenv(kPin);
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        CHECK(guard.set_if_unset(kPin, "0"), "sets default 0 when absent");
+        CHECK(env_equals(kPin, "0"), "LLAMA_MOE_PREWARM_PIN=0 active");
+    }
+    CHECK(env_equals(kPin, nullptr), "LLAMA_MOE_PREWARM_PIN unset after teardown");
+
+    // Case 2: explicitly set to "1" before guard -> preserved, not overwritten.
+    ::setenv(kPin, "1", 1);
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        CHECK(!guard.set_if_unset(kPin, "0"), "does not overwrite explicit env=1");
+        CHECK(env_equals(kPin, "1"), "explicit LLAMA_MOE_PREWARM_PIN=1 kept");
+    }
+    CHECK(env_equals(kPin, "1"), "explicit env=1 still intact after teardown");
+
+    // Case 3: default "0" then prop override "1" -> "1" active, restored to absent.
+    ::unsetenv(kPin);
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        guard.set_if_unset(kPin, "0");
+        CHECK(mobiinfer::android_apply_prop_override_value(guard, kPin, "1"), "prop override=1 applied");
+        CHECK(env_equals(kPin, "1"), "prop override beats default 0");
+    }
+    CHECK(env_equals(kPin, nullptr), "restored to absent after prop override");
+
+    // Case 4: default "0" then prop override "unset" -> unset active, restored to absent.
+    ::unsetenv(kPin);
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        guard.set_if_unset(kPin, "0");
+        CHECK(mobiinfer::android_apply_prop_override_value(guard, kPin, "unset"), "prop override=unset applied");
+        CHECK(env_equals(kPin, nullptr), "prop unset removes default 0");
+    }
+    CHECK(env_equals(kPin, nullptr), "still absent after teardown");
+}
+
+static void test_nested_guards_and_track() {
+    const char * kVar = "MOBIINFER_TEST_NESTED_VAR";
+    const char * kExt = "MOBIINFER_TEST_EXTERNAL_VAR";
+    ::setenv(kVar, "outer_orig", 1);
+    ::unsetenv(kExt);
+
+    {
+        mobiinfer::ScopedEnvGuard outer;
+        outer.set(kVar, "outer_val");
+        outer.track(kExt);
+        ::setenv(kExt, "set_by_helper", 1);
+        CHECK(env_equals(kVar, "outer_val"), "outer value visible");
+        CHECK(env_equals(kExt, "set_by_helper"), "tracked external helper value visible");
+
+        {
+            mobiinfer::ScopedEnvGuard inner;
+            inner.set(kVar, "inner_val");
+            inner.set(kExt, "inner_ext");
+            CHECK(env_equals(kVar, "inner_val"), "inner value visible");
+            CHECK(env_equals(kExt, "inner_ext"), "inner ext visible");
+        }
+
+        CHECK(env_equals(kVar, "outer_val"), "inner exit restores outer value");
+        CHECK(env_equals(kExt, "set_by_helper"), "inner exit restores helper value");
+    }
+
+    CHECK(env_equals(kVar, "outer_orig"), "outer exit restores original value");
+    CHECK(env_equals(kExt, nullptr), "outer exit removes tracked external var");
+    ::unsetenv(kVar);
+}
+
+static void test_move_semantics_and_idempotent_restore() {
+    const char * kVarA = "MOBIINFER_TEST_MOVE_A";
+    const char * kVarB = "MOBIINFER_TEST_MOVE_B";
+    ::unsetenv(kVarA);
+    ::unsetenv(kVarB);
+
+    {
+        mobiinfer::ScopedEnvGuard g1;
+        g1.set(kVarA, "A");
+        mobiinfer::ScopedEnvGuard g2(std::move(g1));
+        CHECK(g1.empty(), "moved-from guard is empty");
+        CHECK(env_equals(kVarA, "A"), "move ctor does not restore prematurely");
+
+        mobiinfer::ScopedEnvGuard g3;
+        g3.set(kVarB, "B");
+        g3 = std::move(g2);
+        CHECK(env_equals(kVarB, nullptr), "move assign restores displaced target vars");
+        CHECK(env_equals(kVarA, "A"), "move assign keeps transferred vars");
+
+        g3.restore();
+        CHECK(env_equals(kVarA, nullptr), "explicit restore cleans up");
+        g3.restore();
+        CHECK(g3.empty(), "repeated restore is idempotent");
+    }
+
+    CHECK(env_equals(kVarA, nullptr), "var A clean");
+    CHECK(env_equals(kVarB, nullptr), "var B clean");
+}
+
+static void test_exception_unwinding_zero_leak() {
+    const char * kVar = "MOBIINFER_TEST_THROW_VAR";
+    ::unsetenv(kVar);
+
+    bool caught = false;
+    try {
+        mobiinfer::ScopedEnvGuard guard;
+        guard.set(kVar, "should_not_leak");
+        throw std::runtime_error("simulated load failure");
+    } catch (const std::runtime_error &) {
+        caught = true;
+    }
+
+    CHECK(caught, "exception caught");
+    CHECK(env_equals(kVar, nullptr), "env restored cleanly on exception unwind");
+}
+
+static void test_moe_full_env_matrix_zero_sticky_residue() {
+    // All 40+ MoE runtime env vars (including the 34+ vars previously missed by
+    // the manual 33-entry kManagedElasticEnvs blacklist) must leave zero residue
+    // when MoeRuntime tears down or switches to a non-MoE model.
+    const std::vector<const char *> kAllMoeEnvs = {
+        "LLAMA_MOE_HTP_PACKED_DIR",
+        "LLAMA_MOE_IO_POOL",
+        "LLAMA_MOE_DYNAMIC_WINDOW",
+        "LLAMA_MOE_OWNERSHIP_GROUP",
+        "LLAMA_MOE_CHUNK_PAGING",
+        "LLAMA_MOE_SHARED_PF_DEC_POOL",
+        "LLAMA_MOE_CHUNK_SLOTS",
+        "LLAMA_MOE_K8_BACKINGS",
+        "LLAMA_MOE_CHUNK_BUDGET_CHUNKS",
+        "LLAMA_MOE_CHUNK_PREALLOC",
+        "LLAMA_MOE_PF_PROBATION",
+        "LLAMA_MOE_CHUNK_EVICT_WEIGHTS",
+        "LLAMA_ELASTIC_COMPUTE_UBATCH",
+        "LLAMA_MOE_DECODE_WINDOW",
+        "LLAMA_MOE_PHASE_REUSE",
+        "LLAMA_MOE_LAYER_WINDOWS",
+        "LLAMA_MOE_PREWARM",
+        "LLAMA_MOE_PREWARM_PIN",
+        "LLAMA_MOE_IO_THREADS",
+        "LLAMA_MOE_LOOKAHEAD_PREFETCH",
+        "LLAMA_MOE_LOOKAHEAD_PREFETCH_DEPTH",
+        "LLAMA_MOE_LOOKAHEAD_HORIZON",
+        "LLAMA_MOE_PREFETCH_QUEUE",
+        "LLAMA_MOE_WINDOW_MAX_ROWS",
+        "LLAMA_MOE_EXPERT_READY",
+        "LLAMA_MOE_PREFETCH_REFRESH",
+        "LLAMA_MOE_PREFILL_WARM_ROWS",
+        "LLAMA_MOE_PREFILL_WARM_RANK_FIRST",
+        "LLAMA_MOE_PREFILL_WARM_THREADS",
+        "LLAMA_MOE_PREFILL_WARM_PACE_US",
+        "LLAMA_MOE_PREFILL_BANKS",
+        "LLAMA_MOE_PREFILL_PREFETCH",
+        "LLAMA_MOE_PREFILL_PREFETCH_TOPK",
+        "LLAMA_MOE_PREFILL_PREFETCH_ALL_ROWS",
+        "LLAMA_MOE_PREFILL_DEC_RAM_HIT",
+        "LLAMA_MOE_PREFILL_SPLIT",
+        "LLAMA_MOE_PREFETCH_MAX_ROWS",
+        "LLAMA_MOE_PREFILL_SORT_READS",
+        "LLAMA_Q4_HC_FUSED",
+        "LLAMA_Q4_HC_GROUP_NORM",
+        "LLAMA_Q4_DFLASH_SEL_CPU",
+        "GGML_HEXAGON_MOE_HMX_PIPELINE",
+        "GGML_HEXAGON_MM_DENSE_HVX_MAX_ROWS",
+        "GGML_HEXAGON_MOE_HVX_FIRST_MAX_NROWS",
+        "MTMD_BACKEND_DEVICE",
+        "MB_MEDIA_EMBD_BATCH",
+        "LLAMA_DSPARK_MEDIA_FEATURES",
+        "LLAMA_DSPARK_TARGET_POSITIONS",
+        "LLAMA_QWEN4_RS",
+        "LLAMA_Q4_DFLASH_SYNC_SCOPE",
+        "LLAMA_Q4_FUSED_RS_VERIFY",
+        "LLAMA_Q4_RS_HOST_BUFFER",
+        "LLAMA_Q4_TARGET_SYNC_SCOPE",
+    };
+
+    for (const char * name : kAllMoeEnvs) {
+        ::unsetenv(name);
+    }
+
+    {
+        mobiinfer::ManagedEnvRegistry registry;
+        for (size_t i = 0; i < kAllMoeEnvs.size(); ++i) {
+            registry.set_int(kAllMoeEnvs[i], (int) (i + 1));
+        }
+        CHECK(registry.size() == kAllMoeEnvs.size(), "all %zu MoE envs tracked", kAllMoeEnvs.size());
+        CHECK(mobiinfer::env_flag_enabled("LLAMA_MOE_CHUNK_PAGING"), "flag enabled inside scope");
+    }
+
+    int sticky_count = 0;
+    for (const char * name : kAllMoeEnvs) {
+        if (std::getenv(name) != nullptr) {
+            std::fprintf(stderr, "STICKY ENV LEAKED: %s=%s\n", name, std::getenv(name));
+            ++sticky_count;
+        }
+    }
+    CHECK(sticky_count == 0, "0 sticky envs remain after MoE teardown (leaked=%d)", sticky_count);
+}
+
+static void test_prop_int_and_flag_helpers() {
+    CHECK(mobiinfer::android_prop_parse_int("", 500) == 500, "empty returns fallback");
+    CHECK(mobiinfer::android_prop_parse_int("1200", 500) == 1200, "positive parses");
+    CHECK(mobiinfer::android_prop_parse_int("0", 500, false) == 500, "zero rejected when allow_zero=false");
+    CHECK(mobiinfer::android_prop_parse_int("0", 500, true) == 0, "zero accepted when allow_zero=true");
+    CHECK(mobiinfer::android_prop_parse_int("-5", 500, true) == 500, "negative rejected");
+    CHECK(mobiinfer::android_prop_parse_int("abc", 500, false) == 500, "non-numeric rejected (allow_zero=false)");
+    CHECK(mobiinfer::android_prop_parse_int("abc", 500, true) == 500, "non-numeric rejected (allow_zero=true)");
+    CHECK(mobiinfer::android_prop_parse_int("   ", 500, true) == 500, "whitespace-only rejected");
+    CHECK(mobiinfer::android_prop_parse_int("12abc", 500, true) == 500, "trailing non-space rejected");
+    CHECK(mobiinfer::android_prop_parse_int("0xyz", 500, true) == 500, "zero with trailing junk rejected");
+    CHECK(mobiinfer::android_prop_parse_int("12 34", 500, true) == 500, "multi-token rejected");
+    CHECK(mobiinfer::android_prop_parse_int("0x10", 500, true) == 500, "hex prefix rejected");
+    CHECK(mobiinfer::android_prop_parse_int("12.5", 500, true) == 500, "float rejected");
+    CHECK(mobiinfer::android_prop_parse_int("+", 500, true) == 500, "bare plus rejected");
+    CHECK(mobiinfer::android_prop_parse_int("-", 500, true) == 500, "bare minus rejected");
+    CHECK(mobiinfer::android_prop_parse_int(" 42 \t\n", 500, false) == 42, "surrounding whitespace accepted");
+    CHECK(mobiinfer::android_prop_parse_int("  0 \n", 500, true) == 0, "padded zero accepted when allow_zero=true");
+    CHECK(mobiinfer::android_prop_parse_int("+42", 500, false) == 42, "leading plus accepted");
+    CHECK(mobiinfer::android_prop_parse_int("2147483647", 500, false) == 2147483647, "INT_MAX accepted");
+    CHECK(mobiinfer::android_prop_parse_int("2147483648", 500, true) == 500, "INT_MAX+1 overflow rejected");
+    CHECK(mobiinfer::android_prop_parse_int("99999999999999999999999999", 500, true) == 500, "ERANGE overflow rejected");
+
+    const char * kFlag = "MOBIINFER_TEST_FLAG";
+    ::unsetenv(kFlag);
+    CHECK(!mobiinfer::env_flag_enabled(kFlag), "unset flag is false");
+    ::setenv(kFlag, "0", 1);
+    CHECK(!mobiinfer::env_flag_enabled(kFlag), "0 flag is false");
+    ::setenv(kFlag, "false", 1);
+    CHECK(!mobiinfer::env_flag_enabled(kFlag), "false flag is false");
+    ::setenv(kFlag, "off", 1);
+    CHECK(!mobiinfer::env_flag_enabled(kFlag), "off flag is false");
+    ::setenv(kFlag, "1", 1);
+    CHECK(mobiinfer::env_flag_enabled(kFlag), "1 flag is true");
+    ::unsetenv(kFlag);
+
+    // Float parser hygiene
+    CHECK(std::fabs(mobiinfer::android_prop_parse_float("0.35", -1.0f) - 0.35f) < 1e-6f, "valid float parses");
+    CHECK(std::fabs(mobiinfer::android_prop_parse_float(" 0.0 ", -1.0f) - 0.0f) < 1e-6f, "padded zero float parses");
+    CHECK(mobiinfer::android_prop_parse_float("", -1.0f) == -1.0f, "empty float returns fallback");
+    CHECK(mobiinfer::android_prop_parse_float("abc", -1.0f) == -1.0f, "non-numeric float rejected");
+    CHECK(mobiinfer::android_prop_parse_float("0.5xyz", -1.0f) == -1.0f, "trailing junk float rejected");
+    CHECK(mobiinfer::android_prop_parse_float("nan", -1.0f) == -1.0f, "NaN float rejected");
+    CHECK(mobiinfer::android_prop_parse_float("inf", -1.0f) == -1.0f, "Inf float rejected");
+}
+
+static void test_declarative_prop_bridge_tables_and_rollback() {
+    auto verify_table = [](const mobiinfer::PropEnvMapping * entries, size_t count,
+                           std::set<std::string> & seen_props, const char * label) {
+        for (size_t i = 0; i < count; ++i) {
+            CHECK(entries[i].prop != nullptr && std::strncmp(entries[i].prop, "debug.mobiinfer.", 16) == 0,
+                  "%s[%zu] prop has debug.mobiinfer. prefix", label, i);
+            CHECK(entries[i].env != nullptr && entries[i].env[0] != '\0',
+                  "%s[%zu] env is non-empty", label, i);
+            CHECK(seen_props.insert(entries[i].prop).second,
+                  "%s[%zu] duplicate prop %s", label, i, entries[i].prop);
+        }
+    };
+
+    std::set<std::string> jni_props;
+    verify_table(mobiinfer::kJniInitDirectPropBridges,
+                 std::size(mobiinfer::kJniInitDirectPropBridges), jni_props, "kJniInitDirectPropBridges");
+    verify_table(mobiinfer::kJniInitDmaPacePropBridges,
+                 std::size(mobiinfer::kJniInitDmaPacePropBridges), jni_props, "kJniInitDmaPacePropBridges");
+
+    std::set<std::string> moe_props;
+    verify_table(mobiinfer::kMoePreSlabPropOverrides,
+                 std::size(mobiinfer::kMoePreSlabPropOverrides), moe_props, "kMoePreSlabPropOverrides");
+    verify_table(mobiinfer::kMoeChunkPropOverrides,
+                 std::size(mobiinfer::kMoeChunkPropOverrides), moe_props, "kMoeChunkPropOverrides");
+    verify_table(mobiinfer::kMoeSpecAndRuntimePropOverrides,
+                 std::size(mobiinfer::kMoeSpecAndRuntimePropOverrides), moe_props, "kMoeSpecAndRuntimePropOverrides");
+
+    // 1. One-time init bridge sets non-empty props and unsets empty props.
+    const mobiinfer::PropEnvMapping init_table[] = {
+        { "debug.mobiinfer.test_a", "MOBIINFER_TEST_BRIDGE_A" },
+        { "debug.mobiinfer.test_b", "MOBIINFER_TEST_BRIDGE_B" },
+    };
+    ::setenv("MOBIINFER_TEST_BRIDGE_B", "stale_value", 1);
+    ::unsetenv("MOBIINFER_TEST_BRIDGE_A");
+    const std::unordered_map<std::string, std::string> init_props = {
+        { "debug.mobiinfer.test_a", "7" },
+    };
+    auto mock_reader = [&](const char * prop) -> std::string {
+        const auto it = init_props.find(prop);
+        return it != init_props.end() ? it->second : std::string();
+    };
+    const size_t bridged = mobiinfer::android_bridge_props_to_env(init_table, mock_reader);
+    CHECK(bridged == 1, "one-time bridge reports 1 set prop");
+    CHECK(env_equals("MOBIINFER_TEST_BRIDGE_A", "7"), "non-empty prop mirrored to env");
+    CHECK(env_equals("MOBIINFER_TEST_BRIDGE_B", nullptr), "empty prop clears stale env");
+    ::unsetenv("MOBIINFER_TEST_BRIDGE_A");
+
+    // 2. Scoped table override + guarded moe_config helpers restore cleanly on MoE -> dense switch.
+    ::unsetenv("LLAMA_MOE_CHUNK_PAGING");
+    ::setenv("LLAMA_MOE_OWNERSHIP_GROUP", "keep_outer", 1);
+    ::unsetenv("LLAMA_MOE_LAYER_WINDOWS");
+    ::unsetenv("LLAMA_MOE_PREFILL_PREFETCH_ALL_ROWS");
+    const std::unordered_map<std::string, std::string> moe_override_props = {
+        { "debug.mobiinfer.chunk_paging", "1" },
+        { "debug.mobiinfer.ownership_group", "unset" },
+    };
+    auto moe_reader = [&](const char * prop) -> std::string {
+        const auto it = moe_override_props.find(prop);
+        return it != moe_override_props.end() ? it->second : std::string();
+    };
+    std::vector<std::string> applied_keys;
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        const size_t count = mobiinfer::android_apply_prop_overrides(
+            guard, mobiinfer::kMoePreSlabPropOverrides, moe_reader,
+            [&](const char * prop, const char *, const std::string &) {
+                applied_keys.push_back(prop);
+            });
+        CHECK(count == 2, "2 scoped overrides applied");
+        CHECK(applied_keys.size() == 2, "callback invoked twice");
+        CHECK(env_equals("LLAMA_MOE_CHUNK_PAGING", "1"), "chunk_paging override active");
+        CHECK(env_equals("LLAMA_MOE_OWNERSHIP_GROUP", nullptr), "ownership_group unset inside scope");
+
+        CHECK(mobiinfer::apply_layer_windows(guard, "0:200,1:180", false), "guarded layer windows applied");
+        CHECK(env_equals("LLAMA_MOE_LAYER_WINDOWS", "0:200,1:180"), "layer windows visible inside scope");
+        mobiinfer::apply_prefetch_all_rows(guard, 256);
+        CHECK(env_equals("LLAMA_MOE_PREFILL_PREFETCH_ALL_ROWS", "256"), "guarded prefetch_all_rows visible");
+        mobiinfer::reset_vision_layer_windows(guard, false);
+        CHECK(env_equals("LLAMA_MOE_LAYER_WINDOWS", nullptr), "guarded reset clears non-custom layer windows");
+    }
+    CHECK(env_equals("LLAMA_MOE_CHUNK_PAGING", nullptr), "chunk_paging restored to absent on unload");
+    CHECK(env_equals("LLAMA_MOE_OWNERSHIP_GROUP", "keep_outer"), "ownership_group restored to prior value");
+    CHECK(env_equals("LLAMA_MOE_LAYER_WINDOWS", nullptr), "layer windows restored to absent");
+    CHECK(env_equals("LLAMA_MOE_PREFILL_PREFETCH_ALL_ROWS", nullptr), "prefetch_all_rows restored to absent");
+    ::unsetenv("LLAMA_MOE_OWNERSHIP_GROUP");
+}
+
+static void test_unified_runtime_json_kv_paged_and_summary() {
+    using nlohmann::json;
+
+    // 1. parse_json_bool_or_int & parse_runtime_kv_paged_json
+    {
+        const json obj = {
+            { "kv_paged", true },
+            { "kv_page_size", 512 },
+            { "kv_paged_init_pages", 4 },
+        };
+        const auto cfg = mobiinfer::parse_runtime_kv_paged_json(obj);
+        CHECK(cfg.has_kv_paged && cfg.kv_paged, "boolean kv_paged=true parsed");
+        CHECK(cfg.page_size == 512, "kv_page_size=512 parsed");
+        CHECK(cfg.init_pages == 4, "kv_paged_init_pages=4 parsed");
+
+        const auto pol = mobiinfer::resolve_runtime_kv_paged_policy(
+            4096, cfg, /*low_vmem=*/false, /*budget_mb=*/10200, nullptr, nullptr, nullptr);
+        CHECK(pol.enabled && pol.page_size == 512 && pol.init_pages == 4,
+              "resolved policy honors runtime.json kv_paged settings");
+    }
+    {
+        const json obj = {
+            { "kv_paged", 0 },
+            { "kv_page_size", -16 },
+            { "kv_paged_init_pages", 0 },
+        };
+        const auto cfg = mobiinfer::parse_runtime_kv_paged_json(obj);
+        CHECK(cfg.has_kv_paged && !cfg.kv_paged, "integer kv_paged=0 parsed as false");
+        CHECK(cfg.page_size == 0 && cfg.init_pages == 0, "non-positive page sizes ignored");
+    }
+    {
+        const auto cfg = mobiinfer::parse_runtime_kv_paged_json(json::array({1, 2, 3}));
+        CHECK(!cfg.has_kv_paged && cfg.page_size == 0 && cfg.init_pages == 0,
+              "non-object JSON safely ignored");
+    }
+
+    // 2. load_runtime_kv_paged_config from real temp directory (valid, malformed, missing)
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / ("mobiinfer_env_guard_test_" + std::to_string(getpid()));
+    std::error_code ec;
+    std::filesystem::create_directories(tmp_dir, ec);
+    {
+        std::string err;
+        const auto missing = mobiinfer::load_runtime_kv_paged_config(tmp_dir.string(), &err);
+        CHECK(!missing.has_kv_paged && err.empty(), "missing runtime.json returns empty config with no error");
+    }
+    {
+        std::ofstream f(tmp_dir / "runtime.json", std::ios::trunc);
+        f << R"({"kv_paged": 1, "kv_page_size": 256, "kv_paged_init_pages": 3})";
+        f.close();
+        std::string err;
+        const auto loaded = mobiinfer::load_runtime_kv_paged_config(tmp_dir.string(), &err);
+        CHECK(err.empty() && loaded.has_kv_paged && loaded.kv_paged &&
+              loaded.page_size == 256 && loaded.init_pages == 3,
+              "valid runtime.json loaded identically");
+    }
+    {
+        std::ofstream f(tmp_dir / "runtime.json", std::ios::trunc);
+        f << "{not valid json";
+        f.close();
+        std::string err;
+        const auto bad = mobiinfer::load_runtime_kv_paged_config(tmp_dir.string(), &err);
+        CHECK(!bad.has_kv_paged && !err.empty(), "malformed runtime.json returns empty config + error");
+    }
+    {
+        std::ofstream f(tmp_dir / "runtime.json", std::ios::trunc);
+        f << "{\"kv_paged\": true, \"pad\": \"" << std::string(mobiinfer::kMaxRuntimeJsonBytes + 32, 'a') << "\"}";
+        f.close();
+        std::string err;
+        const auto huge = mobiinfer::load_runtime_kv_paged_config(tmp_dir.string(), &err);
+        CHECK(!huge.has_kv_paged && err.find("256 KiB") != std::string::npos,
+              "oversized (> 256 KiB) runtime.json rejected cleanly");
+    }
+    std::filesystem::remove_all(tmp_dir, ec);
+
+    // 3. Deterministic [android-cfg] summary formatting
+    {
+        mobiinfer::AndroidEffectiveConfigSummary s{};
+        s.runtime_mode  = "moe";
+        s.backend       = "hexagon";
+        s.budget_mb     = 10200;
+        s.context_size  = 16384;
+        s.kv_type_k     = "q8_0";
+        s.kv_type_v     = "q8_0";
+        s.kv_paged      = true;
+        s.kv_page_size  = 256;
+        s.kv_init_pages = 2;
+        s.kv_streaming  = false;
+        s.thinking      = true;
+        s.elastic       = true;
+        s.chunk_paging  = true;
+        s.cache_slots   = 164;
+        s.prefetch      = 8;
+        s.ubatch        = 1024;
+        s.draft_n_max   = 5;
+        s.guarded_envs  = 38;
+        const std::string line = mobiinfer::format_android_effective_config(s);
+        CHECK(line == "[android-cfg] mode=moe backend=hexagon budget_mb=10200 ctx=16384 kv=q8_0/q8_0 "
+                      "kv_paged=1(256/2) kv_stream=0 thinking=1 elastic=1 chunk_paging=1 "
+                      "cache=164 prefetch=8 ubatch=1024 draft_n_max=5 guarded_envs=38",
+              "deterministic MoE [android-cfg] summary matches exact format");
+    }
+    {
+        mobiinfer::AndroidEffectiveConfigSummary s{};
+        s.runtime_mode = nullptr;
+        s.backend = nullptr;
+        s.kv_type_k = nullptr;
+        s.kv_type_v = nullptr;
+        const std::string line = mobiinfer::format_android_effective_config(s);
+        CHECK(line.rfind("[android-cfg] mode=unknown backend=unknown", 0) == 0,
+              "null strings handled safely in [android-cfg] formatter");
+    }
+}
+
+static void test_single_point_android_env_helpers_and_isolation() {
+    // 1. Hermetic injectable lookup tests (zero process environment mutation)
+    const std::unordered_map<std::string, std::string> env = {
+        { "EMPTY_VAR", "" },
+        { "ZERO_VAR", "0" },
+        { "FALSE_VAR", "false" },
+        { "OFF_VAR", "off" },
+        { "ONE_VAR", "1" },
+        { "LEADING_ONE_VAR", "1x" },
+        { "TWO_VAR", "2" },
+        { "STR_VAR", "/data/cache/kvsnap" },
+        { "INT_OK", "1600" },
+        { "INT_ZERO", "0" },
+        { "INT_NEG", "-5" },
+        { "INT_BIG", "99999999999999999999999" },
+        { "INT_JUNK", "1600mb" },
+    };
+    mobiinfer::EnvLookupFn lookup = [&env](const char * name) -> const char * {
+        if (!name) return nullptr;
+        const auto it = env.find(name);
+        return it == env.end() ? nullptr : it->second.c_str();
+    };
+
+    // Presence vs non-empty distinction (matches !std::getenv vs env && *env)
+    CHECK(!mobiinfer::android_env_is_set("MISSING_VAR", lookup), "missing var is not set");
+    CHECK(mobiinfer::android_env_is_set("EMPTY_VAR", lookup), "empty var is still set");
+    CHECK(!mobiinfer::android_env_is_nonempty("MISSING_VAR", lookup), "missing var is empty");
+    CHECK(!mobiinfer::android_env_is_nonempty("EMPTY_VAR", lookup), "empty var is not nonempty");
+    CHECK(mobiinfer::android_env_is_nonempty("STR_VAR", lookup), "non-empty string var detected");
+    CHECK(mobiinfer::android_env_get_string("MISSING_VAR", lookup).empty(), "missing string returns empty");
+    CHECK(mobiinfer::android_env_get_string("STR_VAR", lookup) == "/data/cache/kvsnap", "string value returned");
+
+    // Exact "1" vs leading '1' vs leading nonzero
+    CHECK(mobiinfer::android_env_is_one("ONE_VAR", lookup), "exact 1 matches");
+    CHECK(!mobiinfer::android_env_is_one("LEADING_ONE_VAR", lookup), "1x rejected by exact 1");
+    CHECK(!mobiinfer::android_env_is_one("TWO_VAR", lookup), "2 rejected by exact 1");
+    CHECK(mobiinfer::android_env_leading_one("ONE_VAR", lookup), "1 matches leading_one");
+    CHECK(mobiinfer::android_env_leading_one("LEADING_ONE_VAR", lookup), "1x matches leading_one");
+    CHECK(!mobiinfer::android_env_leading_one("TWO_VAR", lookup), "2 fails leading_one");
+
+    CHECK(mobiinfer::android_env_leading_nonzero("MISSING_VAR", lookup) == -1, "missing -> -1");
+    CHECK(mobiinfer::android_env_leading_nonzero("EMPTY_VAR", lookup) == -1, "empty -> -1");
+    CHECK(mobiinfer::android_env_leading_nonzero("ZERO_VAR", lookup) == 0, "0 -> 0");
+    CHECK(mobiinfer::android_env_leading_nonzero("ONE_VAR", lookup) == 1, "1 -> 1");
+    CHECK(mobiinfer::android_env_leading_nonzero("TWO_VAR", lookup) == 1, "2 -> 1");
+
+    // Tribool + default-true + env_flag_enabled
+    CHECK(mobiinfer::android_env_tribool("MISSING_VAR", lookup) == -1, "tribool missing -> -1");
+    CHECK(mobiinfer::android_env_tribool("EMPTY_VAR", lookup) == -1, "tribool empty -> -1");
+    CHECK(mobiinfer::android_env_tribool("ZERO_VAR", lookup) == 0, "tribool 0 -> 0");
+    CHECK(mobiinfer::android_env_tribool("FALSE_VAR", lookup) == 0, "tribool false -> 0");
+    CHECK(mobiinfer::android_env_tribool("OFF_VAR", lookup) == 0, "tribool off -> 0");
+    CHECK(mobiinfer::android_env_tribool("ONE_VAR", lookup) == 1, "tribool 1 -> 1");
+    CHECK(mobiinfer::android_env_tribool("TWO_VAR", lookup) == 1, "tribool 2 -> 1");
+
+    CHECK(mobiinfer::android_env_flag_default_true("MISSING_VAR", lookup), "default-true missing -> true");
+    CHECK(mobiinfer::android_env_flag_default_true("EMPTY_VAR", lookup), "default-true empty -> true");
+    CHECK(!mobiinfer::android_env_flag_default_true("ZERO_VAR", lookup), "default-true 0 -> false");
+    CHECK(!mobiinfer::android_env_flag_default_true("FALSE_VAR", lookup), "default-true false -> false");
+    CHECK(!mobiinfer::android_env_flag_default_true("OFF_VAR", lookup), "default-true off -> false");
+    CHECK(mobiinfer::android_env_flag_default_true("ONE_VAR", lookup), "default-true 1 -> true");
+
+    CHECK(!mobiinfer::env_flag_enabled("MISSING_VAR", lookup), "env_flag_enabled missing -> false");
+    CHECK(!mobiinfer::env_flag_enabled("OFF_VAR", lookup), "env_flag_enabled off -> false");
+    CHECK(mobiinfer::env_flag_enabled("ONE_VAR", lookup), "env_flag_enabled 1 -> true");
+
+    // Bounded integer parsing (exact, range-checked, overflow-safe)
+    CHECK(mobiinfer::android_env_get_int_bounded("ONE_VAR", 0, 1, 2, lookup) == 1, "htp_sessions=1 accepted");
+    CHECK(mobiinfer::android_env_get_int_bounded("TWO_VAR", 0, 1, 2, lookup) == 2, "htp_sessions=2 accepted");
+    CHECK(mobiinfer::android_env_get_int_bounded("ZERO_VAR", 0, 1, 2, lookup) == 0, "htp_sessions=0 rejected");
+    CHECK(mobiinfer::android_env_get_int_bounded("INT_OK", -1, 1, 65536, lookup) == 1600, "pressure int=1600 accepted");
+    CHECK(mobiinfer::android_env_get_int_bounded("INT_ZERO", -1, 1, 65536, lookup) == -1, "pressure int=0 rejected when min=1");
+    CHECK(mobiinfer::android_env_get_int_bounded("INT_ZERO", -1, 0, 65536, lookup) == 0, "pressure int=0 accepted when min=0");
+    CHECK(mobiinfer::android_env_get_int_bounded("INT_NEG", -1, 0, 65536, lookup) == -1, "negative rejected");
+    CHECK(mobiinfer::android_env_get_int_bounded("INT_BIG", -1, 0, 65536, lookup) == -1, "ERANGE overflow rejected");
+    CHECK(mobiinfer::android_env_get_int_bounded("INT_JUNK", -1, 0, 65536, lookup) == -1, "trailing junk rejected");
+    CHECK(mobiinfer::android_env_get_int_bounded("MISSING_VAR", -1, 0, 65536, lookup) == -1, "missing returns fallback");
+
+    // 2. Dynamic re-read isolation with ScopedEnvGuard (zero static cache)
+    {
+        mobiinfer::ScopedEnvGuard guard;
+        guard.unset("MOBIINFER_HTP_SESSIONS");
+        guard.unset("LLAMA_MOE_PIN_NON_PRIME");
+        guard.unset("LLAMA_Q4_TRACE");
+        CHECK(mobiinfer::android_env_get_int_bounded("MOBIINFER_HTP_SESSIONS", 0, 1, 2) == 0, "unset sessions -> 0");
+        CHECK(mobiinfer::android_env_flag_default_true("LLAMA_MOE_PIN_NON_PRIME"), "unset pin_non_prime -> true");
+        CHECK(!mobiinfer::android_env_is_one("LLAMA_Q4_TRACE"), "unset q4_trace -> false");
+
+        guard.set("MOBIINFER_HTP_SESSIONS", "2");
+        guard.set("LLAMA_MOE_PIN_NON_PRIME", "0");
+        guard.set("LLAMA_Q4_TRACE", "1");
+        CHECK(mobiinfer::android_env_get_int_bounded("MOBIINFER_HTP_SESSIONS", 0, 1, 2) == 2, "live sessions=2 reflected");
+        CHECK(!mobiinfer::android_env_flag_default_true("LLAMA_MOE_PIN_NON_PRIME"), "live pin_non_prime=0 reflected");
+        CHECK(mobiinfer::android_env_is_one("LLAMA_Q4_TRACE"), "live q4_trace=1 reflected");
+    }
+    CHECK(mobiinfer::android_env_get_int_bounded("MOBIINFER_HTP_SESSIONS", 0, 1, 2) == 0, "restored after guard exit");
+    CHECK(mobiinfer::android_env_flag_default_true("LLAMA_MOE_PIN_NON_PRIME"), "pin_non_prime restored");
+    CHECK(!mobiinfer::android_env_is_one("LLAMA_Q4_TRACE"), "q4_trace restored");
+}
+
+static void test_local_api_status_auth_and_mobi_progress() {
+    // 1. Per-runtime internal token generation: 64 lowercase hex chars, unique across calls.
+    const std::string tok1 = mobiinfer::generate_internal_token();
+    const std::string tok2 = mobiinfer::generate_internal_token();
+    CHECK(tok1.size() == 64, "internal token must be 64 hex chars (got %zu)", tok1.size());
+    CHECK(tok2.size() == 64, "second internal token must be 64 hex chars");
+    CHECK(tok1 != tok2, "consecutive internal tokens must differ");
+    bool all_hex = true;
+    for (char c : tok1) {
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) all_hex = false;
+    }
+    CHECK(all_hex, "internal token must contain lowercase hex only");
+
+    // 2. Constant-time comparison, loopback Host, and kernel-verified remote_addr validation.
+    CHECK(mobiinfer::constant_time_equals("abc123", "abc123"), "ct_eq equal");
+    CHECK(!mobiinfer::constant_time_equals("abc123", "abc124"), "ct_eq diff byte");
+    CHECK(!mobiinfer::constant_time_equals("abc123", "abc12"), "ct_eq diff len");
+    CHECK(mobiinfer::is_loopback_host_header("127.0.0.1:8080"), "127.0.0.1:8080 loopback");
+    CHECK(mobiinfer::is_loopback_host_header("LOCALHOST:8080"), "LOCALHOST:8080 loopback");
+    CHECK(mobiinfer::is_loopback_host_header("[::1]:8080"), "[::1]:8080 loopback");
+    CHECK(!mobiinfer::is_loopback_host_header("203.0.113.42:8080"), "non-loopback IPv4 Host rejected");
+    CHECK(!mobiinfer::is_loopback_host_header(""), "empty Host rejected");
+
+    CHECK(mobiinfer::is_loopback_remote_addr("127.0.0.1"), "127.0.0.1 remote_addr loopback");
+    CHECK(mobiinfer::is_loopback_remote_addr("127.1.2.3"), "127.1.2.3 remote_addr loopback");
+    CHECK(mobiinfer::is_loopback_remote_addr("::1"), "::1 remote_addr loopback");
+    CHECK(mobiinfer::is_loopback_remote_addr("::ffff:127.0.0.1"), "::ffff:127.0.0.1 remote_addr loopback");
+    CHECK(mobiinfer::is_loopback_remote_addr("::FFFF:127.0.0.42"), "::FFFF:127.0.0.42 remote_addr loopback");
+    CHECK(!mobiinfer::is_loopback_remote_addr(""), "empty remote_addr rejected");
+    CHECK(!mobiinfer::is_loopback_remote_addr("203.0.113.42"), "LAN remote_addr rejected");
+    CHECK(!mobiinfer::is_loopback_remote_addr("::ffff:203.0.113.42"), "v4-mapped LAN remote_addr rejected");
+    CHECK(!mobiinfer::is_loopback_remote_addr("127.0.0.999"), "malformed IPv4 octet rejected");
+    CHECK(!mobiinfer::is_loopback_remote_addr("127.0.0.1.5"), "extra IPv4 octet rejected");
+    CHECK(!mobiinfer::is_loopback_remote_addr("127.01.0.1"), "leading-zero IPv4 octet rejected");
+    CHECK(!mobiinfer::is_loopback_remote_addr("fe80::1"), "link-local IPv6 rejected");
+
+    // 3. Fail-closed auth & active_source classification using kernel-verified remote_addr.
+    const std::string user_secret = "user-configured-token-value";
+    {
+        const std::map<std::string, std::string> h = {
+            {"Host", "127.0.0.1:8080"},
+            {"Authorization", "Bearer " + tok1},
+        };
+        const auto v4 = mobiinfer::classify_http_request_auth(h, "127.0.0.1", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(v4.authorized && v4.is_internal_app, "internal token from 127.0.0.1 allowed as app");
+        const auto v6 = mobiinfer::classify_http_request_auth(h, "::1", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(v6.authorized && v6.is_internal_app, "internal token from ::1 allowed as app");
+        const auto v4m = mobiinfer::classify_http_request_auth(h, "::ffff:127.0.0.1", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(v4m.authorized && v4m.is_internal_app, "internal token from ::ffff:127.0.0.1 allowed as app");
+    }
+    {
+        // Spoofed Host: 127.0.0.1:8080 from a remote LAN peer with valid internal_token MUST fail closed!
+        const std::map<std::string, std::string> h = {
+            {"Host", "127.0.0.1:8080"},
+            {"Authorization", "Bearer " + tok1},
+        };
+        const auto spoofed = mobiinfer::classify_http_request_auth(h, "203.0.113.42", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(!spoofed.authorized && !spoofed.is_internal_app, "internal token from non-loopback peer with spoofed Host MUST fail closed");
+        const auto empty_peer = mobiinfer::classify_http_request_auth(h, "", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(!empty_peer.authorized && !empty_peer.is_internal_app, "internal token with empty remote_addr MUST fail closed");
+    }
+    {
+        const std::map<std::string, std::string> h = {
+            {"Host", "203.0.113.42:8080"},
+            {"Authorization", "Bearer " + tok1},
+        };
+        const auto v = mobiinfer::classify_http_request_auth(h, "127.0.0.1", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(!v.authorized && !v.is_internal_app, "internal token on non-loopback Host MUST fail closed");
+    }
+    {
+        const std::map<std::string, std::string> h = {
+            {"Host", "203.0.113.42:8080"},
+            {"x-api-key", user_secret},
+        };
+        const auto v = mobiinfer::classify_http_request_auth(h, "203.0.113.42", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(v.authorized && !v.is_internal_app, "valid external key on LAN allowed as external");
+    }
+    {
+        const std::map<std::string, std::string> h = {
+            {"Host", "203.0.113.42:8080"},
+            {"Authorization", "Bearer wrong"},
+        };
+        const auto v = mobiinfer::classify_http_request_auth(h, "203.0.113.42", user_secret, tok1, /*loopback_only=*/false);
+        CHECK(!v.authorized, "wrong external key rejected");
+    }
+    {
+        const std::map<std::string, std::string> h = {
+            {"Host", "127.0.0.1:8080"},
+            {"X-MobiInfer-Client", "app"},
+        };
+        const auto v_lo = mobiinfer::classify_http_request_auth(h, "127.0.0.1", "", tok1, /*loopback_only=*/true);
+        CHECK(v_lo.authorized && v_lo.is_internal_app, "no-auth loopback from loopback peer with app header classified as app");
+        const auto v_lan = mobiinfer::classify_http_request_auth(h, "203.0.113.42", "", tok1, /*loopback_only=*/false);
+        CHECK(v_lan.authorized && !v_lan.is_internal_app, "no-auth LAN cannot spoof app source via header alone");
+
+        // Strict internal-token endpoint gate (e.g. POST /v1/internal/vision/prewarm):
+        // Spoofed X-MobiInfer-Client: app on loopback without internal_token MUST be rejected (401).
+        CHECK(!mobiinfer::is_authorized_internal_token_request(h, "127.0.0.1", tok1, /*loopback_only=*/true),
+              "spoofed X-MobiInfer-Client: app without internal_token rejected on loopback");
+        CHECK(!mobiinfer::is_authorized_internal_token_request(h, "127.0.0.1", "", /*loopback_only=*/true),
+              "empty internal_token always rejected");
+    }
+    {
+        const std::map<std::string, std::string> h_user = {
+            {"Host", "127.0.0.1:8080"},
+            {"Authorization", "Bearer " + user_secret},
+            {"X-MobiInfer-Client", "app"},
+        };
+        CHECK(!mobiinfer::is_authorized_internal_token_request(h_user, "127.0.0.1", tok1, /*loopback_only=*/true),
+              "user API key + spoofed app header rejected on internal-token-only endpoint");
+
+        const std::map<std::string, std::string> h_tok = {
+            {"Host", "127.0.0.1:8080"},
+            {"Authorization", "Bearer " + tok1},
+        };
+        CHECK(mobiinfer::is_authorized_internal_token_request(h_tok, "127.0.0.1", tok1, /*loopback_only=*/true),
+              "valid internal_token on loopback IPv4 accepted");
+        CHECK(mobiinfer::is_authorized_internal_token_request(h_tok, "::1", tok1, /*loopback_only=*/false),
+              "valid internal_token on loopback IPv6 with loopback Host accepted");
+        CHECK(mobiinfer::is_authorized_internal_token_request(h_tok, "::ffff:127.0.0.1", tok1, /*loopback_only=*/false),
+              "valid internal_token on IPv4-mapped loopback accepted");
+        CHECK(!mobiinfer::is_authorized_internal_token_request(h_tok, "203.0.113.42", tok1, /*loopback_only=*/false),
+              "internal_token from non-loopback peer rejected");
+
+        const std::map<std::string, std::string> h_bad_host = {
+            {"Host", "203.0.113.42:8080"},
+            {"Authorization", "Bearer " + tok1},
+        };
+        CHECK(!mobiinfer::is_authorized_internal_token_request(h_bad_host, "127.0.0.1", tok1, /*loopback_only=*/false),
+              "internal_token with non-loopback Host header rejected when LAN bound");
+    }
+
+    // 4. GET /v1/status JSON formatting (idle, busy/app, busy/external, JSON escaping).
+    {
+        mobiinfer::LocalApiStatusSnapshot snap;
+        snap.ready = true;
+        snap.bound_host = "127.0.0.1";
+        snap.bound_port = 8080;
+        snap.lan_enabled = false;
+        snap.thinking = true;
+        snap.model_id = "qwen4-35b-a3b-q2k";
+        snap.moe_slots_cur = 40;
+        snap.moe_slots_max = 64;
+        snap.moe_window_width = 64;
+        snap.pressure_tier = 1;
+        snap.total_external_requests = 12;
+        snap.total_external_errors = 1;
+        snap.last_status_code = 200;
+        snap.last_decode_tps = 64.9;
+        snap.uptime_sec = 320;
+
+        const auto parsed = nlohmann::json::parse(mobiinfer::build_local_api_status_json(snap));
+        CHECK(parsed.at("ready") == true, "status ready=true");
+        CHECK(parsed.at("state") == "idle", "status state=idle");
+        CHECK(parsed.at("active_source") == "none", "status active_source=none");
+        CHECK(parsed.at("bound_host") == "127.0.0.1", "status bound_host");
+        CHECK(parsed.at("bound_port") == 8080, "status bound_port");
+        CHECK(parsed.at("lan_enabled") == false, "status lan_enabled=false");
+        CHECK(parsed.at("thinking") == true, "status thinking=true");
+        CHECK(parsed.at("model_id") == "qwen4-35b-a3b-q2k", "status model_id");
+        CHECK(parsed.at("moe_slots").at("cur") == 40, "status moe_slots.cur");
+        CHECK(parsed.at("moe_slots").at("max") == 64, "status moe_slots.max");
+        CHECK(parsed.at("moe_slots").at("width") == 64, "status moe_slots.width");
+        CHECK(parsed.at("moe_slots").at("pressure_tier") == 1, "status moe_slots.pressure_tier");
+        CHECK(parsed.at("total_external_requests") == 12, "status total_external_requests");
+        CHECK(parsed.at("total_external_errors") == 1, "status total_external_errors");
+        CHECK(parsed.at("last_status_code") == 200, "status last_status_code");
+        CHECK(std::fabs(parsed.at("last_decode_tps").get<double>() - 64.9) < 1e-6, "status last_decode_tps");
+        CHECK(parsed.at("uptime_sec") == 320, "status uptime_sec");
+
+        snap.app_request_active = true;
+        const auto app_busy = nlohmann::json::parse(mobiinfer::build_local_api_status_json(snap));
+        CHECK(app_busy.at("state") == "busy" && app_busy.at("active_source") == "app", "status app busy");
+
+        snap.app_request_active = false;
+        snap.http_external_active = 1;
+        snap.bound_host = "0.0.0.0";
+        snap.lan_enabled = true;
+        const auto ext_busy = nlohmann::json::parse(mobiinfer::build_local_api_status_json(snap));
+        CHECK(ext_busy.at("state") == "busy" && ext_busy.at("active_source") == "external", "status external busy");
+        CHECK(ext_busy.at("lan_enabled") == true, "status lan_enabled=true");
+    }
+
+    // 5. Opt-in `"mobi_progress": true` translation without affecting standard OpenAI requests.
+    {
+        std::string out;
+        bool mobi_progress = true;
+        const std::string std_req = R"({"model":"qwen4","stream":true,"messages":[{"role":"user","content":"hi"}]})";
+        const bool patched = mobiinfer::patch_chat_completions_body(std_req, false, false, out, mobi_progress);
+        CHECK(!patched && !mobi_progress, "standard OpenAI request bypassed without modification");
+    }
+    {
+        std::string out;
+        bool mobi_progress = false;
+        const std::string opt_req = R"({"model":"qwen4","stream":true,"mobi_progress":true,"messages":[{"role":"user","content":"hi"}]})";
+        const bool patched = mobiinfer::patch_chat_completions_body(opt_req, true, true, out, mobi_progress);
+        CHECK(patched && mobi_progress, "mobi_progress=true triggers patch");
+        const auto j = nlohmann::json::parse(out);
+        CHECK(!j.contains("mobi_progress"), "mobi_progress stripped from forwarded payload");
+        CHECK(j.at("return_progress") == true, "return_progress=true injected");
+        CHECK(j.at("chat_template_kwargs").at("enable_thinking") == true, "thinking toggle injected");
+    }
+    {
+        std::string out;
+        bool mobi_progress = false;
+        const std::string explicit_req = R"({"model":"qwen4","mobi_progress":true,"return_progress":false,"chat_template_kwargs":{"enable_thinking":false}})";
+        const bool patched = mobiinfer::patch_chat_completions_body(explicit_req, true, true, out, mobi_progress);
+        CHECK(patched && mobi_progress, "explicit return_progress preserved when mobi_progress stripped");
+        const auto j = nlohmann::json::parse(out);
+        CHECK(j.at("return_progress") == false, "explicit return_progress=false not overwritten");
+        CHECK(j.at("chat_template_kwargs").at("enable_thinking") == false, "explicit enable_thinking=false not overwritten");
+    }
+}
+
+static void test_sampling_temperature_policy_and_runtime_override() {
+    // 1. UI sanitization: NaN / +/-Inf -> 0.6, clamping [0.0, 1.5], 0.1 grid snapping, -0.0 -> +0.0.
+    CHECK(std::fabs(mobiinfer::sanitize_ui_sampling_temperature(0.6f) - 0.6f) < 1e-6f, "default 0.6 preserved");
+    CHECK(std::fabs(mobiinfer::sanitize_ui_sampling_temperature(std::numeric_limits<float>::quiet_NaN()) - 0.6f) < 1e-6f,
+          "NaN falls back to 0.6");
+    CHECK(std::fabs(mobiinfer::sanitize_ui_sampling_temperature(std::numeric_limits<float>::infinity()) - 0.6f) < 1e-6f,
+          "+Inf falls back to 0.6");
+    CHECK(std::fabs(mobiinfer::sanitize_ui_sampling_temperature(-std::numeric_limits<float>::infinity()) - 0.6f) < 1e-6f,
+          "-Inf falls back to 0.6");
+    CHECK(mobiinfer::sanitize_ui_sampling_temperature(-0.5f) == 0.0f &&
+              !std::signbit(mobiinfer::sanitize_ui_sampling_temperature(-0.0f)),
+          "negative and -0.0 clamp to positive +0.0");
+    CHECK(std::fabs(mobiinfer::sanitize_ui_sampling_temperature(2.4f) - 1.5f) < 1e-6f, "above max clamps to 1.5");
+    CHECK(std::fabs(mobiinfer::sanitize_ui_sampling_temperature(0.64f) - 0.6f) < 1e-6f, "0.64 snaps to 0.6");
+    CHECK(std::fabs(mobiinfer::sanitize_ui_sampling_temperature(0.66f) - 0.7f) < 1e-6f, "0.66 snaps to 0.7");
+
+    // 2. Interactive sampling (default 0.6, no runtime.json override) -> fast NEON top-k=40, top_p=0.95, repeat=1.1, random seed.
+    {
+        const mobiinfer::RuntimeSamplingOverride none{};
+        const auto eff = mobiinfer::resolve_effective_sampling(0.6f, none);
+        CHECK(!eff.greedy, "0.6 is interactive (non-greedy)");
+        CHECK(std::fabs(eff.temp - 0.6f) < 1e-6f, "interactive temp=0.6");
+        CHECK(eff.top_k == 40, "interactive top_k=40 for NEON 248K fast sampler");
+        CHECK(std::fabs(eff.top_p - 0.95f) < 1e-6f, "interactive top_p=0.95");
+        CHECK(std::fabs(eff.penalty_repeat - 1.1f) < 1e-6f, "interactive repeat_penalty=1.1");
+        CHECK(eff.seed == mobiinfer::kSamplingRandomSeed, "interactive uses random seed");
+    }
+
+    // 3. Greedy sampling (UI 0.0, no runtime.json override) -> exact deterministic argmax (top_k=1, repeat=1.0, seed=42).
+    {
+        const mobiinfer::RuntimeSamplingOverride none{};
+        const auto eff = mobiinfer::resolve_effective_sampling(0.0f, none);
+        CHECK(eff.greedy, "0.0 is greedy");
+        CHECK(eff.temp == 0.0f, "greedy temp=0.0");
+        CHECK(eff.top_k == 1, "greedy top_k=1");
+        CHECK(std::fabs(eff.top_p - 1.0f) < 1e-6f, "greedy top_p=1.0");
+        CHECK(std::fabs(eff.penalty_repeat - 1.0f) < 1e-6f, "greedy repeat_penalty=1.0");
+        CHECK(eff.seed == 42u, "greedy seed=42");
+    }
+
+    // 4. Explicit runtime.json "temperature": 0.0, "seed": 42 (benchmark format) beats UI temp 0.6!
+    {
+        const auto cfg = nlohmann::json::parse(R"({"temperature": 0.0, "seed": 42, "max_tokens": 128})");
+        const auto rt = mobiinfer::parse_runtime_sampling_override(cfg);
+        CHECK(rt.has_temp && rt.temp == 0.0f, "runtime.json temperature=0.0 parsed");
+        CHECK(rt.has_seed && rt.seed == 42u, "runtime.json seed=42 parsed");
+        const auto eff = mobiinfer::resolve_effective_sampling(0.6f, rt);
+        CHECK(eff.greedy && eff.temp == 0.0f && eff.top_k == 1 && eff.seed == 42u,
+              "runtime.json temperature=0.0 overrides UI 0.6 for bit-exact benchmarks");
+    }
+
+    // 5. Explicit runtime.json "temp" key takes precedence over UI 0.0 (and over "temperature" if both present).
+    {
+        const auto cfg = nlohmann::json::parse(R"({"temp": 0.8, "temperature": 0.0, "seed": 777})");
+        const auto rt = mobiinfer::parse_runtime_sampling_override(cfg);
+        CHECK(rt.has_temp && std::fabs(rt.temp - 0.8f) < 1e-6f, "runtime.json temp takes precedence over temperature");
+        CHECK(rt.has_seed && rt.seed == 777u, "runtime.json explicit seed=777 parsed");
+        const auto eff = mobiinfer::resolve_effective_sampling(0.0f, rt);
+        CHECK(!eff.greedy && std::fabs(eff.temp - 0.8f) < 1e-6f && eff.top_k == 40 && eff.seed == 777u,
+              "runtime.json temp=0.8 overrides UI 0.0 with explicit seed");
+    }
+
+    // 6. runtime.json without temp leaves UI temperature active (while honoring seed=-1 -> random if set).
+    {
+        const auto cfg = nlohmann::json::parse(R"({"max_tokens": 256, "label": "smoke"})");
+        const auto rt = mobiinfer::parse_runtime_sampling_override(cfg);
+        CHECK(!rt.has_temp && !rt.has_seed, "runtime.json without temp/seed has no override");
+        const auto eff = mobiinfer::resolve_effective_sampling(1.2f, rt);
+        CHECK(!eff.greedy && std::fabs(eff.temp - 1.2f) < 1e-6f && eff.seed == mobiinfer::kSamplingRandomSeed,
+              "UI temp 1.2 applies when runtime.json omits temp");
+    }
+
+    // 7. File-based load_runtime_sampling_override round-trip + malformed JSON graceful fallback.
+    {
+        const auto tmp_dir = std::filesystem::temp_directory_path() /
+            ("mobiinfer_sampling_override_" + std::to_string(::getpid()));
+        std::error_code ec;
+        std::filesystem::remove_all(tmp_dir, ec);
+        std::filesystem::create_directories(tmp_dir, ec);
+        {
+            std::ofstream ofs(tmp_dir / "runtime.json");
+            ofs << R"({"temperature": 0.0, "seed": 42})";
+        }
+        std::string err;
+        const auto rt = mobiinfer::load_runtime_sampling_override(tmp_dir.string(), &err);
+        CHECK(err.empty() && rt.has_temp && rt.temp == 0.0f && rt.has_seed && rt.seed == 42u,
+              "load_runtime_sampling_override reads runtime.json cleanly");
+        {
+            std::ofstream ofs(tmp_dir / "runtime.json");
+            ofs << "{broken json";
+        }
+        const auto bad = mobiinfer::load_runtime_sampling_override(tmp_dir.string(), &err);
+        CHECK(!err.empty() && !bad.has_temp && !bad.has_seed,
+              "malformed runtime.json returns empty override and error string");
+        {
+            std::ofstream ofs(tmp_dir / "runtime.json", std::ios::binary);
+            std::string oversized(mobiinfer::kMaxSamplingRuntimeJsonBytes + 32, ' ');
+            ofs.write(oversized.data(), static_cast<std::streamsize>(oversized.size()));
+        }
+        const auto huge = mobiinfer::load_runtime_sampling_override(tmp_dir.string(), &err);
+        CHECK(!err.empty() && !huge.has_temp && !huge.has_seed,
+              "oversized runtime.json rejected by 256 KiB streaming cap");
+        std::filesystem::remove_all(tmp_dir, ec);
+    }
+
+    // 8. Neutral OpenAI Local API server baseline never pins top_k=1 or repeat_penalty=1.1.
+    {
+        const mobiinfer::RuntimeSamplingOverride none{};
+        const auto base_greedy = mobiinfer::resolve_server_baseline_sampling(0.0f, none);
+        CHECK(base_greedy.temp == 0.0f, "server baseline keeps temp=0.0 when UI is 0.0");
+        CHECK(base_greedy.top_k == 40, "server baseline never stamps top_k=1 onto OpenAI clients");
+        CHECK(std::fabs(base_greedy.top_p - 0.95f) < 1e-6f, "server baseline keeps top_p=0.95");
+        CHECK(std::fabs(base_greedy.penalty_repeat - 1.0f) < 1e-6f,
+              "server baseline keeps repeat_penalty=1.0 so external temp=0 hits fast_greedy");
+        CHECK(base_greedy.seed == mobiinfer::kSamplingRandomSeed,
+              "server baseline uses random seed when runtime.json omits seed");
+
+        const auto base_default = mobiinfer::resolve_server_baseline_sampling(0.6f, none);
+        CHECK(std::fabs(base_default.temp - 0.6f) < 1e-6f, "server baseline keeps temp=0.6 when UI is 0.6");
+        CHECK(base_default.top_k == 40 && std::fabs(base_default.penalty_repeat - 1.0f) < 1e-6f,
+              "server baseline keeps top_k=40 and neutral repeat_penalty=1.0");
+        CHECK(base_default.seed == mobiinfer::kSamplingRandomSeed,
+              "server baseline keeps random seed for default 0.6");
+
+        const auto rt = mobiinfer::parse_runtime_sampling_override(
+            nlohmann::json::parse(R"({"temperature": 0.0, "seed": 42})"));
+        const auto base_rt = mobiinfer::resolve_server_baseline_sampling(0.6f, rt);
+        CHECK(base_rt.temp == 0.0f && base_rt.top_k == 40 &&
+                  std::fabs(base_rt.penalty_repeat - 1.0f) < 1e-6f && base_rt.seed == 42u,
+              "server baseline honors explicit runtime.json temp/seed while remaining OpenAI-neutral");
+    }
+}
+
+static void test_pf_probation_default_gating() {
+    // PF_PROBATION is default-enabled only when BOTH EXPERT_READY=1 and prefetch > 0.
+    CHECK(!mobiinfer::should_default_enable_pf_probation(false, 0),
+          "pf_probation off when ready=0, prefetch=0");
+    CHECK(!mobiinfer::should_default_enable_pf_probation(false, 16),
+          "pf_probation off when ready=0, prefetch=16");
+    CHECK(!mobiinfer::should_default_enable_pf_probation(true, 0),
+          "pf_probation off by default when ready=1, prefetch=0");
+    CHECK(!mobiinfer::should_default_enable_pf_probation(true, -1),
+          "pf_probation off by default when ready=1, prefetch<0");
+    CHECK(mobiinfer::should_default_enable_pf_probation(true, 8),
+          "pf_probation on by default when ready=1, prefetch=8");
+    CHECK(mobiinfer::should_default_enable_pf_probation(true, 16),
+          "pf_probation on by default when ready=1, prefetch=16");
+}
+
+static void test_local_api_telemetry_ring_timings_and_reset() {
+    mobiinfer::LocalApiTelemetry tel;
+    tel.mark_started(1'000'000);
+
+    // 1. Fast-path timings extraction (skips normal chunks, extracts non-stream & SSE final chunk).
+    {
+        mobiinfer::LocalApiTimings t;
+        CHECK(!mobiinfer::extract_timings_from_json_payload(
+            R"(data: {"choices":[{"delta":{"content":"hello"}}]})" "\n\n", t),
+            "normal SSE token chunk bypasses timings parse");
+        CHECK(!t.present, "timings not set on token chunk");
+
+        CHECK(mobiinfer::extract_timings_from_json_payload(
+            R"({"id":"cmpl-1","timings":{"prompt_n":128,"predicted_n":64,"prompt_per_second":312.45,"predicted_per_second":64.92}})", t),
+            "non-stream JSON timings extracted");
+        CHECK(t.present && t.prompt_tokens == 128 && t.gen_tokens == 64, "non-stream token counts");
+        CHECK(std::fabs(t.prefill_tps - 312.45) < 1e-6 && std::fabs(t.decode_tps - 64.92) < 1e-6, "non-stream rates");
+
+        mobiinfer::LocalApiTimings sse_t;
+        const std::string sse_chunk =
+            "data: {\"choices\":[],\"timings\":{\"prompt_n\":512,\"predicted_n\":200,"
+            "\"prompt_per_second\":410.0,\"predicted_per_second\":72.34}}\n\n"
+            "data: [DONE]\n\n";
+        CHECK(mobiinfer::extract_timings_from_json_payload(sse_chunk, sse_t), "SSE final chunk timings extracted");
+        CHECK(sse_t.present && sse_t.prompt_tokens == 512 && sse_t.gen_tokens == 200, "SSE token counts");
+        CHECK(std::fabs(sse_t.decode_tps - 72.34) < 1e-6, "SSE decode_tps");
+    }
+
+    // 2. 401 tracking + ring buffer wrap-around beyond 16 entries (newest-first).
+    {
+        mobiinfer::LocalApiRequestRecord unauth;
+        unauth.timestamp_ms = 1'001'000;
+        unauth.method = "POST";
+        unauth.path = "/v1/chat/completions";
+        unauth.remote_addr = "192.0.2.50";
+        unauth.status_code = 401;
+        unauth.duration_ms = 1;
+        tel.record_request(unauth);
+
+        for (int i = 1; i <= 18; ++i) {
+            mobiinfer::LocalApiRequestRecord rec;
+            rec.timestamp_ms = 1'001'000 + i * 1000;
+            rec.method = (i == 18) ? "GET" : "POST";
+            rec.path = (i == 18) ? "/v1/models" : "/v1/chat/completions";
+            rec.remote_addr = "127.0.0.1";
+            rec.status_code = 200;
+            rec.duration_ms = 500 + i;
+            if (i != 18) {
+                rec.prompt_tokens = 100 + i;
+                rec.gen_tokens = 50 + i;
+                rec.prefill_tps = 300.0 + i;
+                rec.decode_tps = 60.0 + i * 0.5;
+            }
+            tel.record_request(rec);
+        }
+
+        mobiinfer::LocalApiTelemetryContext ctx;
+        ctx.ready = true;
+        ctx.moe_slots_cur = 160;
+        ctx.moe_slots_max = 160;
+        ctx.mem_available_mb = 4096;
+        ctx.model_id = "minicpm5-15b";
+        ctx.endpoint = "http://127.0.0.1:8080/v1";
+        ctx.lan_enabled = false;
+
+        const auto parsed = nlohmann::json::parse(tel.to_json(ctx, 1'045'000));
+        CHECK(parsed.at("total_requests") == 19, "total_requests counts all 19 external requests");
+        CHECK(parsed.at("total_errors") == 1, "total_errors counts 401 rejection");
+        CHECK(parsed.at("uptime_sec") == 45, "uptime_sec computed from started_epoch_ms");
+        CHECK(parsed.at("last_status_code") == 200, "last_status_code from latest request");
+        // Latest request #18 was GET /v1/models (0 tokens): last decode_tps must preserve #17 (68.5 tok/s).
+        CHECK(std::fabs(parsed.at("last_decode_tps").get<double>() - 68.5) < 1e-6,
+            "metadata poll preserves last inference decode_tps");
+        CHECK(parsed.at("moe_slots_cur") == 160 && parsed.at("moe_slots_max") == 160, "moe slots serialized");
+        CHECK(parsed.at("mem_available_mb") == 4096, "mem_available_mb serialized");
+        const auto & recent = parsed.at("recent");
+        CHECK(recent.size() == mobiinfer::LocalApiTelemetry::kMaxRecentRecords, "ring buffer capped at 16 entries");
+        CHECK(recent.at(0).at("path") == "/v1/models", "ring newest-first index 0 is #18");
+        CHECK(recent.at(1).at("path") == "/v1/chat/completions" && recent.at(1).at("gen_tokens") == 67,
+            "ring newest-first index 1 is #17");
+        CHECK(recent.at(15).at("duration_ms") == 503, "oldest retained entry is #3 after 19 total");
+    }
+
+    // 3. Reset clears counters & ring buffer while keeping active_external_requests & uptime intact.
+    {
+        tel.on_external_request_begin();
+        tel.reset();
+        const auto sum_during = tel.read_summary_atomics(1'050'000);
+        CHECK(sum_during.active_external == 1, "reset preserves live active_external");
+        CHECK(sum_during.total_requests == 0 && sum_during.total_errors == 0, "reset clears totals");
+        CHECK(sum_during.last_status_code == 0 && sum_during.uptime_sec == 50, "reset clears last status, keeps uptime");
+        CHECK(tel.recent_records_newest_first().empty(), "reset clears ring buffer");
+
+        tel.on_external_request_end();
+        tel.on_external_request_end(); // extra end clamps safely at 0
+        CHECK(tel.read_summary_atomics(1'050'000).active_external == 0, "active_external clamps at 0");
+    }
+
+    // 4. End-to-end external 401 auth rejection flow preserves last decode_tps
+    //    and records an error row in recent history (regression for wrong-key diagnostics).
+    {
+        mobiinfer::LocalApiTelemetry auth_tel;
+        auth_tel.mark_started(2'000'000);
+
+        mobiinfer::LocalApiRequestRecord ok_chat;
+        ok_chat.timestamp_ms = 2'001'000;
+        ok_chat.method = "POST";
+        ok_chat.path = "/v1/chat/completions";
+        ok_chat.remote_addr = "127.0.0.1";
+        ok_chat.status_code = 200;
+        ok_chat.duration_ms = 1200;
+        ok_chat.prompt_tokens = 128;
+        ok_chat.gen_tokens = 64;
+        ok_chat.prefill_tps = 210.5;
+        ok_chat.decode_tps = 55.2;
+        auth_tel.record_request(ok_chat);
+
+        const std::map<std::string, std::string> bad_headers = {
+            {"Authorization", "Bearer wrong-key"},
+            {"Host", "127.0.0.1:8080"},
+        };
+        const auto verdict = mobiinfer::classify_http_request_auth(
+            bad_headers, "127.0.0.1", "secret-key", "internal-tok", /*loopback_only=*/true);
+        CHECK(!verdict.authorized && !verdict.is_internal_app, "wrong API key rejected as external 401");
+        if (!verdict.authorized) {
+            mobiinfer::LocalApiRequestRecord unauth;
+            unauth.timestamp_ms = 2'002'000;
+            unauth.method = "POST";
+            unauth.path = "/v1/chat/completions";
+            unauth.remote_addr = "127.0.0.1";
+            unauth.status_code = 401;
+            unauth.duration_ms = 0;
+            auth_tel.record_request(unauth);
+        }
+
+        mobiinfer::LocalApiTelemetryContext ctx;
+        ctx.ready = true;
+        const auto parsed = nlohmann::json::parse(auth_tel.to_json(ctx, 2'005'000));
+        CHECK(parsed.at("total_requests") == 2, "401 rejection increments total_requests");
+        CHECK(parsed.at("total_errors") == 1, "401 rejection increments total_errors");
+        CHECK(parsed.at("last_status_code") == 401, "401 becomes last_status_code");
+        CHECK(std::fabs(parsed.at("last_decode_tps").get<double>() - 55.2) < 1e-6,
+            "401 rejection preserves prior decode_tps");
+        CHECK(parsed.at("recent").size() == 2, "recent contains both 401 and prior 200");
+        CHECK(parsed.at("recent").at(0).at("status") == 401 &&
+              parsed.at("recent").at(0).at("path") == "/v1/chat/completions",
+            "newest recent entry is the 401 rejection");
+    }
+}
+
+static void test_android_cache_ram_mib_policy() {
+    // Default on Android disables the unbounded 8 GiB server_prompt_cache.
+    CHECK(mobiinfer::resolve_android_cache_ram_mib(false, 0, -1) == 0,
+          "Android default cache_ram_mib is 0");
+    // Explicit runtime.json override enables bounded RAM prompt cache.
+    CHECK(mobiinfer::resolve_android_cache_ram_mib(true, 256, -1) == 256,
+          "runtime.json cache_ram_mib=256 honored");
+    CHECK(mobiinfer::resolve_android_cache_ram_mib(true, -128, -1) == 0,
+          "negative runtime.json cache_ram_mib clamped to 0");
+    // Android debug property overrides runtime.json (including disabling via 0).
+    CHECK(mobiinfer::resolve_android_cache_ram_mib(true, 256, 0) == 0,
+          "debug.mobiinfer.cache_ram_mib=0 overrides runtime.json");
+    CHECK(mobiinfer::resolve_android_cache_ram_mib(false, 0, 512) == 512,
+          "debug.mobiinfer.cache_ram_mib=512 enables RAM prompt cache");
+}
+
+static void test_kmp_affinity_init_policy() {
+    mobiinfer::ScopedEnvGuard restore;
+    restore.track("KMP_AFFINITY");
+
+    // 1. Unset env + empty property -> defaults to "disabled" on all Android SoCs.
+    ::unsetenv("KMP_AFFINITY");
+    CHECK(mobiinfer::android_apply_kmp_affinity_init_value("") == "disabled",
+          "KMP_AFFINITY defaults to disabled when unset");
+    CHECK(mobiinfer::android_env_get_string("KMP_AFFINITY") == "disabled",
+          "KMP_AFFINITY env set to disabled");
+
+    // 2. Pre-existing env preserved when property is empty.
+    ::setenv("KMP_AFFINITY", "compact", 1);
+    CHECK(mobiinfer::android_apply_kmp_affinity_init_value("") == "compact",
+          "pre-existing KMP_AFFINITY preserved when property empty");
+    CHECK(mobiinfer::android_env_get_string("KMP_AFFINITY") == "compact",
+          "pre-existing KMP_AFFINITY unchanged");
+
+    // 3. Explicit property overrides both default and pre-existing env.
+    CHECK(mobiinfer::android_apply_kmp_affinity_init_value("none") == "none",
+          "debug.mobiinfer.kmp_affinity overrides existing env");
+    CHECK(mobiinfer::android_env_get_string("KMP_AFFINITY") == "none",
+          "KMP_AFFINITY updated to property value");
+
+    // 4. Literal "unset" clears KMP_AFFINITY to restore libomp default probing.
+    CHECK(mobiinfer::android_apply_kmp_affinity_init_value("unset") == "(unset)",
+          "debug.mobiinfer.kmp_affinity=unset clears KMP_AFFINITY");
+    CHECK(!mobiinfer::android_env_is_set("KMP_AFFINITY"),
+          "KMP_AFFINITY is unset after literal unset override");
+}
+
+int main() {
+    test_qwen4_target_sync_default();
+    test_hexagon_htp_arch_detection();
+    test_idle_snapshot_precision();
+    test_set_and_restore_absent_env();
+    test_overwrite_and_restore_existing_env();
+    test_unset_existing_env_restores_value();
+    test_set_if_unset_and_prewarm_pin_policy();
+    test_nested_guards_and_track();
+    test_move_semantics_and_idempotent_restore();
+    test_exception_unwinding_zero_leak();
+    test_moe_full_env_matrix_zero_sticky_residue();
+    test_prop_int_and_flag_helpers();
+    test_declarative_prop_bridge_tables_and_rollback();
+    test_unified_runtime_json_kv_paged_and_summary();
+    test_single_point_android_env_helpers_and_isolation();
+    test_local_api_status_auth_and_mobi_progress();
+    test_local_api_telemetry_ring_timings_and_reset();
+    test_sampling_temperature_policy_and_runtime_override();
+    test_pf_probation_default_gating();
+    test_android_cache_ram_mib_policy();
+    test_kmp_affinity_init_policy();
+
+    std::printf("test-android-env-guard: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

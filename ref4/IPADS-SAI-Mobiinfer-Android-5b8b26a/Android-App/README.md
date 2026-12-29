@@ -1,0 +1,96 @@
+# MobiInfer · Android App
+
+**English** | [中文](README_zh.md)
+
+The on-device **Android** app shipped with **MobiInfer-Android**. It runs large multimodal models **fully locally on a Qualcomm Hexagon NPU (HTP)** — no server, no data leaves the device.
+
+> See **[DEPLOY.md](../DEPLOY.md)** at the repository root for deployment and installation, and **[README](../README.md)** for the engine's capabilities and architecture.
+
+---
+
+## Current capabilities
+
+| Capability | Status |
+| --- | --- |
+| Fully on-device inference | ✅ No remote server; all inference runs on the phone |
+| **Qualcomm Hexagon NPU (HTP)** acceleration | ✅ LLM **and** vision encoder run on the NPU |
+| **MiniCPM-V 4.7 35B-A3B** (MoE) on-device | ✅ Routed experts streamed from flash on demand (LES) |
+| **DSpark** speculative decoding | ✅ Q8_0 draft, up to 3 draft tokens by default (enabled by default) |
+| Multimodal I/O | ✅ Text chat + image Q&A |
+| In-app **Model Manager** | ✅ Downloads model bundles from ModelScope with `SHA256SUMS` verification |
+| Qwen3-VL-4B (HTP) | ✅ Available as a second model |
+
+> Keep in mind: some vision operators (e.g. position-embedding `UPSCALE`) currently fall back to CPU. Only Hexagon **v79** (validated) is targeted; v73+ builds are produced but not validated on this branch.
+
+## Supported models
+
+This NPU branch offers five entries in **Model Manager** (the upstream demo's other variants are intentionally not shipped here):
+
+| Model | Quant | Size | Notes |
+| --- | --- | --- | --- |
+| **MiniCPM-V 4.7 35B-A3B** | Q3 (mixed, tiled experts) | **~17 GB** | Main target. MoE experts streamed from flash; needs Hexagon v79 + ≥12 GB RAM |
+| **Qwen3.5-35B-A3B** | Q4_K_M (tiled experts) | **~25 GB** | `qwen35moe`, vision + text, LES + DFlash |
+| **Sage-A1.5 35B-A3B** | Q4_K_M (tiled experts) | **~25 GB** | `qwen35moe`, vision + text (agentic), 41 expert layers, LES |
+| **Qwen3-30B-A3B** | Q4_K_M (tiled experts) | **~20 GB** | `qwen3moe`, text-only, LES + external experts |
+| **Qwen3-VL-4B-Instruct** | Q4_K_M | ~3.3 GB | Vision-language; language + vision on HTP |
+
+The 4.7 bundle is **not a single GGUF**. It ships a resident main model, a padded F16 `mmproj`, a Q8_0 DSpark draft, and 40 tiled expert layer files:
+
+```text
+files/models/minicpm-v-4_7/
+├── minicpm47-les-hexagon.gguf                     # main model (no routed experts)
+├── mmproj-MiniCPM-V-4_7-real-f16-pad4320.gguf     # vision encoder (F16)
+├── dspark-MiniCPM-V-4_7-q8_0.gguf                 # DSpark draft (Q8_0, required)
+└── experts-htp-tiled/
+    ├── manifest.json
+    └── layer_000.bin ... layer_039.bin
+```
+
+Keep the main model and `experts-htp-tiled/` from the same bundle — a mismatch or missing expert file refuses to load.
+
+## Requirements
+
+- Qualcomm Snapdragon device with **Hexagon v79** NPU
+- Android 8.0 (API 26)+, **arm64-v8a**
+- **≥ 12 GB RAM** (4.7 35B-A3B validated on 12 GB devices)
+- **≥ 17 GB free fast (UFS) storage** — experts are read from flash on demand
+- Wi‑Fi for the initial ~17 GB model download
+
+## Install & run
+
+Pre-built APKs are published in the [Releases](https://github.com/IPADS-SAI/Mobiinfer-Android/releases) of the parent repository. Install, then download the model from the in-app **Model Manager** and start chatting.
+
+Full step-by-step (including manual sideloading, CLI usage, performance figures, and troubleshooting) is in **[../DEPLOY.md](../DEPLOY.md)**.
+
+## Build from source
+
+Requirements: Android Studio (Giraffe+), Android SDK + NDK `27.0.12077973`, CMake `4.1.2` (SDK), Python 3, and the Hexagon SDK (`HEXAGON_SDK_ROOT` / `HEXAGON_TOOLS_ROOT`).
+
+Initialize the image-engine submodule (and its pinned nested `ggml`) before building with text-to-image enabled:
+
+```bash
+git submodule sync -- third_party/stable-diffusion.cpp
+git submodule update --init --checkout -- third_party/stable-diffusion.cpp
+git -C third_party/stable-diffusion.cpp submodule sync -- ggml
+git -C third_party/stable-diffusion.cpp submodule update --init --checkout -- ggml
+
+# from Android-App/MobiInfer-Android
+export HEXAGON_SDK_ROOT=/path/to/hexagon-sdk/6.7.0.0
+export HEXAGON_TOOLS_ROOT=$HEXAGON_SDK_ROOT/tools/HEXAGON_Tools/21.0.04
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The chat/MoE inference engine lives at the top of the enclosing repository and is reached directly by relative path (`-DLLAMA_SRC`). Only the image engine (`third_party/stable-diffusion.cpp` and its nested `ggml`) uses git submodules; Android builds replay `patches/sdcpp/` into an isolated copy under `app/build/imagegen-source/` via `tools/imagegen/prepare-sdcpp` without modifying the submodule checkout. Pass `-PskipImageGen=1` to skip compiling imagegen during chat/MoE-only Debug builds.
+
+- Application ID / package: **`com.mobiinfer.demo`**
+- Native libraries: `libmobiinfer.so` (chat/MoE host driver + `libggml-htp-v*.so` DSP skeletons; use `-PhtpSkels=v79` to select versions) and `libimagegen.so` + `libstable-diffusion.so` (`libggml-htp-img-v73/v75/v79/v81/v85.so` DSP skeletons)
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `MobiInfer-Android/` | Android client (Kotlin + NDK) |
+| `../` (repository root) | The shared inference engine (built by the client via `-DLLAMA_SRC`) |
+| `docs/` | app-level benchmark data |
+| `assets/` | benchmark assets |
