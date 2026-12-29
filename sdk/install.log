@@ -1,0 +1,87 @@
+Loading package information...                                                  
+Loading local repository...                                                     
+[                                       ] 3% Loading local repository...        
+[                                       ] 3% Fetch remote repository...         
+[=                                      ] 3% Fetch remote repository...         
+[=                                      ] 4% Fetch remote repository...         
+[=                                      ] 5% Fetch remote repository...         
+[==                                     ] 5% Fetch remote repository...         
+[==                                     ] 6% Fetch remote repository...         
+[==                                     ] 7% Fetch remote repository...         
+[==                                     ] 7% Computing updates...               
+[===                                    ] 8% Computing updates...               
+[===                                    ] 10% Computing updates...              
+[===                                    ] 10% Installing CMake 3.22.1           
+[===                                    ] 10% Downloading cmake-3.22.1-windows.z
+[====                                   ] 10% Downloading cmake-3.22.1-windows.z
+[====                                   ] 11% Downloading cmake-3.22.1-windows.z
+[====                                   ] 12% Downloading cmake-3.22.1-windows.z
+[=====                                  ] 13% Downloading cmake-3.22.1-windows.z
+[=====                                  ] 14% Downloading cmake-3.22.1-windows.z
+[=====                                  ] 15% Downloading cmake-3.22.1-windows.z
+[=====                                  ] 15% Unzipping...                      
+[=====                                  ] 15% Unzipping... bin/                 
+[=====                                  ] 15% Unzipping... doc/                 
+[=====                                  ] 15% Unzipping... share/               
+[=====                                  ] 15% Unzipping... source.properties    
+[=====                                  ] 15% Unzipping... bin/cmake.exe        
+[======                                 ] 15% Unzipping... bin/cmake.exe        
+[======                                 ] 16% Unzipping... bin/cmake.exe        
+[======                                 ] 16% Unzipping... bin/cmcldeps.exe     
+[======                                 ] 16% Unzipping... bin/cpack.exe        
+[======                                 ] 17% Unzipping... bin/cpack.exe        
+[======                                 ] 17% Unzipping... bin/ctest.exe        
+[=======                                ] 18% Unzipping... bin/ctest.exe        
+[=======                                ] 18% Unzipping... bin/ninja.exe        
+[=======                                ] 18% Unzipping... doc/cmake-3.22/      
+[=======                                ] 18% Unzipping... doc/ninja/           
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmcurl
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmliba
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmlibl
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmlibr
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmlibu
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmnght
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmsys/
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmzlib
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmzstd
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmake.
+[=======                                ] 18% Unzipping... doc/cmake-3.22/Copyri
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmcurl
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmliba
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmlibl
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmlibr
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmlibu
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmnght
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmsys/
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmzlib
+[=======                                ] 18% Unzipping... doc/cmake-3.22/cmzstd
+[=======                                ] 18% Unzipping... doc/ninja/LICENSE    
+[=======                                ] 18% Unzipping... share/aclocal/       
+[=======                                ] 18% Unzipping... share/bash-completion
+[=======                                ] 18% Unzipping... share/cmake-3.22/    
+[=======                                ] 18% Unzipping... share/emacs/         
+[=======                                ] 18% Unzipping... share/vim/           
+[=======                                ] 18% Unzipping... share/aclocal/cmake.m
+[=======                                ] 18% Unzipping... share/bash-completion
+[=======                                ] 18% Unzipping... share/cmake-3.22/Help
+[=======                                ] 18% Unzipping... share/cmake-3.22/Modu
+[=======                                ] 18% Unzipping... share/cmake-3.22/Temp
+[=======                                ] 18% Unzipping... share/cmake-3.22/incl
+[=======                                ] 18% Unzipping... share/cmake-3.22/Help
+[=======                                ] 18% Unzipping... share/cmake-3.22/incl
+[=======                                ] 18% Unzipping... share/cmake-3.22/Modu
+[=======                                ] 19% Unzipping... share/cmake-3.22/Modu
+[=======                                ] 19% Unzipping... share/cmake-3.22/Temp
+[=======                                ] 19% Unzipping... share/emacs/site-lisp
+[=======                                ] 19% Unzipping... share/vim/vimfiles/  
+[=======                                ] 19% Unzipping... share/vim/vimfiles/in
+[=======                                ] 19% Unzipping... share/vim/vimfiles/sy
+[=======                                ] 19% Unzipping... share/vim/vimfiles/in
+[=======                                ] 19% Unzipping... share/vim/vimfiles/sy
+[===========                            ] 28% Unzipping... share/vim/vimfiles/sy
+[===========                            ] 28% Installing NDK (Side by side) 27.2
+[===========                            ] 28% Downloading android-ndk-r27c-windo
+[===========                            ] 29% Downloading android-ndk-r27c-windo
+[===========                            ] 30% Downloading android-ndk-r27c-windo
+[============                           ] 30% Downloading android-ndk-r27c-windo
+[============                           ] 31% Downloading android-ndk-r27c-windo
