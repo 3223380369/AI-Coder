@@ -1,0 +1,1 @@
+(async()=>{const a=await window.api.invoke('check:run');return JSON.stringify(a).slice(0,160);})()
