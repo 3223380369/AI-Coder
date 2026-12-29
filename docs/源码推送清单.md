@@ -1,0 +1,1240 @@
+# 源码推送清单（自动生成）
+
+仓库：`3223380369/AI-Coder`  基线提交：`ba09de4607`
+
+## 已推送（1059 个文件，25.7 MB）
+
+- `.gitignore`（0.6 KB）
+- `README.md`（21.5 KB）
+- `build.ps1`（5.2 KB）
+- `docs/Mobiinfer-深度研究报告.md`（15.0 KB）
+- `docs/Spark-X2.6官方仓库与hello-rocm研究-20261228.md`（7.2 KB）
+- `docs/llama分支与链路升级研究-20261229.md`（14.2 KB）
+- `docs/三仓研究报告-PocketPal与Gallery.md`（22.4 KB）
+- `docs/模型搭配-引擎实测矩阵-20261228.md`（5.6 KB）
+- `docs/沙箱完整底座python3装不上-定位与修复-20261229.md`（4.3 KB）
+- `docs/版本对比-0.3.97对0.5.82-功能与优化盘点-20261229.md`（5.2 KB）
+- `docs/管理分类与项目架构研究-IA升级-20261229.md`（12.5 KB）
+- `docs/首启资源包自动下载-0.5.87.md`（4.7 KB）
+- `pc/.gitignore`（0.6 KB）
+- `pc/NOTICE.md`（2.7 KB）
+- `pc/README.md`（4.5 KB）
+- `pc/assets/easylistchina.txt`（486.7 KB）
+- `pc/assets/monaco/vs/abap-D-t0cyap.js`（13.8 KB）
+- `pc/assets/monaco/vs/apex-CcIm7xu6.js`（3.8 KB）
+- `pc/assets/monaco/vs/assets/css.worker-lEaMCAnc.js`（1067.3 KB）
+- `pc/assets/monaco/vs/assets/editor.worker-Dpo8bqBT.js`（307.0 KB）
+- `pc/assets/monaco/vs/assets/editorWebWorkerMain-BzwloDwN.js`（306.6 KB）
+- `pc/assets/monaco/vs/assets/html.worker-rsc3ukne.js`（738.0 KB）
+- `pc/assets/monaco/vs/assets/json.worker-BJDtq78O.js`（435.2 KB）
+- `pc/assets/monaco/vs/azcli-BA0tQDCg.js`（0.8 KB）
+- `pc/assets/monaco/vs/basic-languages/monaco.contribution.js`（14.7 KB）
+- `pc/assets/monaco/vs/bat-C397hTD6.js`（1.8 KB）
+- `pc/assets/monaco/vs/bicep-DF5aW17k.js`（2.4 KB）
+- `pc/assets/monaco/vs/cameligo-plsz8qhj.js`（2.1 KB）
+- `pc/assets/monaco/vs/clojure-Y2auQMzK.js`（9.4 KB）
+- `pc/assets/monaco/vs/coffee-Bu45yuWE.js`（3.5 KB）
+- `pc/assets/monaco/vs/cpp-CkKPQIni.js`（5.2 KB）
+- `pc/assets/monaco/vs/csharp-CX28MZyh.js`（4.4 KB）
+- `pc/assets/monaco/vs/csp-D8uWnyxW.js`（1.4 KB）
+- `pc/assets/monaco/vs/css-CaeNmE3S.js`（4.4 KB）
+- `pc/assets/monaco/vs/css.worker-C7XcYe5x.js`（0.2 KB）
+- `pc/assets/monaco/vs/cssMode-DpEkhVlW.js`（3.6 KB）
+- `pc/assets/monaco/vs/cypher-DVThT8BS.js`（3.3 KB）
+- `pc/assets/monaco/vs/dart-CmGfCvrO.js`（4.1 KB）
+- `pc/assets/monaco/vs/dockerfile-CZqqYdch.js`（1.8 KB）
+- `pc/assets/monaco/vs/ecl-30fUercY.js`（5.2 KB）
+- `pc/assets/monaco/vs/editor-CG9c2pE-.js`（2811.6 KB）
+- `pc/assets/monaco/vs/editor.js`（0.5 KB）
+- `pc/assets/monaco/vs/editor/editor.main.css`（388.0 KB）
+- `pc/assets/monaco/vs/editor/editor.main.js`（2.7 KB）
+- `pc/assets/monaco/vs/elixir-O3PRlgxO.js`（10.1 KB）
+- `pc/assets/monaco/vs/flow9-DqtmStfK.js`（1.7 KB）
+- `pc/assets/monaco/vs/freemarker2-DTUDMAl2.js`（15.4 KB）
+- `pc/assets/monaco/vs/fsharp-BOMdg4U1.js`（2.9 KB）
+- `pc/assets/monaco/vs/go-D_hbi-Jt.js`（2.6 KB）
+- `pc/assets/monaco/vs/graphql-CKUU4kLG.js`（2.2 KB）
+- `pc/assets/monaco/vs/handlebars-qLqoXa-4.js`（6.3 KB）
+- `pc/assets/monaco/vs/hcl-DTaboeZW.js`（3.5 KB）
+- `pc/assets/monaco/vs/html-DTxBj26n.js`（4.5 KB）
+- `pc/assets/monaco/vs/html.worker-VIR_LTyv.js`（0.2 KB）
+- `pc/assets/monaco/vs/htmlMode-DFBg6CMj.js`（4.2 KB）
+- `pc/assets/monaco/vs/index-BVflv2uG.js`（77.1 KB）
+- `pc/assets/monaco/vs/index.js`（0.8 KB）
+- `pc/assets/monaco/vs/ini--YXggpAu.js`（1.1 KB）
+- `pc/assets/monaco/vs/java-CI4ZMsH9.js`（3.1 KB）
+- `pc/assets/monaco/vs/javascript-BiL3JN6i.js`（0.9 KB）
+- `pc/assets/monaco/vs/json.worker-DzWXGkG8.js`（0.2 KB）
+- `pc/assets/monaco/vs/jsonMode-Dz4r0pwo.js`（12.6 KB）
+- `pc/assets/monaco/vs/julia-BwzEvaQw.js`（7.0 KB）
+- `pc/assets/monaco/vs/kotlin-IUYPiTV8.js`（3.3 KB）
+- `pc/assets/monaco/vs/language/css/monaco.contribution.js`（0.3 KB）
+- `pc/assets/monaco/vs/language/html/monaco.contribution.js`（0.5 KB）
+- `pc/assets/monaco/vs/language/json/monaco.contribution.js`（0.2 KB）
+- `pc/assets/monaco/vs/language/typescript/monaco.contribution.js`（0.5 KB）
+- `pc/assets/monaco/vs/less-C0eDYdqa.js`（3.8 KB）
+- `pc/assets/monaco/vs/lexon-iON-Kj97.js`（2.4 KB）
+- `pc/assets/monaco/vs/liquid-lXEUQRVn.js`（3.5 KB）
+- `pc/assets/monaco/vs/loader.js`（38.9 KB）
+- `pc/assets/monaco/vs/lspLanguageFeatures-IeRAvoKK.js`（28.6 KB）
+- `pc/assets/monaco/vs/lua-DtygF91M.js`（2.1 KB）
+- `pc/assets/monaco/vs/m3-CsR4AuFi.js`（2.7 KB）
+- `pc/assets/monaco/vs/markdown-C_rD0bIw.js`（3.7 KB）
+- `pc/assets/monaco/vs/mdx-Dtr248s4.js`（4.4 KB）
+- `pc/assets/monaco/vs/mips-CiYP61RB.js`（2.5 KB）
+- `pc/assets/monaco/vs/monaco.contribution-BRs4bdz5.js`（2.1 KB）
+- `pc/assets/monaco/vs/monaco.contribution-ChoOM5Gg.js`（2.1 KB）
+- `pc/assets/monaco/vs/monaco.contribution-DKFaWvum.js`（1.5 KB）
+- `pc/assets/monaco/vs/monaco.contribution-DbKqsbmO.js`（4.7 KB）
+- `pc/assets/monaco/vs/msdax-C38-sJlp.js`（4.8 KB）
+- `pc/assets/monaco/vs/mysql-CdtbpvbG.js`（11.0 KB）
+- `pc/assets/monaco/vs/nls.messages-loader.js`（0.3 KB）
+- `pc/assets/monaco/vs/nls/lang/cs.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/cs.js`（169.7 KB）
+- `pc/assets/monaco/vs/nls/lang/de.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/de.js`（138.6 KB）
+- `pc/assets/monaco/vs/nls/lang/es.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/es.js`（139.9 KB）
+- `pc/assets/monaco/vs/nls/lang/fr.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/fr.js`（158.0 KB）
+- `pc/assets/monaco/vs/nls/lang/it.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/it.js`（137.3 KB）
+- `pc/assets/monaco/vs/nls/lang/ja.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/ja.js`（288.5 KB）
+- `pc/assets/monaco/vs/nls/lang/ko.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/ko.js`（234.4 KB）
+- `pc/assets/monaco/vs/nls/lang/pl.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/pl.js`（151.6 KB）
+- `pc/assets/monaco/vs/nls/lang/pt-br.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/pt-br.js`（11.0 KB）
+- `pc/assets/monaco/vs/nls/lang/ru.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/ru.js`（604.2 KB）
+- `pc/assets/monaco/vs/nls/lang/tr.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/tr.js`（174.2 KB）
+- `pc/assets/monaco/vs/nls/lang/zh-cn.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/zh-cn.js`（176.1 KB）
+- `pc/assets/monaco/vs/nls/lang/zh-tw.d.ts`（0.0 KB）
+- `pc/assets/monaco/vs/nls/lang/zh-tw.js`（180.4 KB）
+- `pc/assets/monaco/vs/objective-c-CntZFaHX.js`（2.3 KB）
+- `pc/assets/monaco/vs/pascal-r6kuqfl_.js`（2.9 KB）
+- `pc/assets/monaco/vs/pascaligo-BiXoTmXh.js`（1.9 KB）
+- `pc/assets/monaco/vs/perl-DABw_TcH.js`（8.0 KB）
+- `pc/assets/monaco/vs/pgsql-me_jFXeX.js`（13.1 KB）
+- `pc/assets/monaco/vs/php-D_kh-9LK.js`（7.8 KB）
+- `pc/assets/monaco/vs/pla-VfZjczW0.js`（1.6 KB）
+- `pc/assets/monaco/vs/postiats-BBSzz8Pk.js`（7.7 KB）
+- `pc/assets/monaco/vs/powerquery-Dt-g_2cc.js`（16.5 KB）
+- `pc/assets/monaco/vs/powershell-B-7ap1zc.js`（3.2 KB）
+- `pc/assets/monaco/vs/protobuf-BmtuEB1A.js`（8.8 KB）
+- `pc/assets/monaco/vs/pug-BRpRNeEb.js`（4.7 KB）
+- `pc/assets/monaco/vs/python-Cma5OvNe.js`（3.7 KB）
+- `pc/assets/monaco/vs/qsharp-BzsFaUU9.js`（3.1 KB）
+- `pc/assets/monaco/vs/r-f8dDdrp4.js`（3.0 KB）
+- `pc/assets/monaco/vs/razor-C8pOqqry.js`（8.2 KB）
+- `pc/assets/monaco/vs/redis-fvZQY4PI.js`（3.5 KB）
+- `pc/assets/monaco/vs/redshift-45Et0LQi.js`（11.5 KB）
+- `pc/assets/monaco/vs/restructuredtext-C7UUFKFD.js`（3.8 KB）
+- `pc/assets/monaco/vs/ruby-CZO8zYTz.js`（8.3 KB）
+- `pc/assets/monaco/vs/rust-Bfetafyc.js`（4.0 KB）
+- `pc/assets/monaco/vs/sb-3GYllVck.js`（1.8 KB）
+- `pc/assets/monaco/vs/scala-foMgrKo1.js`（7.1 KB）
+- `pc/assets/monaco/vs/scheme-CHdMtr7p.js`（1.7 KB）
+- `pc/assets/monaco/vs/scss-C1cmLt9V.js`（6.2 KB）
+- `pc/assets/monaco/vs/shell-ClXCKCEW.js`（3.0 KB）
+- `pc/assets/monaco/vs/solidity-MZ6ExpPy.js`（18.1 KB）
+- `pc/assets/monaco/vs/sophia-DWkuSsPQ.js`（2.7 KB）
+- `pc/assets/monaco/vs/sparql-AUGFYSyk.js`（2.5 KB）
+- `pc/assets/monaco/vs/sql-32GpJSV2.js`（10.0 KB）
+- `pc/assets/monaco/vs/st-CuDFIVZ_.js`（7.2 KB）
+- `pc/assets/monaco/vs/swift-t-PfMj7W.js`（4.8 KB）
+- `pc/assets/monaco/vs/systemverilog-Ch4vA8Yt.js`（7.4 KB）
+- `pc/assets/monaco/vs/tcl-D74tq1nH.js`（3.5 KB）
+- `pc/assets/monaco/vs/toggleHighContrast-CmI6H2gJ.js`（1285.3 KB）
+- `pc/assets/monaco/vs/ts.worker-Dp2_QI6H.js`（0.2 KB）
+- `pc/assets/monaco/vs/tsMode-DgC3tGu_.js`（22.2 KB）
+- `pc/assets/monaco/vs/twig-C6taOxMV.js`（5.8 KB）
+- `pc/assets/monaco/vs/typescript-PjDChiYw.js`（4.9 KB）
+- `pc/assets/monaco/vs/typespec-D-PIh9Xw.js`（2.7 KB）
+- `pc/assets/monaco/vs/vb-Dyb2648j.js`（5.6 KB）
+- `pc/assets/monaco/vs/wgsl-BhLXMOR0.js`（7.2 KB）
+- `pc/assets/monaco/vs/workers-B_Zs9c54.js`（1.3 KB）
+- `pc/assets/monaco/vs/xml-BgCkTIhY.js`（2.0 KB）
+- `pc/assets/monaco/vs/yaml-D0tu26m-.js`（3.6 KB）
+- `pc/core/acceptance.js`（9.2 KB）
+- `pc/core/agent-media.js`（16.8 KB）
+- `pc/core/agent-parse.js`（22.9 KB）
+- `pc/core/agent.js`（72.7 KB）
+- `pc/core/agent.js.bak`（84.3 KB）
+- `pc/core/audio-engine.js`（28.3 KB）
+- `pc/core/auditor.js`（7.9 KB）
+- `pc/core/auxmodel.js`（14.3 KB）
+- `pc/core/browser-search.js`（4.7 KB）
+- `pc/core/checkpoints.js`（7.3 KB）
+- `pc/core/container-provision.js`（18.0 KB）
+- `pc/core/container.js`（16.7 KB）
+- `pc/core/context-plan.js`（7.1 KB）
+- `pc/core/design-guide.js`（5.0 KB）
+- `pc/core/diffusion.js`（19.8 KB）
+- `pc/core/engine-packs.js`（19.1 KB）
+- `pc/core/engine-paths.js`（0.7 KB）
+- `pc/core/engine-registry.js`（9.1 KB）
+- `pc/core/engine-supervisor.js`（1.2 KB）
+- `pc/core/engine-sweep.js`（2.8 KB）
+- `pc/core/engine-watchdog.js`（1.4 KB）
+- `pc/core/env-check.js`（12.1 KB）
+- `pc/core/fact-prefetch.js`（7.3 KB）
+- `pc/core/failure-bank.js`（4.6 KB）
+- `pc/core/heavy-budget.js`（4.1 KB）
+- `pc/core/hooks.js`（6.6 KB）
+- `pc/core/image-size.js`（6.4 KB）
+- `pc/core/index-cache.js`（4.1 KB）
+- `pc/core/intent.js`（6.6 KB）
+- `pc/core/kb.js`（8.2 KB）
+- `pc/core/mcp-guard.js`（9.6 KB）
+- `pc/core/mcp-http.js`（5.2 KB）
+- `pc/core/mcp.js`（9.2 KB）
+- `pc/core/media.js`（16.7 KB）
+- `pc/core/memory.js`（5.0 KB）
+- `pc/core/model-advisor.js`（40.9 KB）
+- `pc/core/model-catalog-remote.js`（7.5 KB）
+- `pc/core/model-catalog.js`（15.1 KB）
+- `pc/core/model-download.js`（9.3 KB）
+- `pc/core/model-plan.js`（29.3 KB）
+- `pc/core/models.js`（27.2 KB）
+- `pc/core/music-service.js`（5.0 KB）
+- `pc/core/net-channels.js`（6.9 KB）
+- `pc/core/orchestrator.js`（21.6 KB）
+- `pc/core/page-date.js`（8.1 KB）
+- `pc/core/paths.js`（2.8 KB）
+- `pc/core/process-reaper.js`（1.1 KB）
+- `pc/core/project-memory.js`（6.4 KB）
+- `pc/core/render-fetch.js`（15.1 KB）
+- `pc/core/repomap.js`（12.7 KB）
+- `pc/core/research-engines.js`（33.0 KB）
+- `pc/core/research-news.js`（4.7 KB）
+- `pc/core/research-profile.js`（4.5 KB）
+- `pc/core/research-realtime.js`（12.1 KB）
+- `pc/core/research-text.js`（19.5 KB）
+- `pc/core/research.js`（61.9 KB）
+- `pc/core/resources.js`（6.2 KB）
+- `pc/core/role-matrix.js`（17.4 KB）
+- `pc/core/runner.js`（7.7 KB）
+- `pc/core/runtimes.js`（5.2 KB）
+- `pc/core/sandbox.js`（16.0 KB）
+- `pc/core/settings-schema.js`（10.2 KB）
+- `pc/core/skill-pack.js`（17.8 KB）
+- `pc/core/stage-gate.js`（8.8 KB）
+- `pc/core/store.js`（13.5 KB）
+- `pc/core/task-ledger.js`（26.3 KB）
+- `pc/core/text-match.js`（2.3 KB）
+- `pc/core/text-utils.js`（2.7 KB）
+- `pc/core/text.js`（0.6 KB）
+- `pc/core/thinking.js`（13.2 KB）
+- `pc/core/tool-assert.js`（12.1 KB）
+- `pc/core/tool-catalog.js`（26.1 KB）
+- `pc/core/tool-catalog.js.bak-prompt`（22.4 KB）
+- `pc/core/tool-catalog.js.portable`（17.9 KB）
+- `pc/core/tool-catalog.js.v2`（17.9 KB）
+- `pc/core/tool-catalog.js.withroutes`（17.9 KB）
+- `pc/core/tool-labels.js`（5.0 KB）
+- `pc/core/tool-receipts.js`（8.4 KB）
+- `pc/core/toolbox.js`（7.2 KB）
+- `pc/core/toolchains.js`（12.2 KB）
+- `pc/core/update.js`（4.5 KB）
+- `pc/core/winproc.js`（4.1 KB）
+- `pc/core/zip.js`（7.4 KB）
+- `pc/docs.json`（0.0 KB）
+- `pc/docs/ARCHITECTURE.md`（9.3 KB）
+- `pc/docs/AUDIT-0.1.14.md`（3.4 KB）
+- `pc/docs/AUDIT-0.1.15.md`（4.3 KB）
+- `pc/docs/AUDIT-20261218.md`（19.9 KB）
+- `pc/docs/DEEP-RESEARCH.md`（7.0 KB）
+- `pc/docs/DOWNLOAD-PLAN-20261218.md`（5.5 KB）
+- `pc/docs/DOWNLOAD-VERIFY-038.md`（2.5 KB）
+- `pc/docs/ENGINE-REGISTRY-039.md`（5.5 KB）
+- `pc/docs/HARNESS-RESEARCH-20261218.md`（4.1 KB）
+- `pc/docs/HARNESS-STUDY-20261218.md`（13.7 KB）
+- `pc/docs/LONG-TASK-0.1.90.md`（3.8 KB）
+- `pc/docs/MODEL-LIB-037.md`（2.4 KB）
+- `pc/docs/MODEL-MATRIX-ZH.md`（5.2 KB）
+- `pc/docs/P0-ACCEPTANCE-0.3.43.md`（6.2 KB）
+- `pc/docs/P0-FRONT-VERIFY.md`（3.2 KB）
+- `pc/docs/PLAN-AUDIT-0.3.4.md`（7.8 KB）
+- `pc/docs/REMOTE-CATALOG-036.md`（3.0 KB）
+- `pc/docs/RESEARCH-QUALITY-0.3.76.md`（4.2 KB）
+- `pc/docs/RESUME-CONTAINER.md`（5.9 KB）
+- `pc/docs/ROADMAP-0.4.md`（13.6 KB）
+- `pc/docs/ROADMAP-20261218.md`（8.8 KB）
+- `pc/docs/ROADMAP-LOCAL-20261218.md`（11.1 KB）
+- `pc/docs/ROLE-MATRIX-0310.md`（4.1 KB）
+- `pc/docs/SETTINGS.md`（10.7 KB）
+- `pc/docs/STRUCTURE-0.3.30.md`（3.5 KB）
+- `pc/docs/STRUCTURE-0.3.31.md`（3.4 KB）
+- `pc/docs/STRUCTURE-0.3.32.md`（4.5 KB）
+- `pc/docs/STRUCTURE-0.3.33.md`（4.3 KB）
+- `pc/docs/STRUCTURE-0.3.34.md`（4.7 KB）
+- `pc/docs/STRUCTURE-0.3.35.md`（4.1 KB）
+- `pc/docs/STRUCTURE-0.3.36.md`（4.1 KB）
+- `pc/docs/STRUCTURE-0.3.37.md`（4.3 KB）
+- `pc/docs/STRUCTURE-0.3.38.md`（4.4 KB）
+- `pc/docs/STRUCTURE-0.3.39.md`（4.3 KB）
+- `pc/docs/STRUCTURE-0.3.40.md`（4.8 KB）
+- `pc/docs/UNFINISHED-0.3.22.md`（17.0 KB）
+- `pc/docs/VERIFICATION-0.1.91.md`（20.4 KB）
+- `pc/docs/VERIFICATION-AUTO-SIZE-0321.md`（2.8 KB）
+- `pc/docs/VERIFICATION-GPU-20261217.md`（2.4 KB）
+- `pc/docs/VERIFICATION-GPU-VULKAN-0321.md`（2.7 KB）
+- `pc/docs/VERIFICATION-MEDIA-0320.md`（5.3 KB）
+- `pc/docs/VERIFICATION-MODEL-LIB-0319.md`（3.8 KB）
+- `pc/docs/VERIFICATION-MODEL-PLAN-20261217.md`（4.4 KB）
+- `pc/docs/VERIFICATION-MULTIMODAL-0345.md`（37.3 KB）
+- `pc/docs/VERIFICATION-MUSIC-20261217.md`（4.6 KB）
+- `pc/docs/VERIFICATION-SPEECH-20261218.md`（5.3 KB）
+- `pc/docs/VERIFICATION-VIDEO-0344.md`（5.2 KB）
+- `pc/docs/VERIFICATION-ZIMAGE-ZH-20261217.md`（4.0 KB）
+- `pc/docs/VIDEO-DIFFUSION.md`（4.0 KB）
+- `pc/main.js`（62.5 KB）
+- `pc/main/browser-search.js`（3.6 KB）
+- `pc/main/ipc/chat.js`（46.3 KB）
+- `pc/main/ipc/checkpoints.js`（0.9 KB）
+- `pc/main/ipc/dialogs.js`（2.0 KB）
+- `pc/main/ipc/env.js`（6.8 KB）
+- `pc/main/ipc/kb.js`（2.1 KB）
+- `pc/main/ipc/localapi.js`（14.4 KB）
+- `pc/main/ipc/mcp-guard.js`（3.5 KB）
+- `pc/main/ipc/media.js`（3.5 KB）
+- `pc/main/ipc/models.js`（8.4 KB）
+- `pc/main/ipc/panels.js`（1.0 KB）
+- `pc/main/ipc/receipts.js`（0.8 KB）
+- `pc/main/ipc/sessions.js`（1.9 KB）
+- `pc/main/ipc/skills.js`（4.6 KB）
+- `pc/main/ipc/system.js`（0.6 KB）
+- `pc/main/ipc/update.js`（0.9 KB）
+- `pc/main/ipc/weblogin.js`（0.8 KB）
+- `pc/main/ipc/workspace.js`（4.8 KB）
+- `pc/package-lock.json`（157.7 KB）
+- `pc/package.json`（2.9 KB）
+- `pc/preload.js`（0.9 KB）
+- `pc/proj/AndroidManifest.xml`（2.1 KB）
+- `pc/proj/README.md`（8.6 KB）
+- `pc/proj/assets/easylistchina.txt`（486.7 KB）
+- `pc/proj/java/com/codeagent/local/AdBlock.java`（26.8 KB）
+- `pc/proj/java/com/codeagent/local/Agent.java`（117.0 KB）
+- `pc/proj/java/com/codeagent/local/Agent.java.bak`（128.2 KB）
+- `pc/proj/java/com/codeagent/local/App.java`（4.1 KB）
+- `pc/proj/java/com/codeagent/local/AudioDecode.java`（9.5 KB）
+- `pc/proj/java/com/codeagent/local/Backup.java`（6.6 KB）
+- `pc/proj/java/com/codeagent/local/BaseRoot.java`（11.0 KB）
+- `pc/proj/java/com/codeagent/local/BrowserController.java`（50.6 KB）
+- `pc/proj/java/com/codeagent/local/BrowserView.java`（9.7 KB）
+- `pc/proj/java/com/codeagent/local/ChatView.java`（28.2 KB）
+- `pc/proj/java/com/codeagent/local/CodeRunner.java`（11.2 KB）
+- `pc/proj/java/com/codeagent/local/DeviceProfile.java`（5.2 KB）
+- `pc/proj/java/com/codeagent/local/EditorView.java`（15.6 KB）
+- `pc/proj/java/com/codeagent/local/Embed.java`（6.4 KB）
+- `pc/proj/java/com/codeagent/local/Gguf.java`（1.9 KB）
+- `pc/proj/java/com/codeagent/local/GgufMeta.java`（14.7 KB）
+- `pc/proj/java/com/codeagent/local/Guard.java`（3.1 KB）
+- `pc/proj/java/com/codeagent/local/HttpServer.java`（22.8 KB）
+- `pc/proj/java/com/codeagent/local/ImageGen.java`（7.3 KB）
+- `pc/proj/java/com/codeagent/local/ImageLocal.java`（9.2 KB）
+- `pc/proj/java/com/codeagent/local/KnowledgeBase.java`（13.5 KB）
+- `pc/proj/java/com/codeagent/local/Ledger.java`（13.9 KB）
+- `pc/proj/java/com/codeagent/local/LlmEngine.java`（12.0 KB）
+- `pc/proj/java/com/codeagent/local/MainActivity.java`（99.5 KB）
+- `pc/proj/java/com/codeagent/local/MarkdownView.java`（11.4 KB）
+- `pc/proj/java/com/codeagent/local/MediaVideo.java`（5.0 KB）
+- `pc/proj/java/com/codeagent/local/ModelCatalog.java`（2.4 KB）
+- `pc/proj/java/com/codeagent/local/ModelCheck.java`（18.3 KB）
+- `pc/proj/java/com/codeagent/local/ModelPool.java`（10.2 KB）
+- `pc/proj/java/com/codeagent/local/ModelProfile.java`（5.8 KB）
+- `pc/proj/java/com/codeagent/local/NetDiag.java`（2.8 KB）
+- `pc/proj/java/com/codeagent/local/OfficialSites.java`（4.5 KB）
+- `pc/proj/java/com/codeagent/local/Prefs.java`（15.1 KB）
+- `pc/proj/java/com/codeagent/local/Prompt.java`（6.9 KB）
+- `pc/proj/java/com/codeagent/local/Recorder.java`（6.1 KB）
+- `pc/proj/java/com/codeagent/local/RemoteClient.java`（7.9 KB）
+- `pc/proj/java/com/codeagent/local/Research.java`（107.1 KB）
+- `pc/proj/java/com/codeagent/local/Sandbox.java`（29.4 KB）
+- `pc/proj/java/com/codeagent/local/SelfCheck.java`（15.2 KB）
+- `pc/proj/java/com/codeagent/local/SelfTest.java`（8.2 KB）
+- `pc/proj/java/com/codeagent/local/SessionStore.java`（13.6 KB）
+- `pc/proj/java/com/codeagent/local/SettingRule.java`（1.9 KB）
+- `pc/proj/java/com/codeagent/local/SettingsView.java`（141.1 KB）
+- `pc/proj/java/com/codeagent/local/TaskService.java`（3.0 KB）
+- `pc/proj/java/com/codeagent/local/TextKit.java`（14.2 KB）
+- `pc/proj/java/com/codeagent/local/Tts.java`（5.2 KB）
+- `pc/proj/java/com/codeagent/local/Tuning.java`（7.0 KB）
+- `pc/proj/java/com/codeagent/local/UiKit.java`（7.7 KB）
+- `pc/proj/java/com/codeagent/local/Util.java`（26.3 KB）
+- `pc/proj/java/com/codeagent/local/WhisperEngine.java`（2.8 KB）
+- `pc/proj/java/com/codeagent/local/Workspace.java`（3.1 KB）
+- `pc/proj/java/com/codeagent/local/tool/DocText.java`（10.1 KB）
+- `pc/proj/java/com/codeagent/local/tool/SafePath.java`（1.6 KB）
+- `pc/proj/java/com/codeagent/local/tool/Tool.java`（1.1 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolCtx.java`（4.1 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolDelete.java`（2.7 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolDoc.java`（2.2 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolEdit.java`（2.9 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolEditMany.java`（4.3 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolFind.java`（2.8 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolGrep.java`（3.6 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolImageEdit.java`（7.3 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolMove.java`（4.0 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolSay.java`（5.4 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolShot.java`（3.0 KB）
+- `pc/proj/java/com/codeagent/local/tool/ToolStat.java`（3.6 KB）
+- `pc/proj/java/com/codeagent/local/tool/Tools.java`（4.6 KB）
+- `pc/proj/java/com/codeagent/local/tool/WebRender.java`（8.2 KB）
+- `pc/proj/jni/CMakeLists.txt`（1.7 KB）
+- `pc/proj/jni/llama_jni.cpp`（36.1 KB）
+- `pc/proj/jni_audio/CMakeLists.txt`（1.2 KB）
+- `pc/proj/jni_audio/whisper_jni.cpp`（6.1 KB）
+- `pc/proj/res/drawable/app_icon.xml`（1.1 KB）
+- `pc/proj/res/drawable/status_chip.xml`（0.3 KB）
+- `pc/proj/res/layout/activity_main.xml`（3.5 KB）
+- `pc/proj/res/values/colors.xml`（0.6 KB）
+- `pc/proj/res/values/strings.xml`（0.1 KB）
+- `pc/proj/res/values/styles.xml`（0.7 KB）
+- `pc/proj/res/values/styles_nav.xml`（0.5 KB）
+- `pc/regression/baseline.json`（0.1 KB）
+- `pc/regression/cases.json`（11.3 KB）
+- `pc/regression/gate.js`（3.4 KB）
+- `pc/regression/run.js`（5.8 KB）
+- `pc/regression/work/a.txt`（0.1 KB）
+- `pc/regression/work/eng.txt`（0.0 KB）
+- `pc/renderer/app.js`（38.1 KB）
+- `pc/renderer/app.js.bak`（83.0 KB）
+- `pc/renderer/boot-panels.js`（1.2 KB）
+- `pc/renderer/browser-home.html`（4.6 KB）
+- `pc/renderer/index.html`（17.3 KB）
+- `pc/renderer/modules/browser.js`（4.7 KB）
+- `pc/renderer/modules/chat-flow.js`（23.3 KB）
+- `pc/renderer/modules/chat-render.js`（14.9 KB）
+- `pc/renderer/modules/engines.js`（13.7 KB）
+- `pc/renderer/modules/knowledge.js`（5.3 KB）
+- `pc/renderer/modules/media-tools.js`（12.8 KB）
+- `pc/renderer/modules/model-library.js`（10.5 KB）
+- `pc/renderer/modules/model-roles.js`（18.6 KB）
+- `pc/renderer/modules/sessions.js`（8.0 KB）
+- `pc/renderer/modules/settings-form.js`（50.7 KB）
+- `pc/renderer/modules/settings-panel.js`（57.2 KB）
+- `pc/renderer/modules/tool-labels.js`（3.2 KB）
+- `pc/renderer/modules/workspace.js`（9.2 KB）
+- `pc/renderer/panels/settings-data.html`（9.4 KB）
+- `pc/renderer/panels/settings-model.html`（43.6 KB）
+- `pc/renderer/panels/settings-runtime.html`（36.4 KB）
+- `pc/renderer/role-matrix.css`（2.0 KB）
+- `pc/renderer/styles.css`（64.4 KB）
+- `pc/scripts/audit.js`（5.9 KB）
+- `pc/scripts/capture-window-enum.ps1`（2.3 KB）
+- `pc/scripts/capture-window.ps1`（1.6 KB）
+- `pc/scripts/catalog-server.js`（1.6 KB）
+- `pc/scripts/download-resume.py`（2.0 KB）
+- `pc/scripts/download-zimage-phone.ps1`（1.7 KB）
+- `pc/scripts/installer.nsh`（0.8 KB）
+- `pc/scripts/mcp-server.js`（5.1 KB）
+- `pc/scripts/music-service.py`（4.2 KB）
+- `pc/scripts/structure-check.js`（5.9 KB）
+- `pc/scripts/tool-regression-extended.js`（9.9 KB）
+- `pc/scripts/tool-regression-generative.js`（9.5 KB）
+- `pc/scripts/tool-regression-live.js`（8.7 KB）
+- `pc/scripts/vad-weights-from-jit.py`（9.5 KB）
+- `pc/settings.json`（0.2 KB）
+- `pc/skills/state.json`（0.0 KB）
+- `pc/test/acceptance.test.js`（2.9 KB）
+- `pc/test/agent-complete-retry.test.js`（1.2 KB）
+- `pc/test/agent-grow.test.js`（2.9 KB）
+- `pc/test/agent-ledger-guard.test.js`（1.3 KB）
+- `pc/test/agent-media.test.js`（1.4 KB）
+- `pc/test/agent-tool-loop.test.js`（3.8 KB）
+- `pc/test/apk-toolchain.test.js`（0.7 KB）
+- `pc/test/audio-engine.test.js`（6.1 KB）
+- `pc/test/auditor.test.js`（2.5 KB）
+- `pc/test/aux-model.test.js`（4.8 KB）
+- `pc/test/binary-inspect.test.js`（5.4 KB）
+- `pc/test/browser-search.test.js`（5.9 KB）
+- `pc/test/chat-ipc.test.js`（1.6 KB）
+- `pc/test/chat-render.test.js`（3.0 KB）
+- `pc/test/checkpoint-write-file.test.js`（2.1 KB）
+- `pc/test/checkpoints.test.js`（2.9 KB）
+- `pc/test/code-task-repair.test.js`（5.5 KB）
+- `pc/test/container.test.js`（4.5 KB）
+- `pc/test/context-plan.test.js`（3.7 KB）
+- `pc/test/deep-research.test.js`（8.9 KB）
+- `pc/test/dependency-audit.test.js`（1.1 KB）
+- `pc/test/diffusion.test.js`（3.9 KB）
+- `pc/test/engine-packs.test.js`（2.3 KB）
+- `pc/test/engine-registry.test.js`（4.2 KB）
+- `pc/test/external-tool-schema.test.js`（1.7 KB）
+- `pc/test/failure-diagnosis.test.js`（4.8 KB）
+- `pc/test/heavy-budget.test.js`（1.8 KB）
+- `pc/test/hooks.test.js`（2.2 KB）
+- `pc/test/html-preview.test.js`（2.6 KB）
+- `pc/test/image-info-card.test.js`（1.1 KB）
+- `pc/test/image-size.test.js`（2.6 KB）
+- `pc/test/image-understand.test.js`（2.6 KB）
+- `pc/test/index-cache.test.js`（4.9 KB）
+- `pc/test/ipc-contract.test.js`（2.2 KB）
+- `pc/test/kb-keyword.test.js`（2.2 KB）
+- `pc/test/limits-dynamic.test.js`（5.4 KB）
+- `pc/test/main-wiring.test.js`（1.7 KB）
+- `pc/test/mcp-call-guard.test.js`（3.0 KB）
+- `pc/test/mcp-guard.test.js`（7.3 KB）
+- `pc/test/mcp-http.test.js`（5.8 KB）
+- `pc/test/mcp-server.test.js`（2.0 KB）
+- `pc/test/mcp.test.js`（2.5 KB）
+- `pc/test/media-intent.test.js`（2.8 KB）
+- `pc/test/media-regression-031.test.js`（2.8 KB）
+- `pc/test/mock-mcp-server.js`（1.3 KB）
+- `pc/test/modal-layer.test.js`（1.6 KB）
+- `pc/test/model-advisor.test.js`（4.8 KB）
+- `pc/test/model-catalog-remote.test.js`（3.4 KB）
+- `pc/test/model-catalog-speech.test.js`（2.0 KB）
+- `pc/test/model-catalog-video.test.js`（1.3 KB）
+- `pc/test/model-download-integrity.test.js`（6.9 KB）
+- `pc/test/model-plan.test.js`（2.8 KB）
+- `pc/test/orchestrator.test.js`（4.4 KB）
+- `pc/test/outside-write.test.js`（2.4 KB）
+- `pc/test/paths.test.js`（3.1 KB）
+- `pc/test/plain-math.test.js`（1.7 KB）
+- `pc/test/process-reaper.test.js`（4.7 KB）
+- `pc/test/project-memory.test.js`（3.2 KB）
+- `pc/test/renderer-modules.test.js`（9.0 KB）
+- `pc/test/repomap.test.js`（3.0 KB）
+- `pc/test/research-academic.test.js`（5.4 KB）
+- `pc/test/research-bridge.test.js`（1.7 KB）
+- `pc/test/research-modules.test.js`（2.9 KB）
+- `pc/test/research-relevance.test.js`（6.0 KB）
+- `pc/test/research-report.test.js`（8.0 KB）
+- `pc/test/retention-settings.test.js`（2.2 KB）
+- `pc/test/role-matrix.test.js`（4.1 KB）
+- `pc/test/run-all.js`（1.2 KB）
+- `pc/test/run-code-inline.test.js`（3.0 KB）
+- `pc/test/runner-command.test.js`（0.9 KB）
+- `pc/test/runtime-limits.test.js`（4.1 KB）
+- `pc/test/sandbox.test.js`（6.1 KB）
+- `pc/test/scenarios.test.js`（4.5 KB）
+- `pc/test/search-adapters.test.js`（4.7 KB）
+- `pc/test/search-engines-channel.test.js`（1.7 KB）
+- `pc/test/session-time.test.js`（2.4 KB）
+- `pc/test/skill-pack.test.js`（8.4 KB）
+- `pc/test/source-mode.test.js`（3.6 KB）
+- `pc/test/special-model.test.js`（3.4 KB）
+- `pc/test/task-ledger.test.js`（10.9 KB）
+- `pc/test/thinking-profile.test.js`（4.1 KB）
+- `pc/test/tool-assert-claim.test.js`（1.0 KB）
+- `pc/test/tool-assert-search.test.js`（2.5 KB）
+- `pc/test/tool-assert.test.js`（2.4 KB）
+- `pc/test/tool-catalog.test.js`（1.4 KB）
+- `pc/test/tool-parse.test.js`（6.1 KB）
+- `pc/test/tool-receipts.test.js`（4.2 KB）
+- `pc/test/toolchain.test.js`（2.3 KB）
+- `pc/test/ui-panels.test.js`（1.4 KB）
+- `pc/test/update.test.js`（1.3 KB）
+- `pc/test/video-compose.test.js`（1.6 KB）
+- `pc/test/video-local.test.js`（2.5 KB）
+- `pc/test/web-autotest-ref.test.js`（6.0 KB）
+- `pc/test/web-login-profile.test.js`（5.9 KB）
+- `pc/test/zip.test.js`（4.6 KB）
+- `proj/AndroidManifest.xml`（6.2 KB）
+- `proj/README.md`（29.9 KB）
+- `proj/assets/cacert.pem`（185.0 KB）
+- `proj/assets/easylistchina.txt`（486.7 KB）
+- `proj/java/com/codeagent/local/AdBlock.java`（27.3 KB）
+- `proj/java/com/codeagent/local/Agent.java`（138.4 KB）
+- `proj/java/com/codeagent/local/AgentProbe.java`（34.1 KB）
+- `proj/java/com/codeagent/local/App.java`（4.1 KB）
+- `proj/java/com/codeagent/local/AudioDecode.java`（11.5 KB）
+- `proj/java/com/codeagent/local/Backup.java`（17.5 KB）
+- `proj/java/com/codeagent/local/BaseRoot.java`（16.5 KB）
+- `proj/java/com/codeagent/local/BootReceiver.java`（1.3 KB）
+- `proj/java/com/codeagent/local/BriefReceiver.java`（2.7 KB）
+- `proj/java/com/codeagent/local/BrowserController.java`（56.7 KB）
+- `proj/java/com/codeagent/local/BrowserView.java`（9.7 KB）
+- `proj/java/com/codeagent/local/ChatView.java`（40.1 KB）
+- `proj/java/com/codeagent/local/CodeRunner.java`（20.2 KB）
+- `proj/java/com/codeagent/local/DataOps.java`（11.4 KB）
+- `proj/java/com/codeagent/local/DeviceProfile.java`（5.2 KB）
+- `proj/java/com/codeagent/local/Duplex.java`（9.6 KB）
+- `proj/java/com/codeagent/local/EditorView.java`（18.9 KB）
+- `proj/java/com/codeagent/local/Embed.java`（10.4 KB）
+- `proj/java/com/codeagent/local/Facts.java`（17.6 KB）
+- `proj/java/com/codeagent/local/FirstRunSetup.java`（18.3 KB）
+- `proj/java/com/codeagent/local/Gguf.java`（1.9 KB）
+- `proj/java/com/codeagent/local/GgufMeta.java`（27.0 KB）
+- `proj/java/com/codeagent/local/GgufTensors.java`（12.5 KB）
+- `proj/java/com/codeagent/local/Guard.java`（3.4 KB）
+- `proj/java/com/codeagent/local/HttpServer.java`（34.2 KB）
+- `proj/java/com/codeagent/local/ImageGen.java`（8.9 KB）
+- `proj/java/com/codeagent/local/ImageLocal.java`（12.6 KB）
+- `proj/java/com/codeagent/local/KnowledgeBase.java`（21.9 KB）
+- `proj/java/com/codeagent/local/Ledger.java`（14.9 KB）
+- `proj/java/com/codeagent/local/Lightpanda.java`（16.7 KB）
+- `proj/java/com/codeagent/local/LlmEngine.java`（21.4 KB）
+- `proj/java/com/codeagent/local/LoadDiag.java`（15.8 KB）
+- `proj/java/com/codeagent/local/LocalApi.java`（13.8 KB）
+- `proj/java/com/codeagent/local/MainActivity.java`（129.4 KB）
+- `proj/java/com/codeagent/local/MainWidget.java`（2.7 KB）
+- `proj/java/com/codeagent/local/MarkdownView.java`（12.7 KB）
+- `proj/java/com/codeagent/local/MediaVideo.java`（5.9 KB）
+- `proj/java/com/codeagent/local/MemLedger.java`（9.4 KB）
+- `proj/java/com/codeagent/local/MemPlan.java`（10.6 KB）
+- `proj/java/com/codeagent/local/MemStress.java`（13.5 KB）
+- `proj/java/com/codeagent/local/Memory.java`（13.0 KB）
+- `proj/java/com/codeagent/local/ModelCatalog.java`（19.5 KB）
+- `proj/java/com/codeagent/local/ModelCheck.java`（21.0 KB）
+- `proj/java/com/codeagent/local/ModelDir.java`（6.8 KB）
+- `proj/java/com/codeagent/local/ModelDownload.java`（9.0 KB）
+- `proj/java/com/codeagent/local/ModelImport.java`（11.5 KB）
+- `proj/java/com/codeagent/local/ModelIntegrity.java`（14.4 KB）
+- `proj/java/com/codeagent/local/ModelPlan.java`（19.5 KB）
+- `proj/java/com/codeagent/local/ModelPool.java`（19.2 KB）
+- `proj/java/com/codeagent/local/ModelProfile.java`（7.7 KB）
+- `proj/java/com/codeagent/local/MusicLocal.java`（11.3 KB）
+- `proj/java/com/codeagent/local/MusicSynth.java`（22.9 KB）
+- `proj/java/com/codeagent/local/NetDiag.java`（2.8 KB）
+- `proj/java/com/codeagent/local/NotifyWatcher.java`（4.6 KB）
+- `proj/java/com/codeagent/local/OfficialSites.java`（4.5 KB）
+- `proj/java/com/codeagent/local/PerfBench.java`（11.8 KB）
+- `proj/java/com/codeagent/local/Prefs.java`（30.1 KB）
+- `proj/java/com/codeagent/local/Prompt.java`（5.3 KB）
+- `proj/java/com/codeagent/local/Recorder.java`（10.5 KB）
+- `proj/java/com/codeagent/local/RemoteClient.java`（14.1 KB）
+- `proj/java/com/codeagent/local/Research.java`（129.3 KB）
+- `proj/java/com/codeagent/local/Sandbox.java`（41.6 KB）
+- `proj/java/com/codeagent/local/SelfCheck.java`（32.8 KB）
+- `proj/java/com/codeagent/local/SelfTest.java`（9.8 KB）
+- `proj/java/com/codeagent/local/SessionStore.java`（14.7 KB）
+- `proj/java/com/codeagent/local/SessionUi.java`（11.8 KB）
+- `proj/java/com/codeagent/local/SettingRule.java`（1.9 KB）
+- `proj/java/com/codeagent/local/SettingsAboutPage.java`（5.7 KB）
+- `proj/java/com/codeagent/local/SettingsAudioPage.java`（18.8 KB）
+- `proj/java/com/codeagent/local/SettingsBackupPage.java`（2.4 KB）
+- `proj/java/com/codeagent/local/SettingsCleanPage.java`（12.0 KB）
+- `proj/java/com/codeagent/local/SettingsEnvPage.java`（18.2 KB）
+- `proj/java/com/codeagent/local/SettingsHttpPage.java`（11.6 KB）
+- `proj/java/com/codeagent/local/SettingsImagePage.java`（24.8 KB）
+- `proj/java/com/codeagent/local/SettingsKbPage.java`（11.2 KB）
+- `proj/java/com/codeagent/local/SettingsLogPage.java`（14.3 KB）
+- `proj/java/com/codeagent/local/SettingsModelMgrPage.java`（38.2 KB）
+- `proj/java/com/codeagent/local/SettingsModelPage.java`（33.1 KB）
+- `proj/java/com/codeagent/local/SettingsSubPage.java`（19.1 KB）
+- `proj/java/com/codeagent/local/SettingsView.java`（53.0 KB）
+- `proj/java/com/codeagent/local/SettingsWebPage.java`（32.9 KB）
+- `proj/java/com/codeagent/local/ShareFileProvider.java`（2.9 KB）
+- `proj/java/com/codeagent/local/TaskService.java`（5.3 KB）
+- `proj/java/com/codeagent/local/TextKit.java`（18.8 KB）
+- `proj/java/com/codeagent/local/Tts.java`（7.1 KB）
+- `proj/java/com/codeagent/local/Tuning.java`（6.9 KB）
+- `proj/java/com/codeagent/local/UiKit.java`（7.7 KB）
+- `proj/java/com/codeagent/local/UpdateCheck.java`（11.6 KB）
+- `proj/java/com/codeagent/local/Util.java`（36.9 KB）
+- `proj/java/com/codeagent/local/WebLogin.java`（5.4 KB）
+- `proj/java/com/codeagent/local/WhisperEngine.java`（4.1 KB）
+- `proj/java/com/codeagent/local/WidgetBrief.java`（2.7 KB）
+- `proj/java/com/codeagent/local/Workspace.java`（6.9 KB）
+- `proj/java/com/codeagent/local/tool/DocText.java`（12.4 KB）
+- `proj/java/com/codeagent/local/tool/SafePath.java`（1.6 KB）
+- `proj/java/com/codeagent/local/tool/Tool.java`（1.6 KB）
+- `proj/java/com/codeagent/local/tool/ToolCatalog.java`（2.3 KB）
+- `proj/java/com/codeagent/local/tool/ToolCtx.java`（7.2 KB）
+- `proj/java/com/codeagent/local/tool/ToolDelete.java`（2.8 KB）
+- `proj/java/com/codeagent/local/tool/ToolDoc.java`（2.4 KB）
+- `proj/java/com/codeagent/local/tool/ToolEdit.java`（3.0 KB）
+- `proj/java/com/codeagent/local/tool/ToolEditMany.java`（4.4 KB）
+- `proj/java/com/codeagent/local/tool/ToolFind.java`（3.1 KB）
+- `proj/java/com/codeagent/local/tool/ToolGrep.java`（3.7 KB）
+- `proj/java/com/codeagent/local/tool/ToolImageEdit.java`（9.1 KB）
+- `proj/java/com/codeagent/local/tool/ToolMem.java`（1.6 KB）
+- `proj/java/com/codeagent/local/tool/ToolMove.java`（4.9 KB）
+- `proj/java/com/codeagent/local/tool/ToolMusicGen.java`（18.4 KB）
+- `proj/java/com/codeagent/local/tool/ToolSay.java`（5.9 KB）
+- `proj/java/com/codeagent/local/tool/ToolShot.java`（5.5 KB）
+- `proj/java/com/codeagent/local/tool/ToolStat.java`（4.3 KB）
+- `proj/java/com/codeagent/local/tool/ToolSubAgent.java`（4.5 KB）
+- `proj/java/com/codeagent/local/tool/ToolVideoGen.java`（12.9 KB）
+- `proj/java/com/codeagent/local/tool/ToolWeb.java`（9.3 KB）
+- `proj/java/com/codeagent/local/tool/Tools.java`（11.2 KB）
+- `proj/java/com/codeagent/local/tool/WebRender.java`（24.6 KB）
+- `proj/jni/CMakeLists.txt`（3.1 KB）
+- `proj/jni/chat_jinja.cpp`（3.8 KB）
+- `proj/jni/chat_jinja.h`（1.1 KB）
+- `proj/jni/llama_jni.cpp`（60.1 KB）
+- `proj/jni_audio/CMakeLists.txt`（1.2 KB）
+- `proj/jni_audio/whisper_jni.cpp`（6.1 KB）
+- `proj/res/drawable/app_icon.xml`（1.1 KB）
+- `proj/res/drawable/status_chip.xml`（0.3 KB）
+- `proj/res/layout/activity_main.xml`（3.5 KB）
+- `proj/res/layout/widget_main.xml`（2.1 KB）
+- `proj/res/values/colors.xml`（0.6 KB）
+- `proj/res/values/strings.xml`（0.3 KB）
+- `proj/res/values/styles.xml`（0.7 KB）
+- `proj/res/values/styles_nav.xml`（0.5 KB）
+- `proj/res/xml/widget_info.xml`（0.3 KB）
+- `tools/allnodes.py`（0.5 KB）
+- `tools/alpine_install.py`（3.5 KB）
+- `tools/apk-toolchain/build-apk.ps1`（4.2 KB）
+- `tools/audit_prefs.py`（2.2 KB）
+- `tools/audit_project.py`（3.1 KB）
+- `tools/build.py`（2.9 KB）
+- `tools/build_rootfs.py`（4.8 KB）
+- `tools/check_align.py`（0.8 KB）
+- `tools/dl.py`（1.5 KB）
+- `tools/dl_multi.py`（2.4 KB）
+- `tools/dl_vl.py`（2.3 KB）
+- `tools/edittext.py`（0.3 KB）
+- `tools/fetch_src.ps1`（1.9 KB）
+- `tools/focus_chat.ps1`（0.6 KB）
+- `tools/getui.py`（0.3 KB）
+- `tools/gguf_keys.py`（1.6 KB）
+- `tools/gguf_meta_probe.py`（4.9 KB）
+- `tools/gguf_tpl.py`（0.9 KB）
+- `tools/hf_config_probe.py`（2.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/NOTICE`（2.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/logging.properties`（2.7 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/management/jmxremote.access`（3.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/management/jmxremote.password.template`（5.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/management/management.properties`（14.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/net.properties`（7.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/java.policy`（2.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/java.security`（70.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/policy/README.txt`（2.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/policy/limited/default_US_export.policy`（0.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/policy/limited/default_local.policy`（0.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/policy/limited/exempt_local.policy`（0.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/policy/unlimited/default_US_export.policy`（0.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/security/policy/unlimited/default_local.policy`（0.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/conf/sound.properties`（1.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/classfile_constants.h`（21.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/jawt.h`（12.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/jdwpTransport.h`（8.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/jni.h`（73.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/jvmti.h`（82.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/jvmticmlr.h`（4.7 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/win32/bridge/AccessBridgeCallbacks.h`（5.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/win32/bridge/AccessBridgeCalls.h`（35.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/win32/bridge/AccessBridgePackages.h`（75.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/win32/jawt_md.h`（1.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/include/win32/jni_md.h`（1.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.compiler.jmod`（127.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.datatransfer.jmod`（57.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.instrument.jmod`（51.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.logging.jmod`（125.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.management.rmi.jmod`（99.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.naming.jmod`（475.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.prefs.jmod`（64.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.rmi.jmod`（285.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.scripting.jmod`（55.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.se.jmod`（9.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.security.sasl.jmod`（87.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.smartcardio.jmod`（68.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.sql.jmod`（81.7 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.sql.rowset.jmod`（221.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.transaction.xa.jmod`（11.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.attach.jmod`（49.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.crypto.cryptoki.jmod`（383.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.crypto.ec.jmod`（136.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.crypto.mscapi.jmod`（90.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.dynalink.jmod`（162.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.editpad.jmod`（14.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.httpserver.jmod`（116.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.incubator.foreign.jmod`（330.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.internal.ed.jmod`（14.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.internal.jvmstat.jmod`（96.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.internal.le.jmod`（497.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.internal.opt.jmod`（88.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.internal.vm.ci.jmod`（443.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.internal.vm.compiler.jmod`（9.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.internal.vm.compiler.management.jmod`（9.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jartool.jmod`（268.7 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jcmd.jmod`（176.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jconsole.jmod`（475.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jdwp.agent.jmod`（141.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jlink.jmod`（425.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jsobject.jmod`（10.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jstatd.jmod`（44.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.management.agent.jmod`（107.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.management.jfr.jmod`（60.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.management.jmod`（79.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.naming.dns.jmod`（68.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.naming.rmi.jmod`（30.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.net.jmod`（40.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.nio.mapmode.jmod`（10.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.random.jmod`（28.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.sctp.jmod`（30.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.security.auth.jmod`（86.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.security.jgss.jmod`（32.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.unsupported.desktop.jmod`（21.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.unsupported.jmod`（24.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.xml.dom.jmod`（48.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.zipfs.jmod`（110.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/ADDITIONAL_LICENSE_INFO`（2.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/ASSEMBLY_EXCEPTION`（1.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/LICENSE`（18.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/aes.md`（1.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/asm.md`（1.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/c-libutl.md`（1.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/cldr.md`（8.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/icu.md`（10.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/public_suffix.md`（17.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/siphash.md`（8.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/unicode.md`（2.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/wepoll.md`（1.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.base/zlib.md`（1.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.compiler/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.compiler/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.compiler/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.datatransfer/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.datatransfer/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.datatransfer/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/colorimaging.md`（0.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/freetype.md`（29.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/giflib.md`（1.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/harfbuzz.md`（3.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/jpeg.md`（3.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/lcms.md`（2.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/libpng.md`（7.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.desktop/mesa3d.md`（5.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.instrument/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.instrument/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.instrument/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.logging/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.logging/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.logging/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.management.rmi/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.management.rmi/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.management.rmi/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.management/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.management/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.management/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.naming/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.naming/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.naming/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.net.http/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.net.http/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.net.http/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.prefs/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.prefs/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.prefs/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.rmi/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.rmi/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.rmi/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.scripting/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.scripting/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.scripting/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.se/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.se/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.se/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.security.jgss/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.security.jgss/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.security.jgss/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.security.sasl/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.security.sasl/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.security.sasl/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.smartcardio/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.smartcardio/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.smartcardio/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.sql.rowset/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.sql.rowset/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.sql.rowset/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.sql/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.sql/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.sql/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.transaction.xa/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.transaction.xa/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.transaction.xa/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml.crypto/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml.crypto/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml.crypto/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml.crypto/santuario.md`（11.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/bcel.md`（10.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/dom.md`（3.7 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/jcup.md`（1.4 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/xalan.md`（13.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/java.xml/xerces.md`（11.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.accessibility/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.accessibility/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.accessibility/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.attach/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.attach/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.attach/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.charsets/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.charsets/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.charsets/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.compiler/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.compiler/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.compiler/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.cryptoki/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.cryptoki/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.cryptoki/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.cryptoki/pkcs11cryptotoken.md`（4.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.cryptoki/pkcs11wrapper.md`（2.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.ec/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.ec/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.ec/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.mscapi/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.mscapi/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.crypto.mscapi/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.dynalink/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.dynalink/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.dynalink/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.dynalink/dynalink.md`（1.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.editpad/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.editpad/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.editpad/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.hotspot.agent/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.hotspot.agent/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.hotspot.agent/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.httpserver/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.httpserver/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.httpserver/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.incubator.foreign/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.incubator.foreign/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.incubator.foreign/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.incubator.vector/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.incubator.vector/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.incubator.vector/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.ed/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.ed/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.ed/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.jvmstat/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.jvmstat/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.jvmstat/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.le/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.le/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.le/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.le/jline.md`（1.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.opt/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.opt/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.opt/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.opt/jopt-simple.md`（1.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.ci/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.ci/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.ci/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.compiler.management/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.compiler.management/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.compiler.management/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.compiler/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.compiler/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.internal.vm.compiler/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jartool/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jartool/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jartool/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.javadoc/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.javadoc/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.javadoc/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.javadoc/jquery.md`（1.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.javadoc/jqueryUI.md`（1.8 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jcmd/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jcmd/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jcmd/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jconsole/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jconsole/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jconsole/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdeps/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdeps/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdeps/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdi/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdi/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdi/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdwp.agent/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdwp.agent/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jdwp.agent/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jfr/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jfr/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jfr/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jlink/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jlink/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jlink/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jpackage/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jpackage/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jpackage/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jshell/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jshell/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jshell/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jsobject/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jsobject/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jsobject/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jstatd/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jstatd/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.jstatd/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.localedata/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.localedata/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.localedata/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.localedata/cldr.md`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.localedata/thaidict.md`（1.3 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management.agent/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management.agent/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management.agent/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management.jfr/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management.jfr/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management.jfr/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.management/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.naming.dns/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.naming.dns/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.naming.dns/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.naming.rmi/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.naming.rmi/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.naming.rmi/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.net/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.net/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.net/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.nio.mapmode/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.nio.mapmode/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.nio.mapmode/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.random/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.random/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.random/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.sctp/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.sctp/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.sctp/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.security.auth/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.security.auth/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.security.auth/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.security.jgss/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.security.jgss/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.security.jgss/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.unsupported.desktop/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.unsupported.desktop/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.unsupported.desktop/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.unsupported/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.unsupported/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.unsupported/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.xml.dom/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.xml.dom/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.xml.dom/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.zipfs/ADDITIONAL_LICENSE_INFO`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.zipfs/ASSEMBLY_EXCEPTION`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/legal/jdk.zipfs/LICENSE`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/classlist`（71.2 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/fontconfig.bfc`（4.5 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/fontconfig.properties.src`（12.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/jfr/default.jfc`（35.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/jfr/profile.jfc`（35.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/jvm.cfg`（0.0 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/psfont.properties.ja`（3.7 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/psfontj2d.properties`（11.1 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/security/blocked.certs`（5.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/security/cacerts`（133.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/security/default.policy`（10.7 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/security/public_suffix_list.dat`（223.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/tzdb.dat`（101.6 KB）
+- `tools/jdk/jdk-17.0.21.1+2/lib/tzmappings`（15.9 KB）
+- `tools/jdk/jdk-17.0.21.1+2/release`（1.6 KB）
+- `tools/lsapk.py`（0.2 KB）
+- `tools/make_test_img.ps1`（1.0 KB）
+- `tools/mk_idle_prefs.ps1`（0.8 KB）
+- `tools/mksrc.py`（0.4 KB）
+- `tools/nodes.py`（0.5 KB）
+- `tools/pack_apk.py`（8.9 KB）
+- `tools/par_test.py`（1.2 KB）
+- `tools/patch_browser.py`（1.7 KB）
+- `tools/po_keys.py`（0.4 KB）
+- `tools/probe.py`（0.9 KB）
+- `tools/probe.sh`（0.5 KB）
+- `tools/probe2.sh`（0.6 KB）
+- `tools/probe3.sh`（0.6 KB）
+- `tools/probe4.sh`（0.6 KB）
+- `tools/probe5.sh`（0.6 KB）
+- `tools/probe_models.py`（1.0 KB）
+- `tools/probe_node.sh`（0.5 KB）
+- `tools/probe_so.py`（1.1 KB）
+- `tools/push_android_src.py`（5.2 KB）
+- `tools/push_audio_models.ps1`（1.7 KB）
+- `tools/push_full_src.py`（9.7 KB）
+- `tools/push_prefs.ps1`（1.3 KB）
+- `tools/replay_settings.py`（2.4 KB）
+- `tools/say.ps1`（1.1 KB）
+- `tools/sendbounds.py`（0.4 KB）
+- `tools/set_http_prefs.ps1`（1.4 KB）
+- `tools/shrink.ps1`（0.5 KB）
+- `tools/tap_text.py`（1.2 KB）
+- `tools/tar_probe.py`（0.7 KB）
+- `tools/tar_probe2.py`（0.7 KB）
+- `tools/toolchain_paths.py`（3.8 KB）
+- `tools/uidump.py`（0.7 KB）
+- `架构改造台账-0.5.39.md`（6.7 KB）
+
+## 未推送及原因（164 项）
+
+- `pc/assets/icon.ico` — binary ext .ico
+- `pc/assets/icon.png` — binary ext .png
+- `pc/assets/monaco/vs/assets/ts.worker-UVPVlqGu.js` — too large 6.7 MB
+- `pc/proj/assets/alpine.tar.gz` — binary ext .gz
+- `proj/assets/alpine-x86_64.tar.gz` — binary ext .gz
+- `proj/assets/alpine.tar.gz` — binary ext .gz
+- `tools/jadx.zip` — binary ext .zip
+- `tools/jdk/jdk-17.0.21.1+2/bin/WinFallbackLookup.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-console-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-console-l1-2-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-datetime-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-debug-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-errorhandling-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-fibers-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-fibers-l1-1-1.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-file-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-file-l1-2-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-file-l2-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-handle-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-heap-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-interlocked-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-kernel32-legacy-l1-1-1.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-libraryloader-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-localization-l1-2-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-memory-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-namedpipe-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-processenvironment-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-processthreads-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-processthreads-l1-1-1.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-profile-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-rtlsupport-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-string-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-synch-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-synch-l1-2-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-sysinfo-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-sysinfo-l1-2-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-timezone-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-core-util-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-conio-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-convert-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-environment-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-filesystem-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-heap-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-locale-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-math-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-multibyte-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-private-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-process-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-runtime-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-stdio-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-string-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-time-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/api-ms-win-crt-utility-l1-1-0.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/attach.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/awt.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/dt_shmem.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/dt_socket.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/extnet.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/fontmanager.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/freetype.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/instrument.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/j2gss.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/j2pcsc.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/j2pkcs11.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jaas.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jabswitch.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jaccessinspector.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jaccesswalker.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jar.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jarsigner.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/java.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/java.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/javaaccessbridge.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/javac.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/javadoc.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/javajpeg.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/javap.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/javaw.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jawt.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jcmd.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jconsole.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jdb.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jdeprscan.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jdeps.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jdwp.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jfr.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jhsdb.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jimage.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jimage.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jinfo.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jli.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jlink.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jmap.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jmod.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jpackage.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jpackage.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jps.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jrunscript.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jshell.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jsound.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/jstack.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jstat.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jstatd.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/jsvml.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/keytool.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/kinit.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/klist.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/ktab.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/lcms.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/le.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/management.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/management_agent.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/management_ext.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/mlib_image.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/msvcp140.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/net.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/nio.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/prefs.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/rmi.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/rmiregistry.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/saproc.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/serialver.exe` — binary ext .exe
+- `tools/jdk/jdk-17.0.21.1+2/bin/server/classes.jsa` — unknown ext .jsa (12517376 B)
+- `tools/jdk/jdk-17.0.21.1+2/bin/server/classes_nocoops.jsa` — unknown ext .jsa (12517376 B)
+- `tools/jdk/jdk-17.0.21.1+2/bin/server/jvm.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/splashscreen.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/sspi_bridge.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/sunmscapi.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/ucrtbase.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/vcruntime140.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/vcruntime140_1.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/verify.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/w2k_lsa_auth.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/windowsaccessbridge-64.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/bin/zip.dll` — binary ext .dll
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.base.jmod` — unknown ext .jmod (20102318 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.desktop.jmod` — unknown ext .jmod (12540246 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.management.jmod` — unknown ext .jmod (912839 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.net.http.jmod` — unknown ext .jmod (782908 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.security.jgss.jmod` — unknown ext .jmod (732323 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.xml.crypto.jmod` — unknown ext .jmod (706479 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/java.xml.jmod` — unknown ext .jmod (5236956 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.accessibility.jmod` — unknown ext .jmod (556543 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.charsets.jmod` — unknown ext .jmod (1357113 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.compiler.jmod` — unknown ext .jmod (9254704 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.hotspot.agent.jmod` — unknown ext .jmod (2291802 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.incubator.vector.jmod` — unknown ext .jmod (1090648 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.javadoc.jmod` — unknown ext .jmod (1382349 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jdeps.jmod` — unknown ext .jmod (769515 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jdi.jmod` — unknown ext .jmod (889689 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jfr.jmod` — unknown ext .jmod (656276 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jpackage.jmod` — unknown ext .jmod (1045282 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.jshell.jmod` — unknown ext .jmod (690142 B)
+- `tools/jdk/jdk-17.0.21.1+2/jmods/jdk.localedata.jmod` — unknown ext .jmod (10257138 B)
+- `tools/jdk/jdk-17.0.21.1+2/lib/ct.sym` — unknown ext .sym (8301490 B)
+- `tools/jdk/jdk-17.0.21.1+2/lib/jawt.lib` — binary ext .lib
+- `tools/jdk/jdk-17.0.21.1+2/lib/jrt-fs.jar` — binary ext .jar
+- `tools/jdk/jdk-17.0.21.1+2/lib/jvm.lib` — binary ext .lib
+- `tools/jdk/jdk-17.0.21.1+2/lib/modules` — too large 123.0 MB
+- `tools/jdk/jdk-17.0.21.1+2/lib/src.zip` — binary ext .zip
+- `tools/lightsearch/lightsearch.exe` — binary ext .exe
+- `tools/ninja-win.zip` — binary ext .zip
+- `tools/ninja/ninja.exe` — binary ext .exe
+- `tools/rhino.jar` — binary ext .jar
+
+## 第三方引擎（不镜像，按上游取）
+
+- `src/llamacpp/llama.cpp-1.2.0` → 上游 llama.cpp，本项目只保留 JNI 胶水 `proj/jni/`
+- `src/sd` → stable-diffusion.cpp
+- `src/whisper.cpp-master` → whisper.cpp
+- `src/kleidiai-v1.32.0` → Arm KleidiAI
+- `src/build-android`、`src/ggmltmp` → 构建中间产物，可重新生成
