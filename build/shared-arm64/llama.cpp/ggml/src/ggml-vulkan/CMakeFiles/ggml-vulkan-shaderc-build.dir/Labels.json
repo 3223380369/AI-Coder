@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/CMakeFiles/ggml-vulkan-shaderc-build"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/CMakeFiles/ggml-vulkan-shaderc-build.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/CMakeFiles/ggml-vulkan-shaderc-build-complete.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-build.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-configure.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-download.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-install.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-mkdir.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-patch.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-toolchain.rule"
+		},
+		{
+			"file" : "D:/codeagent/build/shared-arm64/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-shaderc-build-prefix/src/ggml-vulkan-shaderc-build-stamp/ggml-vulkan-shaderc-build-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"ggml-vulkan-shaderc-build"
+		],
+		"name" : "ggml-vulkan-shaderc-build"
+	}
+}
