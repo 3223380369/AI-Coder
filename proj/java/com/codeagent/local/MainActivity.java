@@ -657,6 +657,10 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
 
                     String mp = prefs.modelPath();
                     boolean mpOk = exists(mp);
+                    // 点「对话」这行走哪一页：没设主模型但本机已经有候选时，直接去「模型文件管理」——
+                    // 那里每个文件都有一颗「设为主模型」，一按就生效；去「模型与推理」还得再过一道
+                    // 系统文件选择器自己翻目录，对「已经在手机里」的情况是白走一趟。
+                    int chatPage = 1;
                     if (!prefs.isLocal()) {
                         rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
                                 "当前走云端 API · " + prefs.str(Prefs.K_RMODEL, "deepseek-chat"), "1"});
@@ -694,6 +698,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                                 chatTxt = "检测到 " + n + " 个可用对话模型（最大 " + bestName + " · "
                                         + Util.humanSize(maxB) + "）· 点进来选一个就能用";
                                 chatOk = 1;
+                                chatPage = 12;
                             } else {
                                 chatTxt = "缺主模型 · 点进来选一个 GGUF";
                                 chatOk = 0;
@@ -702,7 +707,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                         rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
                                 chatTxt, String.valueOf(chatOk)});
                     }
-                    acts.add(page(1));
+                    acts.add(page(chatPage));
 
                     // 视觉这行必须说真话：2026-12-30 实测发现，旧写法只看 prefs 里 K_MMPROJ 有没有值、
                     // 文件在不在，于是「填了 4B 的 mmproj 配 2B 主模型」「path 被守卫判成不配套而清空」
