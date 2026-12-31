@@ -96,6 +96,91 @@ public class ImageLocal {
         return "";
     }
 
+    /**
+     * 中文提示词 → 英文画面词。CLIP 的词表里没有汉字，中文进去等于噪声，
+     * 出图就是一屏扭曲的假字（实测过）。这里按常见画面词逐条替换：
+     * 长词优先（「海边落日」先于「海边」「落日」），替换不掉的中文和口语动词直接去掉，
+     * 最后只留 ASCII 字母、数字和逗号——宁可少几个词，也不能让汉字进 CLIP。
+     */
+    public static String promptToEnglish(String zh) {
+        if (zh == null) return "";
+        String s = zh.trim();
+        if (s.length() == 0) return "";
+        // 长词在前，保证「晨雾」不会被「雾」先吃掉
+        String[][] dict = {
+                {"摄影作品", "photograph"}, {"写实照片", "realistic photo"}, {"高清", "high resolution"},
+                {"超清", "ultra detailed"}, {"细节丰富", "highly detailed"}, {"暗色调", "dark tone"},
+                {"水彩画", "watercolor painting"}, {"油画", "oil painting"}, {"插画", "illustration"},
+                {"动漫风", "anime style"}, {"赛博朋克", "cyberpunk"}, {"中国风", "chinese style"},
+                {"水墨", "ink wash"}, {"素描", "pencil sketch"}, {"3d渲染", "3d render"},
+                {"橘猫", "orange tabby cat"}, {"窗台", "windowsill"}, {"暖光", "warm light"},
+                {"沙发", "sofa"}, {"桌子", "table"}, {"窗户", "window"}, {"桥", "bridge"},
+                {"小船", "small boat"}, {"烟花", "fireworks"}, {"灯笼", "lantern"},
+                {"天空", "sky"}, {"云朵", "clouds"}, {"雨伞", "umbrella"}, {"花瓣", "petals"},
+                {"森林晨雾", "forest in morning mist"}, {"晨雾", "morning mist"}, {"雾气", "mist"},
+                {"森林", "forest"}, {"树林", "woods"}, {"松林", "pine forest"}, {"竹林", "bamboo forest"},
+                {"海边落日", "sunset over the sea"}, {"海边日落", "sunset over the sea"},
+                {"落日", "sunset"}, {"日落", "sunset"}, {"日出", "sunrise"}, {"夕阳", "golden hour"},
+                {"海边", "seaside"}, {"海滩", "beach"}, {"沙滩", "sandy beach"}, {"大海", "ocean"},
+                {"海浪", "waves"}, {"湖泊", "lake"}, {"河流", "river"}, {"小溪", "stream"},
+                {"瀑布", "waterfall"}, {"雪山", "snow mountain"}, {"山峰", "mountain peak"},
+                {"山脉", "mountains"}, {"草原", "grassland"}, {"沙漠", "desert"}, {"田野", "field"},
+                {"田园", "pastoral countryside"}, {"乡村", "countryside"}, {"城市夜景", "city night view"},
+                {"城市", "city"}, {"夜景", "night view"}, {"街道", "street"}, {"古镇", "ancient town"},
+                {"建筑", "architecture"}, {"室内", "indoor"}, {"房间", "room"}, {"厨房", "kitchen"},
+                {"咖啡", "coffee"}, {"花朵", "flowers"}, {"玫瑰", "rose"}, {"樱花", "cherry blossom"},
+                {"草地", "grass"}, {"树叶", "leaves"}, {"秋天", "autumn"}, {"春天", "spring"},
+                {"冬天", "winter"}, {"夏天", "summer"}, {"雪景", "snow scene"}, {"下雪", "snowing"},
+                {"下雨", "rainy"}, {"晴天", "sunny day"}, {"星空", "starry sky"}, {"银河", "milky way"},
+                {"月亮", "moon"}, {"阳光", "sunlight"}, {"黄昏", "dusk"}, {"清晨", "early morning"},
+                {"猫", "cat"}, {"小猫", "kitten"}, {"狗", "dog"}, {"小狗", "puppy"}, {"兔子", "rabbit"},
+                {"鸟", "bird"}, {"老虎", "tiger"}, {"狮子", "lion"}, {"大象", "elephant"},
+                {"熊猫", "panda"}, {"狐狸", "fox"}, {"马", "horse"}, {"鱼", "fish"}, {"蝴蝶", "butterfly"},
+                {"女孩", "girl"}, {"男孩", "boy"}, {"女人", "woman"}, {"男人", "man"}, {"老人", "elderly person"},
+                {"孩子", "child"}, {"人物", "portrait of a person"}, {"肖像", "portrait"},
+                {"机器人", "robot"}, {"飞船", "spaceship"}, {"宇宙", "outer space"}, {"未来", "futuristic"},
+                {"汽车", "car"}, {"摩托车", "motorcycle"}, {"火车", "train"}, {"飞机", "airplane"},
+                {"咖啡杯", "coffee cup"}, {"一本书", "a book"}, {"花束", "bouquet"},
+                {"苹果", "apple"}, {"红苹果", "red apple"}, {"蛋糕", "cake"}, {"面包", "bread"},
+                {"生成", ""}, {"帮我", ""}, {"给我", ""}, {"画一", ""}, {"画个", ""}, {"绘制", ""},
+                {"一张", ""}, {"一幅", ""}, {"一个", ""}, {"图片", ""}, {"照片", ""}, {"图像", ""},
+                {"的", " "}, {"请", ""}, {"想要", ""}, {"来", ""}, {"看看", ""}
+        };
+        String low = s.toLowerCase(Locale.US);
+        // 分两遍：先把两字以上的词换掉，再换单字。
+        // 否则「熊猫」会先被单字的「猫」吃掉，变成 cat（这个坑实测踩过）。
+        for (int pass = 0; pass < 2; pass++) {
+            for (String[] kv : dict) {
+                boolean single = kv[0].length() == 1;
+                if ((pass == 0) == single) continue;
+                if (low.contains(kv[0])) low = low.replace(kv[0], " " + kv[1] + " ");
+            }
+        }
+        // 剩下没被词典覆盖的汉字、全角标点、emoji 一律丢掉，别让它们进 CLIP。
+        // 这里手写逐字符过滤，不用带 unicode 转义的正则——源码里那种写法会被预处理器吃掉。
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < low.length(); i++) {
+            char c = low.charAt(i);
+            boolean keep = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || c == ',' || c == ' ' || c == '-';
+            sb.append(keep ? c : ' ');
+        }
+        String out = sb.toString().replaceAll("\\s+", " ").trim();
+        out = out.replaceAll("(^\\s*,+)|(,+\\s*$)", "").replaceAll("(,\\s*){2,}", ", ").trim();
+        if (!out.matches(".*[a-z].*")) return "";
+        return out;
+    }
+
+    /** 有没有汉字。用来决定要不要先转英文。 */
+    public static boolean hasCjk(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '\u4e00' && c <= '\u9fff') return true;
+        }
+        return false;
+    }
+
     public static boolean available(Prefs p) {
         // 以前这里只判「有二进制 + 有模型」，不看系统版本，和 ready() 两套口径：
         // 界面上写着可用、点下去才因为安卓版本低失败。现在统一走 ready()。
@@ -182,6 +267,22 @@ public class ImageLocal {
             r.error = "提示词是空的";
             return r;
         }
+        // sd-v1.5 / SDXL 的文本编码器（CLIP）只认英文词表：直接喂中文，扩散出来的是一团乱码。
+        // 实测同一台机器、同样 384×384 / 20 步，英文「a small red apple…」出的是写实苹果，
+        // 中文「生成一张森林晨雾的图片」出来是一屏扭曲的假字。所以这里先做中→英转换。
+        String ptSd = pt;
+        if (hasCjk(pt)) {
+            ptSd = promptToEnglish(pt);
+            if (ptSd.length() == 0) {
+                ptSd = "a beautiful detailed scene, natural light, high quality";
+                r.note = "这个扩散模型的文本编码器只认英文，中文没法直接转成画面词，"
+                        + "这次按「一张细节丰富的场景照」泛化出图。想要精准画面，请用英文描述"
+                        + "（例如 forest in morning mist），或换成 Qwen-Image 这类自带中文文本编码器的模型。";
+            } else {
+                r.note = "提示词已按词典转成英文再喂扩散模型（CLIP 不认中文）：" + ptSd;
+            }
+            App.append("debug_pipeline.txt", "[出图] 中文提示词转英文：" + ptSd);
+        }
         int w = align(p.i("image_w", defaultSize()), 512);
         int h = align(p.i("image_h", defaultSize()), 512);
         int steps = Math.max(1, p.i("image_local_steps", 20));
@@ -229,7 +330,7 @@ public class ImageLocal {
             cmd.add(vae);
         }
         cmd.add("--prompt");
-        cmd.add(pt);
+        cmd.add(ptSd);
         if (neg.length() > 0) {
             cmd.add("--negative-prompt");
             cmd.add(neg);
@@ -328,7 +429,10 @@ public class ImageLocal {
             // 出图结果除了留在工作区，再往 Download/AI码匠 放一份：手机文件管理器、相册直接能看到，
             // 不用再进 App 的私有目录里翻。
             String pub = Util.exportPublic(out);
-            if (pub.length() > 0) r.note = "已另存到 " + pub;
+            String keep = r.note == null ? "" : r.note.trim();
+            if (pub.length() > 0) {
+                r.note = (keep.length() > 0 ? keep + "\n" : "") + "已另存到 " + pub;
+            }
             return r;
         } catch (Throwable e) {
             if (proc != null) {
