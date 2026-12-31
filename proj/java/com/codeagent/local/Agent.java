@@ -92,6 +92,9 @@ public class Agent {
     /** 本轮盘外真跑产物的落地方位（如 Music/AI码匠/xxx.wav）。模型忘记转述时由界面补一行。 */
     private String artifactPath = "";
 
+    /** 本轮程序取回的实时事实原文（日期/金价/汇率/天气）。模型说不全时用它兜底直答。 */
+    private String factText = "";
+
     private volatile Listener listener;
     private volatile boolean busy = false;
     private volatile boolean stopRequested = false;
@@ -866,6 +869,63 @@ public class Agent {
                 + "（文件管理器里能直接看到，系统相册/音乐 App 也会自动收录）";
     }
 
+    /**
+     * 程序取回的实时事实（日期/金价/汇率/天气）本身就能直接回答。
+     * 0.8B 级模型经常只吐一句「深圳黄金现货价格，2026 年 12 月 31 日」就结束，
+     * 或者在依据里自己编换算（「×6.6621=23665.98 美元/盎司，再除以 31 天」）。
+     * 这里把程序取到的原话拼成结论，模型的话只作补充，用户至少拿得到真数字。
+     */
+    private String factAnswer() {
+        String t = factText == null ? "" : factText;
+        if (t.length() == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String ln : t.split("\n")) {
+            String s = ln.trim();
+            if (s.length() == 0) continue;
+            if (s.startsWith("现在：")) {
+                sb.append("今天是 ").append(s.substring(3).trim()).append('\n');
+            } else if (s.indexOf("美元/盎司") >= 0 || s.indexOf("元/克") >= 0
+                    || s.indexOf("折合") >= 0 || s.indexOf("兑") >= 0
+                    || s.indexOf("气温") >= 0 || s.indexOf("℃") >= 0) {
+                sb.append(s).append('\n');
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    /**
+     * 实时数字类问题里，小模型最爱自己补换算算式并算错（「3553.36 美元/盎司 × 6.6621
+     * = 23690.58 美元/盎司，再除以 31 天（约 20 个月）」）。单位都不对，还凭空多出数字。
+     * 这类句子整句删掉，结论和程序给的数字保留，免得用户以为价格算错了。
+     */
+    private String stripFabricatedMath(String text) {
+        String t = text == null ? "" : text;
+        if (t.length() == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String ln : t.split("\n")) {
+            String s = ln.trim();
+            boolean math = s.indexOf('×') >= 0 || s.indexOf('÷') >= 0
+                    || s.indexOf("乘以") >= 0 || s.indexOf("除以") >= 0 && s.indexOf("=") >= 0;
+            boolean money = s.indexOf("美元") >= 0 || s.indexOf("盎司") >= 0
+                    || s.indexOf("元/克") >= 0 || s.indexOf("汇率") >= 0;
+            if (math && money) continue;
+            sb.append(ln).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    /** 答案里已经有真数字就不重复拼；否则把程序直答放在最前面。 */
+    private String withFactAnswer(String text) {
+        if (!factsInjected) return text;
+        String fa = factAnswer();
+        if (fa.length() == 0) return text;
+        String t = text == null ? "" : text;
+        boolean hasNum = t.indexOf("元/克") >= 0 || t.indexOf("美元/盎司") >= 0
+                || t.indexOf("℃") >= 0 || t.indexOf("汇率") >= 0;
+        if (hasNum) return t;
+        return fa + "\n\n" + t;
+    }
+
     private void loop() {
         int steps = Math.max(1, prefs.maxSteps());
         String lastCmd = "";
@@ -878,11 +938,13 @@ public class Agent {
         boolean forceAnswer = false;
         boolean echoed = false;
         boolean garbageRetry = false;
+        boolean shortRetry = false;
         int emptyRetry = 0;
         boolean wrappingUp = false;
         // 用户这轮要一段音乐、手机里也有真模型：先真跑，模型只负责如实转述
         preRan.clear();
         artifactPath = "";
+        factText = "";
         musicPreRun();
         // 用户这轮要一张图、手机里也能跑本地扩散：同样先真跑，别让模型只说一句「我来生成」
         imagePreRun();
@@ -1074,7 +1136,31 @@ public class Agent {
                     history.add(new Msg("tool", res));
                     continue;
                 }
+                // 回答过短（一个标题、一句话就断）不能让用户看到：要求重写一次完整答案。
+                // 实测「今天几号，深圳金价多少」这轮模型只吐了 41 字「深圳黄金现货价格，2026 年 12 月 31 日」
+                // 就直接 EOS，界面停在一行标题上，用户以为卡死/被截断。事实轮与研究轮最容易这样。
+                // 阈值默认 60 字；「short_answer_min」只是用来做 A/B 验证这条兜底真的生效（设 200 就能强制触发）。
+                int shortLimit = Math.max(20, prefs.i("short_answer_min", 60));
+                if (!shortRetry && !forceAnswer && answer.trim().length() < shortLimit
+                        && (factsInjected || !evidence.isEmpty() || needsFacts(lastUserText()))
+                        && answer.indexOf("```") < 0) {
+                    shortRetry = true;
+                    if (listener != null) {
+                        listener.onAssistantDrop();
+                        listener.onNote("回答只有 " + answer.trim().length() + " 字，要求重写完整答案");
+                    }
+                    addAssistantMsg(answer);
+                    history.add(new Msg("tool", "【回答太短】你上一句只写了 " + answer.trim().length()
+                            + " 个字就结束了，用户看到的是一句话断掉，等于没回答。"
+                            + "现在重写一份能直接看的完整回答：禁止输出任何指令（不要 <<…>>，也不要 [RESEARCH: …]）；"
+                            + "用户问了几件事就分几点逐条答；关于金额、价格、金价这类数字，"
+                            + "程序取回来的材料里没有就明确写「检索材料里没有这一项，需要换来源再查」，"
+                            + "绝对不要凭记忆补一个数字；整体不少于 80 字。"));
+                    continue;
+                }
                 String finalText = Research.verify(answer, evidence);
+                if (factsInjected) finalText = stripFabricatedMath(finalText);
+                finalText = withFactAnswer(finalText);
                 finalText = withArtifactNote(finalText);
                 String auto = autoRunIfAsked(answer, lastUserText());
                 if (auto != null) finalText = finalText + "\n\n" + auto;
@@ -2016,6 +2102,7 @@ public class Agent {
             }
             App.append("debug_pipeline.txt", "[事实预取] " + factBlock.length() + " 字已注入本轮提示");
             factsInjected = true;
+            factText = factBlock;
             Listener ln0 = listener;
             if (ln0 != null) ln0.onNote("这一轮的数字已经查回来了，正在用中文整理");
         }
