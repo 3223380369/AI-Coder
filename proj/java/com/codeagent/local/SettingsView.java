@@ -37,6 +37,9 @@ public class SettingsView extends LinearLayout {
 
         void pickMmprojFile();
 
+        /** 选翻译专用模型（独立槽位，不顶替主模型）。 */
+        void pickTranslateModel();
+
         void downloadModel(String url, String fileName);
 
         /**
@@ -1047,6 +1050,11 @@ public class SettingsView extends LinearLayout {
                 @Override
                 public void pickMmprojFile() {
                     if (host != null) host.pickMmprojFile();
+                }
+
+                @Override
+                public void pickTranslateModel() {
+                    if (host != null) host.pickTranslateModel();
                 }
 
                 @Override

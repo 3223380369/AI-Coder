@@ -41,6 +41,8 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
 
     private static final int REQ_GGUF = 2001;
     private static final int REQ_MMPROJ = 2002;
+    /** 选翻译专用模型（独立槽位，和主模型互不顶替）。 */
+    private static final int REQ_TRANS = 2003;
     private static final int REQ_ATTACH = 2003;
     private static final int REQ_ASR = 2004;
     private static final int REQ_AUDIO_MP = 2005;
@@ -660,6 +662,21 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                     // 点「对话」这行走哪一页：没设主模型但本机已经有候选时，直接去「模型文件管理」——
                     // 那里每个文件都有一颗「设为主模型」，一按就生效；去「模型与推理」还得再过一道
                     // 系统文件选择器自己翻目录，对「已经在手机里」的情况是白走一趟。
+                    // 没给「所有文件访问权限」时（Android 11+ 分区存储），公共目录的枚举被系统挡掉：
+                    // Download / Documents 里的模型一个都列不出来，出图/音乐/whisper/向量会一起显示
+                    // 「缺模型」，用户看着就像检测坏了。这行把真实原因摆到最前面，并直接给授权入口。
+                    boolean canPubTop;
+                    try {
+                        canPubTop = ModelDir.canUseDl(MainActivity.this);
+                    } catch (Throwable t) {
+                        canPubTop = false;
+                    }
+                    if (!canPubTop) {
+                        rows.add(new String[]{"🔒", "文件访问权限",
+                                "没给「所有文件访问权限」：Download / Documents 里的模型一律扫不到，"
+                                        + "自己下载、自己拷进来的模型都认不出来 · 点这行去授权，回来重扫", "0"});
+                        acts.add(page(12));
+                    }
                     int chatPage = 1;
                     if (!prefs.isLocal()) {
                         rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
@@ -675,12 +692,25 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                         }
                         String chatTxt;
                         int chatOk = 1;
+                        boolean canPub;
+                        try {
+                            canPub = ModelDir.canUseDl(MainActivity.this);
+                        } catch (Throwable t) {
+                            canPub = false;
+                        }
                         if (mpBad != null) {
                             chatTxt = "主模型槽位被「" + mpBad + "」占了（" + new java.io.File(mp).getName()
                                     + "）· 它不是对话模型，点进去重设主模型";
                             chatOk = 0;
                         } else if (mpOk) {
                             chatTxt = "已就绪 · " + new java.io.File(mp).getName();
+                        } else if (mp.length() > 0 && !canPub) {
+                            // 设了主模型却读不到：九成是「所有文件访问权限」被关了（Android 11+ 分区存储）。
+                            // 这时写「缺主模型 · 点进来选一个」就是假话——文件就在手机上，是读不到。
+                            chatTxt = "主模型已设置但读不到（缺「所有文件访问权限」）："
+                                    + new java.io.File(mp).getName()
+                                    + " · 去「模型文件管理」顶部授权后重扫";
+                            chatOk = 0;
                         } else {
                             // 主模型没设，但手机里可能早就躺着能用的对话模型（自己拷进来、网盘/微信存的都算）。
                             // 以前这里只写「缺主模型」，文件明明在手机上，检测等于白做。
@@ -793,11 +823,26 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                             asrTxt, asrOk ? "1" : "0"});
                     acts.add(page(3));
 
+                    // 翻译：以前只是主模型上的一个用法，没有自己的槽位，能力卡上也看不见它。
+                    // 现在按真实绑定现算：绑了专用小模型就说文件名，没绑就如实说「借用主模型」。
+                    java.io.File trF = TransLocal.model(prefs);
+                    rows.add(new String[]{"🌐", "翻译（输入框「译」）",
+                            trF != null
+                                    ? "已绑定专用模型 · " + trF.getName() + "（" + Util.humanSize(trF.length())
+                                    + "）· 译完释放，不顶替主模型"
+                                    : "未单独绑定 · 这次翻译借用主模型（" + (mpOk ? new java.io.File(mp).getName() : "未选")
+                                    + "）· 点进来给翻译配个专用小模型",
+                            (trF != null || mpOk) ? "1" : "0"});
+                    acts.add(page(1));
+
                     // 向量模型同理：prefs 没填不代表没有——Embed 会自动在 models 目录里按家族名找。
                     String em = prefs.str(Prefs.K_EMBED_MODEL, "");
-                    boolean emOk = exists(em) || hasEmbedModel();
+                    java.io.File emFound = exists(em) ? new java.io.File(em) : embedModelFound();
+                    boolean emOk = emFound != null;
                     rows.add(new String[]{"🧩", "向量检索 / 知识库",
-                            emOk ? "已就绪 · 向量模型在" : "缺向量模型 · 知识库退回关键词检索",
+                            emOk ? "已就绪 · " + (exists(em) ? "按你绑的 " : "扫描到 ") + emFound.getName()
+                                    + "（" + Util.humanSize(emFound.length()) + "）"
+                                    : "缺向量模型 · 知识库退回关键词检索",
                             emOk ? "1" : "0"});
                     acts.add(page(8));
 
@@ -813,6 +858,14 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                             (boxed || miniOk) ? "1" : "0"});
                     acts.add(page(4));
 
+                    // 权限被关时，「缺模型」这类结论都可能只是「没扫到」。统一补一句，防止误判成文件真的没有。
+                    if (!canPubTop) {
+                        for (String[] r : rows) {
+                            if ("0".equals(r[3]) && !r[1].startsWith("文件访问权限")) {
+                                r[2] = r[2] + "（也可能是没给文件访问权限，见第一行）";
+                            }
+                        }
+                    }
                     int okn = 0;
                     for (String[] r : rows) if ("1".equals(r[3])) okn++;
                     final String title = "这台手机现在能干什么 · " + okn + "/" + rows.size() + " 就绪";
@@ -844,6 +897,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         String sig = prefs.modelPath() + "|" + prefs.str(Prefs.K_MMPROJ, "")
                 + "|" + prefs.str(Prefs.K_ASR_MODEL, "") + "|" + prefs.str(Prefs.K_EMBED_MODEL, "")
                 + "|" + prefs.str("image_local_model", "") + "|" + prefs.str("music_local_model", "")
+                // 翻译槽位也在签名里：绑了/换了翻译模型，回到对话页必须重算，
+                // 否则卡片还写着「未单独绑定 · 借用主模型」，和设置页里刚绑的状态自相矛盾。
+                + "|" + prefs.str(Prefs.K_TRANSLATE_MODEL, "")
                 + "|" + prefs.isLocal()
                 + "|" + new java.io.File(getFilesDir(), "linux/rootfs/usr/bin/python3").isFile();
         if (sig.equals(capSig)) return;
@@ -896,23 +952,36 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         return out;
     }
 
-    /** 轻量判断：默认模型目录里有没有向量模型（Embed 的家族名规则），不加载模型。 */
-    private boolean hasEmbedModel() {        String[] marks = {"embed", "bge", "gte", "m3e", "text2vec", "e5", "nomic", "mxbai", "jina"};
-        java.util.List<java.io.File> dirs = new java.util.ArrayList<java.io.File>();
-        dirs.add(new java.io.File(getFilesDir(), "models"));
-        java.io.File ext = getExternalFilesDir(null);
-        if (ext != null) dirs.add(new java.io.File(ext, "models"));
-        try { dirs.add(com.codeagent.local.ModelDir.dir(this)); } catch (Throwable ignore) { }
-        for (java.io.File d : dirs) {
-            java.io.File[] fs = d == null ? null : d.listFiles();
-            if (fs == null) continue;
-            for (java.io.File f : fs) {
-                if (!f.isFile() || !f.getName().toLowerCase().endsWith(".gguf")) continue;
-                String n = f.getName().toLowerCase();
-                for (String k : marks) if (n.contains(k)) return true;
+    /**
+     * 本机有没有向量模型。
+     *
+     * <p>以前这条自己另建一套目录列表（只查三个私有 models 目录），还靠文件名关键词猜家族，
+     * 于是「扫描全盘里有 bge / 自己拷进来的 embedding」和能力卡显示的结果可以互相矛盾：
+     * 列表里明明有这个文件，能力卡却写「缺向量模型」。现在统一走 {@link #scanAll()} +
+     * {@link ModelDetect#slotOf}，和模型文件列表、补齐页用的是同一份扫描结果。</p>
+     */
+    private boolean hasEmbedModel() {
+        for (java.io.File f : scanAll()) {
+            try {
+                if (ModelDetect.slotOf(f) == ModelDetect.EMB) return true;
+            } catch (Throwable ignored) {
             }
         }
         return false;
+    }
+
+    /** 本机扫描到的第一个向量模型（给能力卡写清楚用的是哪份文件）。 */
+    private java.io.File embedModelFound() {
+        java.io.File best = null;
+        for (java.io.File f : scanAll()) {
+            try {
+                if (ModelDetect.slotOf(f) != ModelDetect.EMB) continue;
+            } catch (Throwable ignored) {
+                continue;
+            }
+            if (best == null || f.length() < best.length()) best = f;
+        }
+        return best;
     }
 
     private Runnable page(final int idx) {
@@ -1228,6 +1297,12 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     @Override
     public void pickGgufFile() {
         startPicker(REQ_GGUF, null);
+    }
+
+    /** 给翻译槽位单独挑一个模型：只写 translate_model_path，不动主模型。 */
+    @Override
+    public void pickTranslateModel() {
+        startPicker(REQ_TRANS, null);
     }
 
     /**
@@ -1626,6 +1701,27 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             if (u != null) attachFile(u);
             return;
         }
+        if (requestCode == REQ_TRANS && resultCode == RESULT_OK && data != null) {
+            final Uri uri = data.getData();
+            if (uri == null) return;
+            // 翻译模型只写自己的槽位：不动主模型、不触发主模型卸载（它是独立引擎实例）
+            ModelImport.copy(this, uri, "导入翻译模型", "正在导入翻译模型…", ".gguf", true,
+                    512 * 1024, false, new ModelImport.Done() {
+                        @Override
+                        public void onReady(java.io.File d, String warning) {
+                            prefs.setStr(Prefs.K_TRANSLATE_MODEL, d.getAbsolutePath());
+                            final String w = warning == null ? "" : warning;
+                            settings.rebuildInfo();
+                            settings.refreshModels();
+                            updateStatus();
+                            Toast.makeText(MainActivity.this,
+                                    w.length() > 0 ? w : "已把「" + d.getName() + "」设为翻译模型"
+                                            + "（只给输入框「译」用，不顶替主模型）",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+            return;
+        }
         if (requestCode == REQ_GGUF && resultCode == RESULT_OK && data != null) {
             final Uri uri = data.getData();
             if (uri == null) return;
@@ -1662,7 +1758,6 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     private void importMmproj(final Uri uri) {
         importProjector(uri, false);
     }
-
     /** 音频投影器：同一套导入流程，只是落到 K_AUDIO_MMPROJ，不动视觉开关。 */
     private void importAudioMmproj(final Uri uri) {
         importProjector(uri, true);
@@ -2319,7 +2414,13 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }, "digest").start();
     }
 
-    /** 本地翻译：中文多的译成英文，其余译成中文，结果填回输入框让用户自己确认。 */
+    /**
+     * 本地翻译：中文多的译成英文，其余译成中文，结果填回输入框让用户自己确认。
+     *
+     * <p>走哪个模型按设置里的「翻译模型」槽位现读：绑了独立小模型就用它（译完立刻释放，
+     * 不顶替主模型、不常驻内存）；没绑才回退主模型。提示语里写明真实的那个文件名，
+     * 不再含糊说一句「正在本地翻译」。</p>
+     */
     public void translateInput(final String text) {
         if (text == null || text.trim().length() == 0) {
             chat.note("🌐 输入框是空的：先写要翻译的话，再点译");
@@ -2327,23 +2428,63 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
         final String t = text.trim();
         final boolean toEn = countCjk(t) >= t.length() / 4;
-        chat.note("🌐 正在本地翻译成" + (toEn ? "英文" : "中文") + "…");
+        final java.io.File trModel = TransLocal.model(prefs);
+        if (trModel != null) {
+            chat.note("🌐 用翻译模型 " + trModel.getName() + " 译成" + (toEn ? "英文" : "中文")
+                    + "…（首次要加载模型，慢一点；译完会释放，不占主模型内存）");
+        } else {
+            chat.note("🌐 正在本地翻译成" + (toEn ? "英文" : "中文")
+                    + "（没绑独立翻译模型，这次借用主模型；想让翻译更省内存，去设置 → 模型与推理 → 翻译模型 绑一个）");
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
-                String ask = "把下面这段文字翻译成" + (toEn ? "英文" : "简体中文")
-                        + "。只输出译文，不要解释，不要加引号，保留原有的换行：\n" + t;
-                final String out = agent.quickAnswer(ask, null, 1200);
-                final String err = agent.lastQuickError();
+                String out = "";
+                String err = "";
+                boolean usedOwn = false;
+                if (trModel != null) {
+                    usedOwn = true;
+                    try {
+                        out = TransLocal.translate(MainActivity.this, prefs, t, toEn);
+                        err = TransLocal.lastError();
+                    } catch (Throwable e) {
+                        err = String.valueOf(e.getMessage());
+                    }
+                }
+                if (!usedOwn || (out == null || out.trim().length() == 0)) {
+                    // 绑了专用模型但没译出东西：如实说清原因，再走主模型兜底一次，
+                    // 不能因为槽位配错就让「译」这个按钮彻底不能用。
+                    final String ownErr = err;
+                    String ask = "把下面这段文字翻译成" + (toEn ? "英文" : "简体中文")
+                            + "。只输出译文，不要解释，不要加引号，保留原有的换行：\n" + t;
+                    String fb = agent.quickAnswer(ask, null, 1200);
+                    String fbErr = agent.lastQuickError();
+                    if (ownErr.length() > 0 && fbErr.length() > 0) {
+                        err = ownErr + "；主模型兜底也失败：" + fbErr;
+                    } else if (ownErr.length() > 0) {
+                        err = ownErr;
+                    }
+                    if (fb != null && fb.trim().length() > 0) {
+                        out = fb;
+                        if (ownErr.length() > 0) {
+                            err = "翻译模型没做成（" + ownErr + "），这次译文来自主模型";
+                        }
+                    }
+                }
+                final String res = out == null ? "" : out.trim();
+                final String why = err;
+                final boolean own = usedOwn && res.length() > 0 && why.length() == 0;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (out.trim().length() == 0) {
-                            chat.note("🌐 翻译没做成：" + (err.length() > 0 ? err : "模型没有输出"));
+                        if (res.length() == 0) {
+                            chat.note("🌐 翻译没做成：" + (why.length() > 0 ? why : "模型没有输出"));
                             return;
                         }
-                        chat.prefill(out.trim());
-                        chat.note("🌐 译文已填进输入框，确认后再发");
+                        chat.prefill(res);
+                        chat.note(own
+                                ? "🌐 译文已填进输入框（来自翻译模型），确认后再发"
+                                : "🌐 译文已填进输入框，确认后再发" + (why.length() > 0 ? "（" + why + "）" : ""));
                     }
                 });
             }

@@ -93,7 +93,196 @@ public class SettingsModelMgrPage {
     /** 后台算出来的「缺哪些」，点「补齐」时用；线程写、界面读。 */
     private volatile List<ModelPlan.Need> planMissing = new ArrayList<ModelPlan.Need>();
 
-    // ------------------------------------------------------------ 模型存放位置
+    // ------------------------------------------------------------ 本机扫描实况
+
+    private LinearLayout scanBox;
+
+    /**
+     * 「为什么我自己下的模型检测不到」必须能在这里当场看出答案。
+     *
+     * <p>以前这一页只报一个总数，读不到目录和目录为空在界面上长得一模一样：
+     * 没给「所有文件访问权限」时 Download 的 listFiles() 直接返回 null，
+     * 扫描器连一个文件都看不到，而页面只写「本机没有模型」，用户只能以为检测坏了。
+     * 现在逐个目录报：存在 / 读不到（缺权限）/ 找到几个，并按真实结果显示该不该去授权。</p>
+     */
+    private LinearLayout buildScanCard() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(ui.groupLabel("本机扫描实况（每次现算）"));
+        box.addView(ui.hint("这一段按真实扫描结果生成：每个候选目录读没读到、找到几个模型文件、"
+                + "有没有被系统权限挡住。App 自己下的、你从电脑拷的、网盘/微信存下来的都算在内。"));
+        scanBox = new LinearLayout(ctx);
+        scanBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(scanBox);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(ui.button("重新扫描", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshScanReport(true);
+            }
+        }));
+        row.addView(ui.button("授权所有文件访问", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openAllFilesSetting();
+            }
+        }));
+        row.addView(ui.button("加扫描目录", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                askAddScanDir();
+            }
+        }));
+        box.addView(row);
+        refreshScanReport(false);
+        return box;
+    }
+
+    /** 重新扫描并渲染真实结果；fromButton 时额外提示一句（用户点了按钮，得知道扫完了）。 */
+    private void refreshScanReport(final boolean fromButton) {
+        final LinearLayout box = scanBox;
+        if (box == null) return;
+        box.removeAllViews();
+        box.addView(ui.hint("正在扫描…"));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.List<ModelPlan.DirStat> stats;
+                final java.util.List<File> models;
+                try {
+                    stats = ModelPlan.report(ctx);
+                    models = ModelPlan.scan(ctx);
+                } catch (Throwable t) {
+                    box.post(new Runnable() {
+                        public void run() {
+                            if (box != scanBox || box == null) return;
+                            box.removeAllViews();
+                            box.addView(ui.hint("扫描失败：" + t));
+                        }
+                    });
+                    return;
+                }
+                box.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (box != scanBox || box == null) return;
+                        box.removeAllViews();
+                        int denied = 0;
+                        int missing = 0;
+                        int total = 0;
+                        boolean truncated = false;
+                        StringBuilder sb = new StringBuilder();
+                        for (ModelPlan.DirStat s : stats) {
+                            total += s.models;
+                            if (s.truncated) truncated = true;
+                            sb.append("· ").append(s.path).append('\n').append("　→ ");
+                            if ("missing".equals(s.state)) {
+                                missing++;
+                                sb.append("目录不存在（还没建）");
+                            } else if ("denied".equals(s.state)) {
+                                denied++;
+                                sb.append("读不到 —— 缺「所有文件访问权限」，这里的模型扫不到");
+                            } else {
+                                sb.append("读到 ").append(s.models).append(" 个模型文件")
+                                        .append(s.truncated ? "（超过扫描上限，已截断）" : "");
+                            }
+                            sb.append('\n');
+                        }
+                        TextView tv = new TextView(ctx);
+                        tv.setTextSize(12.5f);
+                        tv.setTextColor(ctx.getResources().getColor(R.color.text));
+                        tv.setLineSpacing(Util.dp(ctx, 2), 1f);
+                        tv.setText(sb.toString().trim());
+                        box.addView(tv);
+
+                        // 结论句按真实结果拼：不写死「已就绪」也不写死「缺模型」
+                        StringBuilder sum = new StringBuilder();
+                        sum.append("一共 ").append(stats.size()).append(" 个候选目录，")
+                                .append("实际读到 ").append(models.size()).append(" 个模型文件")
+                                .append("（按文件去重后），共 ").append(total).append(" 次命中。");
+                        if (denied > 0) {
+                            sum.append("\n⚠ 有 ").append(denied)
+                                    .append(" 个目录读不进来：这台机器还没给「所有文件访问权限」。"
+                                            + "你自己下载到 Download 里的模型，现在一个都扫不到——"
+                                            + "点上面「授权所有文件访问」，回来后点「重新扫描」。");
+                        }
+                        if (missing > 0) {
+                            sum.append("\n· 有 ").append(missing)
+                                    .append(" 个候选目录还不存在；把模型放进 Download 或 Download/gguf 会自动创建。");
+                        }
+                        if (truncated) {
+                            sum.append("\n· 有目录文件太多，扫描被截断（只收前面一部分）；"
+                                    + "把模型单独放一个文件夹，用「加扫描目录」指过去更稳。");
+                        }
+                        if (denied == 0 && !models.isEmpty()) {
+                            sum.append("\n已读到 ").append(models.size())
+                                    .append(" 个模型，下面「模型文件」里每个都会当场识别角色，不必重新下载。");
+                        }
+                        box.addView(ui.hint(sum.toString()));
+
+                        // 自己放进来、不在推荐处方里的文件，直接点名（这就是「明明有却说没有」的那一格）
+                        if (!models.isEmpty()) {
+                            StringBuilder ex = new StringBuilder("本机模型清单：\n");
+                            int shown = 0;
+                            for (File f : models) {
+                                if (shown >= 8) {
+                                    ex.append("…共 ").append(models.size()).append(" 个，完整列表见下方\n");
+                                    break;
+                                }
+                                ModelDetect.Info di = ModelDetect.identify(f);
+                                ex.append("· ").append(f.getName()).append("  ")
+                                        .append(Util.humanSize(f.length())).append(" · ")
+                                        .append(di.text()).append('\n');
+                                shown++;
+                            }
+                            box.addView(ui.hint(ex.toString().trim()));
+                        }
+                        if (fromButton) {
+                            Toast.makeText(ctx, "扫描完成：读到 " + models.size() + " 个模型文件",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }, "scan-report").start();
+    }
+
+    /** 手动登记一个额外扫描目录：用户把模型放在 Download 之外时，把路径告诉扫描器。 */
+    private void askAddScanDir() {
+        final android.widget.EditText et = new android.widget.EditText(ctx);
+        et.setHint("/sdcard/我的模型");
+        et.setText(prefs.str(Prefs.K_SCAN_DIRS, ""));
+        new AlertDialog.Builder(ctx)
+                .setTitle("加扫描目录")
+                .setMessage("填手机上的绝对路径，多个用分号隔开，例如：\n/sdcard/我的模型;/sdcard/Download/LLM")
+                .setView(et)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        String raw = et.getText().toString().trim();
+                        java.util.List<String> ok = new ArrayList<String>();
+                        java.util.List<String> bad = new ArrayList<String>();
+                        for (String one : raw.split(";")) {
+                            String p = one == null ? "" : one.trim();
+                            if (p.length() == 0) continue;
+                            if (new File(p).isDirectory()) ok.add(p);
+                            else bad.add(p);
+                        }
+                        StringBuilder sb = new StringBuilder();
+                        for (String p : ok) sb.append(p).append(';');
+                        prefs.setStr(Prefs.K_SCAN_DIRS, sb.toString());
+                        refreshScanReport(false);
+                        rebuildModelList();
+                        String msg = ok.isEmpty() ? "一个都没登记" : "已登记 " + ok.size() + " 个目录";
+                        if (!bad.isEmpty()) msg += "；这些路径不存在，没登记：" + bad;
+                        Toast.makeText(ctx, msg + "（扫描器会递归进去找 gguf）", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
 
     private LinearLayout storeBox;
     private TextView storeState;
@@ -504,6 +693,7 @@ public class SettingsModelMgrPage {
 
     public LinearLayout build() {
         LinearLayout body = ui.newBody();
+        body.addView(buildScanCard());
         body.addView(buildStoreCard());
         body.addView(buildPlanCard());
         body.addView(ui.groupLabel("适配评估（当前主模型）"));
@@ -561,6 +751,7 @@ public class SettingsModelMgrPage {
         if (absPath.equals(prefs.str("image_local_llm", ""))) sb.append("出图文本编码器 ");
         if (absPath.equals(prefs.str("image_local_vae", ""))) sb.append("出图 VAE ");
         if (absPath.equals(prefs.str("music_local_model", ""))) sb.append("本地音乐 ");
+        if (absPath.equals(prefs.translateModel())) sb.append("翻译模型 ");
         // 槽位没填、但引擎会自己按目录/家族名认出来：不写清楚就会出现「能力卡说出图已就绪，
         // 模型列表却说这个文件未绑定」的自相矛盾。这里按实际解析结果标成「自动识别」。
         if (!absPath.equals(prefs.str("image_local_model", ""))
@@ -839,6 +1030,18 @@ public class SettingsModelMgrPage {
                     rebuildModelList();
                 }
             }));
+            // 能不能拿来当翻译：只要被识别成对话模型就行（翻译本质是「按指令改写文字」）。
+            // 以前这个能力根本没有自己的槽位，用户想换翻译模型只能把主模型换掉。
+            if (di.chat) {
+                btns.addView(ui.button("设为翻译模型", new OnClickListener() {
+                    public void onClick(View v) {
+                        prefs.setStr(Prefs.K_TRANSLATE_MODEL, f.getAbsolutePath());
+                        Toast.makeText(ctx, "已设为翻译模型：" + f.getName()
+                                + "（只给输入框「译」用，主模型不变）", Toast.LENGTH_LONG).show();
+                        rebuildModelList();
+                    }
+                }));
+            }
             btns.addView(ui.button("🔧 绑定到…", new OnClickListener() {
                 public void onClick(View v) {
                     bindDialog(f);
@@ -896,6 +1099,7 @@ public class SettingsModelMgrPage {
     private void bindDialog(final File f) {
         final String[] labels = {
                 "主模型（对话 / 写代码 / 看图）",
+                "翻译模型（输入框「译」专用，不顶替主模型）",
                 "视觉投影器 mmproj（配主模型用）",
                 "音频投影器 mmproj（Omni 直接听声音）",
                 "语音转写 whisper（.bin）",
@@ -910,8 +1114,9 @@ public class SettingsModelMgrPage {
                 "子模型 · 计划 planner"
         };
         final String[] keys = {
-                Prefs.K_MODEL_PATH, Prefs.K_MMPROJ, Prefs.K_AUDIO_MMPROJ, Prefs.K_ASR_MODEL,
-                Prefs.K_EMBED_MODEL, "image_local_model", "image_local_llm", "image_local_vae", "music_local_model",
+                Prefs.K_MODEL_PATH, Prefs.K_TRANSLATE_MODEL, Prefs.K_MMPROJ, Prefs.K_AUDIO_MMPROJ,
+                Prefs.K_ASR_MODEL, Prefs.K_EMBED_MODEL, "image_local_model", "image_local_llm",
+                "image_local_vae", "music_local_model",
                 "sub_reader_path", "sub_coder_path", "sub_vision_path", "sub_planner_path"
         };
         new android.app.AlertDialog.Builder(ctx)
@@ -957,6 +1162,7 @@ public class SettingsModelMgrPage {
         if (absPath.equals(prefs.audioMmproj())) prefs.setStr(Prefs.K_AUDIO_MMPROJ, "");
         if (absPath.equals(prefs.asrModel())) prefs.setStr(Prefs.K_ASR_MODEL, "");
         if (absPath.equals(prefs.embedModel())) prefs.setStr(Prefs.K_EMBED_MODEL, "");
+        if (absPath.equals(prefs.translateModel())) prefs.setStr(Prefs.K_TRANSLATE_MODEL, "");
         String[] media = {"image_local_model", "image_local_llm", "image_local_vae", "music_local_model"};
         for (String k : media) {
             if (absPath.equals(prefs.str(k, ""))) prefs.setStr(k, "");

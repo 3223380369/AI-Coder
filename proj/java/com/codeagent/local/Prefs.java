@@ -402,6 +402,44 @@ public class Prefs {
     /** 本地音乐生成的固定种子：-1 = 按描述自动（同描述同秒数得到同一首）。 */
     public static final String K_MUSIC_SEED = "music_seed";
 
+    /**
+     * 翻译专用模型路径：留空 = 翻译借用主模型（省内存、不用再装一份）。
+     * 填了就只在「输入框点译」这条链路上用它，和主模型互不顶替 ——
+     * 翻译用的小模型（0.5B~1B）比主模型轻，来回译不会挤掉对话。
+     */
+    public static final String K_TRANSLATE_MODEL = "translate_model_path";
+
+    /**
+     * 额外的模型扫描目录（分号分隔的绝对路径）。
+     * 用户把 gguf 放在 Download 之外的某个自建文件夹时，靠这个把位置告诉扫描器，
+     * 不用再把几个 G 的文件搬来搬去。
+     */
+    public static final String K_SCAN_DIRS = "models_scan_dirs";
+
+    /** 翻译模型：绑定且文件真在才返回路径，否则空串（调用方据此回退主模型）。 */
+    public String translateModel() {
+        String p = str(K_TRANSLATE_MODEL, "");
+        if (p == null) return "";
+        p = p.trim();
+        if (p.length() == 0) return "";
+        return new java.io.File(p).isFile() ? p : "";
+    }
+
+    /** 用户自建的额外扫描目录（去掉空项与不存在的）。 */
+    public java.util.List<String> scanDirs() {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        String s = str(K_SCAN_DIRS, "");
+        if (s == null) return out;
+        for (String one : s.split(";")) {
+            if (one == null) continue;
+            String p = one.trim();
+            if (p.length() == 0) continue;
+            if (!new java.io.File(p).isDirectory()) continue;
+            if (!out.contains(p)) out.add(p);
+        }
+        return out;
+    }
+
     public boolean voiceHandsFree() {
         return b(K_VOICE_HANDSFREE, false);
     }

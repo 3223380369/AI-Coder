@@ -314,7 +314,16 @@ public final class ModelPlan {
         for (File dir : searchDirs(ctx)) {
             if (dir == null) continue;
             java.util.List<File> one = new java.util.ArrayList<File>();
-            walk(dir, one, 0);
+            int[] budget = new int[]{SCAN_BUDGET};
+            walk(dir, one, 0, budget);
+            if (budget[0] <= 0) {
+                // 截断要留痕：不然「只扫到一半」会被当成「本机就这几个模型」。
+                try {
+                    App.append("debug_models.txt", "[扫描] " + dir.getAbsolutePath()
+                            + " 超过 " + SCAN_BUDGET + " 条，已截断，只收前 " + one.size() + " 个模型文件");
+                } catch (Throwable ignored) {
+                }
+            }
             for (File f : one) {
                 if (seen.add(realKey(f))) out.add(f);
             }
@@ -332,13 +341,28 @@ public final class ModelPlan {
     }
 
     private static void walk(File dir, java.util.List<File> out, int depth) {
+        walk(dir, out, depth, null);
+    }
+
+    /**
+     * 递归收模型文件。
+     *
+     * @param budget 剩下的条目预算（null = 不限）。扫的是用户自己的下载/文档目录，
+     *               里面可能有几万个文件，没有预算的话设置页一开就是几十秒空白。
+     */
+    private static void walk(File dir, java.util.List<File> out, int depth, int[] budget) {
         if (dir == null || depth > 4) return;
+        if (budget != null && budget[0] <= 0) return;
         File[] fs = dir.listFiles();
         if (fs == null) return;
         for (File f : fs) {
             if (f == null) continue;
+            if (budget != null) {
+                if (budget[0] <= 0) return;
+                budget[0]--;
+            }
             if (f.isDirectory()) {
-                walk(f, out, depth + 1);
+                walk(f, out, depth + 1, budget);
                 continue;
             }
             String n = f.getName().toLowerCase(java.util.Locale.US);
@@ -485,11 +509,20 @@ public final class ModelPlan {
                 addDir(m, new File(new File(ext, "Download"), "AI码匠"));
                 addDir(m, new File(ext, "Documents"));
                 addDir(m, new File(ext, "models"));
+                // 用户自己建的「放模型」目录，常见叫法直接纳进来：
+                // 从电脑拖进根目录建个 LLM / gguf / 模型 文件夹是最常见的一步，
+                // 以前这些位置一个都不扫，文件明明在手机上却一直写「缺主模型」。
+                for (String nm : USER_DIR_NAMES) addDir(m, new File(ext, nm));
             }
             if (ctx != null) {
                 File ef = ctx.getExternalFilesDir(null);
                 if (ef != null) addDir(m, new File(ef, "models"));
                 addDir(m, new File(ctx.getFilesDir(), "models"));
+                // 用户自己在设置里登记的额外目录（Download 之外的位置，不想搬文件就用这个）
+                try {
+                    for (String p : new Prefs(ctx).scanDirs()) addDir(m, new File(p));
+                } catch (Throwable ignored) {
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -504,6 +537,76 @@ public final class ModelPlan {
         if (d == null || !d.isDirectory()) return;
         m.put(d.getAbsolutePath(), d);
     }
+
+    /** 手机上用户自己新建的「放模型」文件夹，常见叫法。只加真存在的。 */
+    private static final String[] USER_DIR_NAMES = {
+            "LLM", "llm", "gguf", "GGUF", "Models", "models_gguf", "HuggingFace", "huggingface",
+            "模型", "AI模型", "AI码匠", "MyModels", "Downloads"
+    };
+
+    /** 一个目录的扫描实况：给界面写「为什么这里的模型没被认出来」，而不是一句写死的话。 */
+    public static final class DirStat {
+        public String path;
+        /** exists / missing / denied / ok */
+        public String state;
+        public int models;
+        /** 递归被预算截断时置 true。 */
+        public boolean truncated;
+    }
+
+    /**
+     * 每个候选目录的真实扫描结果。
+     *
+     * <p>用户说「我自己下载的模型检测不到」时，必须能一句话说清卡在哪一步：
+     * 目录不存在 / 目录在但这台机器没给「所有文件访问权限」（listFiles 直接返回 null）/
+     * 读到了几个模型。以前界面只报总数，读不到和没有在界面上长得一模一样。</p>
+     */
+    public static java.util.List<DirStat> report(Context ctx) {
+        java.util.List<DirStat> out = new java.util.ArrayList<DirStat>();
+        // 关键：Android 11+ 没有「所有文件访问权限」时，公共目录的 listFiles() 不一定返回 null，
+        // 而是**返回空数组**——看着就像「这个目录里真的没有模型」。实测把权限 deny 掉以后
+        // Download 显示「读到 0 个」，跟目录为空完全一样，用户只能以为检测坏了。
+        // 所以公共存储下的目录必须先查权限，没权限直接标「读不到」。
+        boolean canPublic = true;
+        try {
+            canPublic = ModelDir.canUseDl(ctx);
+        } catch (Throwable ignored) {
+        }
+        for (File dir : searchDirs(ctx)) {
+            if (dir == null) continue;
+            DirStat st = new DirStat();
+            st.path = dir.getAbsolutePath();
+            boolean onPublic = st.path != null && (st.path.startsWith("/storage/emulated")
+                    || st.path.startsWith("/sdcard"));
+            if (onPublic && !canPublic) {
+                st.state = "denied";
+                out.add(st);
+                continue;
+            }
+            if (!dir.exists()) {
+                st.state = "missing";
+                out.add(st);
+                continue;
+            }
+            File[] fs = dir.listFiles();
+            if (fs == null) {
+                st.state = "denied";
+                out.add(st);
+                continue;
+            }
+            java.util.List<File> one = new java.util.ArrayList<File>();
+            int[] budget = new int[]{SCAN_BUDGET};
+            walk(dir, one, 0, budget);
+            st.state = "ok";
+            st.models = one.size();
+            st.truncated = budget[0] <= 0;
+            out.add(st);
+        }
+        return out;
+    }
+
+    /** 单个目录最多看多少个条目：目录异常大时不要把设置页拖死。 */
+    private static final int SCAN_BUDGET = 20000;
 
     public static String fmtGb(long mb) {
         return String.format(java.util.Locale.US, "%.1fG", mb / 1024.0);

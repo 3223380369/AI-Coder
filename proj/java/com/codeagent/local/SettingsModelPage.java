@@ -27,6 +27,9 @@ public class SettingsModelPage {
 
         void pickMmprojFile();
 
+        /** 选翻译专用模型（独立槽位，不顶替主模型）。 */
+        void pickTranslateModel();
+
         void downloadModel(String url, String fileName);
 
         void unloadModel();
@@ -67,6 +70,9 @@ public class SettingsModelPage {
     private EditText idleMinEt;
     private EditText vidFramesEt;
     private EditText visionTokEt;    private EditText extraEt;
+    /** 翻译槽位：状态一行 + 本机候选（可以点一行直接绑，不用再翻文件管理器）。 */
+    private TextView transView;
+    private LinearLayout transCandBox;
 
     public SettingsModelPage(Context ctx, UiKit ui, Prefs prefs, Host host) {
         this.ctx = ctx;
@@ -129,6 +135,9 @@ public class SettingsModelPage {
         // 视觉 token 上限：0 = 跟模型默认；有上限时越小越快（看图速度的直接旋钮）
         if (visionTokEt != null) prefs.setI(Prefs.K_VISION_TOKENS, SettingRule.in(raw(visionTokEt), 384, 0, 4096));
         // 子智能体池的角色分配不在这里，在设置 →「子智能体」页
+        // 保存后按当前真实状态重算翻译那一格与候选（模型可能刚被拷进来，条目不能还是上次的）
+        refreshTrans();
+        refreshTransCandidates();
     }
 
     /** 按设备推荐值回填三个框，不覆盖用户已保存的其它项。 */
@@ -152,6 +161,122 @@ public class SettingsModelPage {
         if (visionCb != null) visionCb.setChecked(prefs.visionOn());
         refreshMmproj();
         refreshIntegrity();
+        refreshTrans();
+    }
+
+    /** 翻译槽位那行状态：按绑定与文件是否真在现算，不写死。 */
+    private void refreshTrans() {
+        if (transView == null) return;
+        transView.setText("翻译模型：" + TransLocal.status(prefs));
+    }
+
+    /**
+     * 本机扫到的「适合拿来翻译」的小模型，直接列成可点的行。
+     * 用户自己拷进来的 0.5B~1B 就在手机里，不该还要再去文件管理器翻一遍。
+     */
+    private void refreshTransCandidates() {
+        final LinearLayout box = transCandBox;
+        if (box == null) return;
+        box.removeAllViews();
+        box.addView(ui.hint("正在本机扫描适合翻译的小模型（0.1G~4G 的对话模型）…"));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.List<File> cands = new java.util.ArrayList<File>();
+                java.util.List<ModelPlan.DirStat> stats = null;
+                try {
+                    stats = ModelPlan.report(ctx);
+                    final String mainAbs = prefs.modelPath();
+                    final long mainLen = mainAbs == null || mainAbs.length() == 0
+                            ? -1 : new File(mainAbs).length();
+                    final String mainName = mainAbs == null || mainAbs.length() == 0
+                            ? "" : new File(mainAbs).getName();
+                    for (File f : ModelPlan.scan(ctx)) {
+                        try {
+                            if (ModelDetect.slotOf(f) != ModelDetect.MAIN) continue;
+                        } catch (Throwable ignored) {
+                            continue;
+                        }
+                        long mb = f.length() / (1024 * 1024);
+                        if (mb < 100 || mb > 4096) continue;
+                        // 主模型本身不重复列：绑自己等于没绑。
+                        // 同名不同位置（用户把同一个模型复制到 Download 和 Download/gguf 各一份）
+                        // 也一起排掉，否则列表里两行长得一模一样，绑上去还以为换了个模型。
+                        if (f.getAbsolutePath().equals(mainAbs)) continue;
+                        if (mainLen > 0 && f.length() == mainLen && f.getName().equals(mainName)) continue;
+                        cands.add(f);
+                    }
+                    java.util.Collections.sort(cands, new java.util.Comparator<File>() {
+                        public int compare(File a, File b) {
+                            return Long.compare(a.length(), b.length());
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
+                final String scanLine = describeScan(stats);
+                box.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (box != transCandBox || box == null) return;
+                        box.removeAllViews();
+                        if (cands.isEmpty()) {
+                            box.addView(ui.hint("本机没扫到可以当翻译用的小模型。\n" + scanLine
+                                    + "\n把 0.5B~1B 的 gguf（例如 Qwen3.5-0.6B / Flash 系列）放到"
+                                    + " Download 或 Download/gguf，回来点「保存」再进这一页就会出现。"));
+                            return;
+                        }
+                        box.addView(ui.hint("本机扫到 " + cands.size() + " 个可以当翻译用的小模型，"
+                                + "点名字直接绑上（不用再挑文件）："));
+                        int shown = 0;
+                        for (final File f : cands) {
+                            if (shown >= 6) break;
+                            shown++;
+                            box.addView(ui.button(f.getName() + " · " + Util.humanSize(f.length()),
+                                    new OnClickListener() {
+                                        public void onClick(View v) {
+                                            prefs.setStr(Prefs.K_TRANSLATE_MODEL, f.getAbsolutePath());
+                                            refreshTrans();
+                                            Toast.makeText(ctx, "已把「" + f.getName()
+                                                    + "」设为翻译模型（只给「译」用，不顶替主模型）",
+                                                    Toast.LENGTH_LONG).show();
+                                        }
+                                    }));
+                        }
+                        if (cands.size() > shown) {
+                            box.addView(ui.hint("还有 " + (cands.size() - shown)
+                                    + " 个没列出来，去「模型文件管理」按需挑。"));
+                        }
+                        box.addView(ui.hint(scanLine));
+                    }
+                });
+            }
+        }, "trans-scan").start();
+    }
+
+    /** 把扫描实况写成一句话：读到几个、哪些目录读不到（权限）。 */
+    static String describeScan(java.util.List<ModelPlan.DirStat> stats) {
+        if (stats == null || stats.isEmpty()) return "没有可扫的目录。";
+        StringBuilder sb = new StringBuilder("扫描实况：");
+        int denied = 0;
+        int total = 0;
+        for (ModelPlan.DirStat s : stats) {
+            total += s.models;
+            if ("denied".equals(s.state)) denied++;
+        }
+        sb.append("共 ").append(stats.size()).append(" 个目录，找到 ").append(total).append(" 个模型文件");
+        if (denied > 0) {
+            sb.append("；其中 ").append(denied)
+                    .append(" 个目录读不进来（多半是没给「所有文件访问权限」，去「模型文件管理」顶部授权）");
+        }
+        sb.append("。\n");
+        for (ModelPlan.DirStat s : stats) {
+            sb.append("· ").append(s.path).append(" → ");
+            if ("missing".equals(s.state)) sb.append("目录不存在");
+            else if ("denied".equals(s.state)) sb.append("读不到（缺权限）");
+            else sb.append(s.models).append(" 个").append(s.truncated ? "（超过扫描上限，已截断）" : "");
+            sb.append('\n');
+        }
+        return sb.toString().trim();
     }
 
     /** 完整性一行：只在有主模型时说话，说「跟清单一致 / 没登记过 / 变了」。 */
@@ -562,6 +687,40 @@ public class SettingsModelPage {
         }));
         body.addView(chkRow);
         refreshIntegrity();
+
+        // ---- 翻译模型：独立槽位 ----
+        // 以前翻译只是主模型上的一个用法，想换翻译模型只能换主模型，等于翻译没有自己的配置位。
+        // 现在它有独立路径键（trans_model_path 之外的 translate_model_path），状态按真实文件现算。
+        body.addView(ui.groupLabel("翻译模型（独立槽位）"));
+        body.addView(ui.hint("输入框旁「译」用的模型，和主模型分开：绑了小模型就只加载它，译完立刻释放，"
+                + "不顶替主模型、不常驻内存。留空则沿用主模型（不多占一份内存）。"
+                + "选 0.5B~1B 的指令模型最划算，翻译这种单步任务用不着主模型那么大的。"));
+        transView = ui.hint("");
+        body.addView(transView);
+        LinearLayout transRow = new LinearLayout(ctx);
+        transRow.setOrientation(LinearLayout.HORIZONTAL);
+        transRow.addView(ui.button("选择翻译模型", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.pickTranslateModel();
+            }
+        }));
+        transRow.addView(ui.button("清空（回退主模型）", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.setStr(Prefs.K_TRANSLATE_MODEL, "");
+                refreshTrans();
+                Toast.makeText(ctx, "已清空翻译模型，之后翻译走主模型", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        body.addView(transRow);
+        refreshTrans();
+        // 本机扫描到的候选：用户已经拷进手机的对话小模型，可以直接点一行绑上，不用再挑文件
+        transCandBox = new LinearLayout(ctx);
+        transCandBox.setOrientation(LinearLayout.VERTICAL);
+        body.addView(transCandBox);
+        refreshTransCandidates();
+
 
         body.addView(ui.groupLabel("图片理解（本地视觉）"));
         visionCb = ui.check("启用图片理解（需要配套 mmproj 文件）", prefs.visionOn());
