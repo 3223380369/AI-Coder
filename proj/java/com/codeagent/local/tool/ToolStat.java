@@ -1,5 +1,7 @@
 package com.codeagent.local.tool;
 
+
+import com.codeagent.local.Prefs;
 import com.codeagent.local.*;
 
 import java.io.File;
@@ -44,7 +46,7 @@ public class ToolStat implements Tool {
             // 现在层数跟着设置走（默认 8），够覆盖常见工程结构。
             int depth = 8;
             if (c.prefs != null) {
-                int d = c.prefs.i("stat_depth", 0);
+                int d = c.prefs.i(Prefs.K_STAT_DEPTH, 0);
                 if (d > 0) depth = d;
             }
             java.util.List<File> all = c.files(depth);

@@ -42,7 +42,7 @@ public class ImageGen {
 
     /** 设置里填的模板；留空用默认在线服务。 */
     public static String template(Prefs p) {
-        String t = p.str("image_api_base", "").trim();
+        String t = p.str(Prefs.K_IMAGE_API_BASE, "").trim();
         return t.length() == 0 ? DEF_BASE : t;
     }
 
@@ -62,7 +62,7 @@ public class ImageGen {
 
     public static Result generate(Workspace ws, Prefs p, String prompt) {
         Result r = new Result();
-        if (!p.b("image_gen_on", true)) {
+        if (!p.b(Prefs.K_IMAGE_GEN_ON, true)) {
             r.error = "出图功能已在设置里关掉";
             return r;
         }
@@ -72,7 +72,7 @@ public class ImageGen {
             return r;
         }
         // 先看用户选的路子：自动 = 本地能跑就跑本地，跑不了才走在线；本地 = 只跑本地；在线 = 只走在线。
-        String eng = p.str("image_engine", "auto").trim();
+        String eng = p.str(Prefs.K_IMAGE_ENGINE, "auto").trim();
         boolean localReady = ImageLocal.available(p);
         String localWhy = "";
         if ("local".equals(eng)) {
@@ -101,8 +101,8 @@ public class ImageGen {
         }
         if (pt.length() > 1800) pt = pt.substring(0, 1800);
 
-        int w = clampSize(p.i("image_w", 768));
-        int h = clampSize(p.i("image_h", 768));
+        int w = clampSize(p.i(Prefs.K_IMAGE_W, 768));
+        int h = clampSize(p.i(Prefs.K_IMAGE_H, 768));
         long seed = new Random().nextInt(2000000000);
         String url = buildUrl(p, pt, w, h, seed);
         r.url = url;
@@ -122,7 +122,7 @@ public class ImageGen {
             c.setConnectTimeout(20000);
             c.setReadTimeout(120000);
             c.setRequestProperty("User-Agent", Util.UA);
-            String key = p.str("image_api_key", "").trim();
+            String key = p.str(Prefs.K_IMAGE_API_KEY, "").trim();
             if (key.length() > 0) c.setRequestProperty("Authorization", "Bearer " + key);
             int code = c.getResponseCode();
             if (code != 200) {

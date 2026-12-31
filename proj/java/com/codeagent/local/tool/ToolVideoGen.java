@@ -1,5 +1,7 @@
 package com.codeagent.local.tool;
 
+
+import com.codeagent.local.Prefs;
 import com.codeagent.local.*;
 
 import org.json.JSONObject;
@@ -85,8 +87,8 @@ public class ToolVideoGen implements Tool {
             JSONObject req = new JSONObject();
             req.put("prompt", prompt);
             req.put("seconds", seconds);
-            req.put("width", c.prefs.i("video_w", 1280));
-            req.put("height", c.prefs.i("video_h", 720));
+            req.put("width", c.prefs.i(Prefs.K_VIDEO_W, 1280));
+            req.put("height", c.prefs.i(Prefs.K_VIDEO_H, 720));
             String resp = postJson(root + "/gen/video", req.toString(), c.prefs.pcToken());
             JSONObject j = new JSONObject(resp);
             jobId = j.optString("jobId", "");
@@ -99,7 +101,7 @@ public class ToolVideoGen implements Tool {
         }
 
         // 轮询：视频扩散可能要几分钟，这里一直等到电脑说完成或报错
-        int waitMin = c.prefs.i("video_wait_min", 30);
+        int waitMin = c.prefs.i(Prefs.K_VIDEO_WAIT_MIN, 30);
         if (waitMin <= 0) waitMin = 30;
         long deadline = System.currentTimeMillis() + waitMin * 60L * 1000L;
         String state = "running";

@@ -656,7 +656,7 @@ public class SettingsView extends LinearLayout {
         if (hubSubs[6] != null) hubSubs[6].setText(host == null ? "清空对话 / 日志 / 工作区" : host.dataSummary());
         if (hubSubs[8] != null) {
             int n = KnowledgeBase.count(ctx);
-            hubSubs[8].setText((prefs.b("kb_on", true) ? "自动检索开" : "自动检索关")
+            hubSubs[8].setText((prefs.b(Prefs.K_KB_ON, true) ? "自动检索开" : "自动检索关")
                     + (n == 0 ? " · 还没有索引" : " · 已索引 " + n + " 段"));
         }
         if (modelPage != null) modelPage.syncMode();

@@ -153,7 +153,7 @@ public class SettingsWebPage {
                 + "返回的页面只有五六个 KB、零条结果），所以它不一定能出数，别当主力引擎用。"
                 + "DuckDuckGo 要能连外网才有结果；SearXNG 得先在下面填自己的实例地址，填 127.0.0.1 只在你电脑上跑着实例时才有效。"));
         searxEt = ui.fieldGroup(body, "SearXNG 地址（自建或局域网都行，如 http://127.0.0.1:8080）",
-                prefs.str("searx_base", "http://127.0.0.1:8080"),
+                prefs.str(Prefs.K_SEARX_BASE, "http://127.0.0.1:8080"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         body.addView(ui.hint("SearXNG 走 /search?q=…&format=json，返回 struct 里的 title/url/content；"
                 + "引擎选它时不必过 WebView，能直接并发请求。"));
@@ -290,11 +290,11 @@ public class SettingsWebPage {
         timeoutEt = ui.fieldGroup(body, "单次搜索超时（毫秒，≥1000）", String.valueOf(prefs.searchTimeout()),
                 InputType.TYPE_CLASS_NUMBER);
         dedupEt = ui.fieldGroup(body, "重复提问判定窗口（分钟，0 = 按上下文自动）",
-                String.valueOf(prefs.i("dedup_min", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_DEDUP_MIN, 0)), InputType.TYPE_CLASS_NUMBER);
         rsCallsEt = ui.fieldGroup(body, "单轮检索次数上限（0 = 按机型自动）",
-                String.valueOf(prefs.i("rs_calls", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_RS_CALLS, 0)), InputType.TYPE_CLASS_NUMBER);
         rsCacheEt = ui.fieldGroup(body, "同问题材料复用时长（分钟，0 = 按三十分钟）",
-                String.valueOf(prefs.i("rs_cache_min", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_RS_CACHE_MIN, 0)), InputType.TYPE_CLASS_NUMBER);
         parEt = ui.fieldGroup(body, "检索并发路数（0 = 按 CPU 自动，填了就是上限）",
                 String.valueOf(prefs.i(Prefs.K_RESEARCH_PAR, 0)), InputType.TYPE_CLASS_NUMBER);
         fanEt = ui.fieldGroup(body, "每个查询额外开几趟引擎（0~3：0 只用主引擎，3 含第二页+RSS+DDG）",
@@ -344,10 +344,10 @@ public class SettingsWebPage {
 
         body.addView(ui.groupLabel("网页安全边界"));
         mixedCb = ui.check("允许 https 页面里的 http 子资源（默认开：关掉会让一批老站点白屏）",
-                prefs.b("web_mixed_content", true));
+                prefs.b(Prefs.K_WEB_MIXED_CONTENT, true));
         body.addView(mixedCb);
         tpcCb = ui.check("允许第三方 Cookie（默认开：关掉后很多站点的登录态会失效）",
-                prefs.b("web_third_party_cookie", true));
+                prefs.b(Prefs.K_WEB_THIRD_PARTY_COOKIE, true));
         body.addView(tpcCb);
         body.addView(ui.hint("说明清楚代价：这两项开着，内置浏览器更接近普通浏览器，能正常显示老站点、"
                 + "也能沿用你在网页里已登录的账号；代价是页面可以用明文子资源、第三方 Cookie 也能读到登录态。"
@@ -356,7 +356,7 @@ public class SettingsWebPage {
         body.addView(ui.groupLabel("智能体"));
         stepsEt = ui.fieldGroup(body, "最多工具调用步数", String.valueOf(prefs.maxSteps()),
                 InputType.TYPE_CLASS_NUMBER);
-        allowWriteCb = ui.check("允许 AI 直接写入工作区文件（WRITE）", prefs.allowWrite());
+        allowWriteCb = ui.check(Prefs.TXT_ALLOW_WRITE, prefs.allowWrite());
         body.addView(allowWriteCb);
         body.addView(ui.saveButton(new Runnable() {
             public void run() {
@@ -382,13 +382,13 @@ public class SettingsWebPage {
         prefs.setI(Prefs.K_DRILL, SettingRule.in(raw(drillEt), prefs.i(Prefs.K_DRILL, 1), 0, Integer.MAX_VALUE));
         prefs.setI(Prefs.K_SEARCH_TIMEOUT, SettingRule.in(raw(timeoutEt), prefs.i(Prefs.K_SEARCH_TIMEOUT, 22000), 1000, Integer.MAX_VALUE));
         if (dedupEt != null) {
-            prefs.setI("dedup_min", SettingRule.in(raw(dedupEt), prefs.i("dedup_min", 0), 0, Integer.MAX_VALUE));
+            prefs.setI(Prefs.K_DEDUP_MIN, SettingRule.in(raw(dedupEt), prefs.i(Prefs.K_DEDUP_MIN, 0), 0, Integer.MAX_VALUE));
         }
         if (rsCallsEt != null) {
-            prefs.setI("rs_calls", SettingRule.in(raw(rsCallsEt), prefs.i("rs_calls", 0), 0, Integer.MAX_VALUE));
+            prefs.setI(Prefs.K_RS_CALLS, SettingRule.in(raw(rsCallsEt), prefs.i(Prefs.K_RS_CALLS, 0), 0, Integer.MAX_VALUE));
         }
         if (rsCacheEt != null) {
-            prefs.setI("rs_cache_min", SettingRule.in(raw(rsCacheEt), prefs.i("rs_cache_min", 0), 0, Integer.MAX_VALUE));
+            prefs.setI(Prefs.K_RS_CACHE_MIN, SettingRule.in(raw(rsCacheEt), prefs.i(Prefs.K_RS_CACHE_MIN, 0), 0, Integer.MAX_VALUE));
         }
         if (parEt != null) {
             prefs.setI(Prefs.K_RESEARCH_PAR, SettingRule.in(raw(parEt), prefs.i(Prefs.K_RESEARCH_PAR, 0), 0, Integer.MAX_VALUE));
@@ -408,8 +408,8 @@ public class SettingsWebPage {
         if (pageCacheEt != null) {
             prefs.setI(Prefs.K_PAGE_CACHE_MIN, SettingRule.in(raw(pageCacheEt), prefs.i(Prefs.K_PAGE_CACHE_MIN, 360), 0, Integer.MAX_VALUE));
         }
-        if (mixedCb != null) prefs.setB("web_mixed_content", mixedCb.isChecked());
-        if (tpcCb != null) prefs.setB("web_third_party_cookie", tpcCb.isChecked());
+        if (mixedCb != null) prefs.setB(Prefs.K_WEB_MIXED_CONTENT, mixedCb.isChecked());
+        if (tpcCb != null) prefs.setB(Prefs.K_WEB_THIRD_PARTY_COOKIE, tpcCb.isChecked());
         prefs.setStr(Prefs.K_PROXY, editStr(proxyEt, prefs.str(Prefs.K_PROXY, "")));
         Util.configureProxy(prefs.str(Prefs.K_PROXY, ""));
         if (firstPartyCb != null) prefs.setB(Prefs.K_FIRSTPARTY, firstPartyCb.isChecked());
@@ -420,7 +420,7 @@ public class SettingsWebPage {
         if (searxEt != null) {
             String base = searxEt.getText().toString().trim();
             if (base.length() > 0 && !base.startsWith("http")) base = "http://" + base;
-            prefs.setStr("searx_base", base);
+            prefs.setStr(Prefs.K_SEARX_BASE, base);
         }
     }
 

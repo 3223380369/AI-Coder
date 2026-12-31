@@ -176,7 +176,7 @@ final class AgentProbe {
         // ① 抽帧（按时长 + 可用内存自动，或用户设定的上限）
         long t0 = System.currentTimeMillis();
         File vdir = new File(App.ctx().getCacheDir(), "vframes");
-        java.util.List<File> frames = MediaVideo.frames(App.ctx(), video, info, prefs.i("vid_frames", 0), vdir);
+        java.util.List<File> frames = MediaVideo.frames(App.ctx(), video, info, prefs.i(Prefs.K_VID_FRAMES, 0), vdir);
         log.append("① 抽帧：").append(frames.size()).append(" 张，耗时 ").append(System.currentTimeMillis() - t0).append("ms")
                 .append("（每张长边≤768，关键帧）\n");
         if (frames.isEmpty()) log.append("   ⚠ 抽帧为空：这段视频可能只有音频轨，或关键帧解不出来\n");
@@ -233,7 +233,7 @@ final class AgentProbe {
             boolean pooled = false;
             if (!mainVision) {
                 pool = ModelPool.get(App.ctx());
-                ve = pool.acquire("vision", prefs.i("sub_ctx", 4096), prefs.i(Prefs.K_THREADS, 6));
+                ve = pool.acquire("vision", prefs.i(Prefs.K_SUB_CTX, 4096), prefs.i(Prefs.K_THREADS, 6));
                 pooled = ve != null;
                 log.append("③ 视觉：主模型没有投影器，改用子智能体 vision 角色 → ")
                         .append(pooled ? "已加载" : "不可用（" + pool.lastReason + "）").append("\n");

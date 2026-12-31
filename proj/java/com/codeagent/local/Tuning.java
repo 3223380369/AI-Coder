@@ -67,14 +67,14 @@ public final class Tuning {
 
     /** 重复提问判定的时间窗：上下文越大，一段对话持续得越久，窗口跟着放大（不写死 30 分钟）。 */
     public int dedupMin() {
-        int manual = prefs.i("dedup_min", 0);
+        int manual = prefs.i(Prefs.K_DEDUP_MIN, 0);
         if (manual > 0) return manual;
         return clamp(ctx() / 1024 + 8, 5, 240);   // 16K→24 分钟，32K→40 分钟
     }
 
     /** 单轮 RESEARCH 次数上限：大机器允许更多补搜，小机器收紧，避免一轮问答拖成十分钟。 */
     public int researchCap() {
-        int manual = prefs.i("rs_calls", 0);
+        int manual = prefs.i(Prefs.K_RS_CALLS, 0);
         if (manual > 0) return manual;
         return clamp(1 + big(), 1, 5);          // 8G→2 · 16G→3 · 32G→4
     }

@@ -52,11 +52,11 @@ public final class ModelPool {
     }
 
     public boolean enabled() {
-        return prefs.b("subagent_on", false);
+        return prefs.b(Prefs.K_SUBAGENT_ON, false);
     }
 
     public String pathFor(String role) {
-        return prefs.str("sub_" + role + "_path", "");
+        return prefs.str(Prefs.subKey(role), "");
     }
 
     /** 当前子模型角色（空串表示没有加载）。 */
@@ -140,7 +140,7 @@ public final class ModelPool {
         // 喂图片进去只会被忽略。这里在准入之前就把配套投影器找出来，体积一并计入预算。
         String mp = "";
         if ("vision".equals(role)) {
-            mp = prefs.str("sub_vision_mmproj_path", "");
+            mp = prefs.str(Prefs.K_SUB_VISION_MMPROJ_PATH, "");
             if (mp.length() == 0 || !new File(mp).exists()) {
                 mp = scanVisionMmproj(f, path);
             }
@@ -215,6 +215,13 @@ public final class ModelPool {
                     }
                 }
             }
+        } catch (Throwable ignored) {
+        }
+        // 预算台账：子模型也是实打实占内存的。以前只有主模型加载会记账，
+        // reader/coder/vision/planner 装进来的占用在估算里等于不存在，界面上的「可用内存」偏乐观。
+        try {
+            MemLedger.rememberSuccess(prefs, GgufMeta.read(path),
+                    f.getName() + "（" + role + " 子模型）", nCtx, threads, avail);
         } catch (Throwable ignored) {
         }
         return e;
@@ -297,7 +304,7 @@ public final class ModelPool {
     public String runOnce(String role, String prompt, int maxTokens, String goal, String imagePath) {
         long t0 = System.currentTimeMillis();
         int threads = prefs.i(Prefs.K_THREADS, Math.max(2, new DeviceProfile(ctx).cores / 2));
-        int ctxTok = prefs.i("sub_ctx", 4096);
+        int ctxTok = prefs.i(Prefs.K_SUB_CTX, 4096);
         LlmEngine e = acquire(role, ctxTok, threads);
         if (e == null) {
             return "✗ " + role + "：" + lastReason;
@@ -348,7 +355,7 @@ public final class ModelPool {
         String info = e.modelInfo();
         String ans = out == null ? "" : out.trim();
         // 不再写死 600 字：默认原样交回，只有用户在设置里明确填了上限才截断
-        int capChars = prefs.i("sub_answer_chars", 0);
+        int capChars = prefs.i(Prefs.K_SUB_ANSWER_CHARS, 0);
         if (capChars > 0 && ans.length() > capChars) {
             ans = ans.substring(0, capChars) + "…（已按设置截到 " + capChars + " 字）";
         }

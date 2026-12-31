@@ -65,7 +65,11 @@ import shutil
 if os.path.isdir(CLS):
     shutil.rmtree(CLS, ignore_errors=True)
 os.makedirs(CLS, exist_ok=True)
-run([JAVAC, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-nowarn",
+# 以前这里是 -nowarn：100 条告警（含 cast/unchecked/rawtypes/serial 这类真隐患）全被吃掉，构建永远是"干净"的。
+# 改成只屏蔽 deprecation（94 条：WebView/TTS/Notification 旧 API，短期内不换）和 -options（-source 8 的固定提示），
+# 其它类别照实打出来，构建日志里能看见。不加 -Werror：告警不阻断出包，但必须可见。
+run([JAVAC, "-encoding", "UTF-8", "-source", "8", "-target", "8",
+     "-Xlint:all,-deprecation,-options", "-Xmaxwarns", "50",
      "-bootclasspath", AJ, "-classpath", AJ + ";" + RHINO,
      "-d", CLS] + srcs)
 

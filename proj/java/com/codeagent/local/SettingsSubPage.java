@@ -61,13 +61,13 @@ public class SettingsSubPage {
 
     /** 把这一页的输入写回设置；界面没建过就一个都不写，避免空值覆盖用户原配置。 */
     public void save() {
-        if (subCb != null) prefs.setB("subagent_on", subCb.isChecked());
-        if (subReaderEt != null) prefs.setStr("sub_reader_path", subReaderEt.getText().toString().trim());
-        if (subCoderEt != null) prefs.setStr("sub_coder_path", subCoderEt.getText().toString().trim());
-        if (subVisionEt != null) prefs.setStr("sub_vision_path", subVisionEt.getText().toString().trim());
-        if (subPlannerEt != null) prefs.setStr("sub_planner_path", subPlannerEt.getText().toString().trim());
-        if (subVisionProjEt != null) prefs.setStr("sub_vision_mmproj_path", subVisionProjEt.getText().toString().trim());
-        if (subCtxEt != null) prefs.setI("sub_ctx", SettingRule.in(raw(subCtxEt), 4096, 512, Integer.MAX_VALUE));
+        if (subCb != null) prefs.setB(Prefs.K_SUBAGENT_ON, subCb.isChecked());
+        if (subReaderEt != null) prefs.setStr(Prefs.K_SUB_READER_PATH, subReaderEt.getText().toString().trim());
+        if (subCoderEt != null) prefs.setStr(Prefs.K_SUB_CODER_PATH, subCoderEt.getText().toString().trim());
+        if (subVisionEt != null) prefs.setStr(Prefs.K_SUB_VISION_PATH, subVisionEt.getText().toString().trim());
+        if (subPlannerEt != null) prefs.setStr(Prefs.K_SUB_PLANNER_PATH, subPlannerEt.getText().toString().trim());
+        if (subVisionProjEt != null) prefs.setStr(Prefs.K_SUB_VISION_MMPROJ_PATH, subVisionProjEt.getText().toString().trim());
+        if (subCtxEt != null) prefs.setI(Prefs.K_SUB_CTX, SettingRule.in(raw(subCtxEt), 4096, 512, Integer.MAX_VALUE));
     }
     public LinearLayout build() {
         LinearLayout body = ui.newBody();
@@ -75,7 +75,7 @@ public class SettingsSubPage {
         body.addView(ui.hint("主模型常驻。子模型只在需要时按角色临时加载，跑完立即卸载；"
                 + "能不能挂上去由「模型体积 + KV 估算 vs 当前可用内存」当场算，不写死档位。"));
 
-        subCb = ui.check("启用子智能体池", prefs.b("subagent_on", false));
+        subCb = ui.check("启用子智能体池", prefs.b(Prefs.K_SUBAGENT_ON, false));
         body.addView(subCb);
 
         subStateView = ui.hint("");
@@ -90,17 +90,17 @@ public class SettingsSubPage {
                 + "这里只管把它挂到哪个角色上。"));
 
         subReaderEt = ui.fieldGroup(body, "reader · 读网页/长材料（留空=未配置）",
-                prefs.str("sub_reader_path", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_SUB_READER_PATH, ""), InputType.TYPE_CLASS_TEXT);
         rolePickers(body, subReaderEt, "reader");
         subCoderEt = ui.fieldGroup(body, "coder · 写码/改码",
-                prefs.str("sub_coder_path", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_SUB_CODER_PATH, ""), InputType.TYPE_CLASS_TEXT);
         rolePickers(body, subCoderEt, "coder");
         subVisionEt = ui.fieldGroup(body, "vision · 看视频帧/看图",
-                prefs.str("sub_vision_path", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_SUB_VISION_PATH, ""), InputType.TYPE_CLASS_TEXT);
         rolePickers(body, subVisionEt, "vision");
         subVisionProjEt = ui.fieldGroup(body,
                 "vision · 视觉/音频投影器（omni 类多模态模型必须配，如 mmproj-LFM3-Omni-2B）",
-                prefs.str("sub_vision_mmproj_path", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_SUB_VISION_MMPROJ_PATH, ""), InputType.TYPE_CLASS_TEXT);
         LinearLayout projRow = new LinearLayout(ctx);
         projRow.setOrientation(LinearLayout.HORIZONTAL);
         projRow.setPadding(Util.dp(ctx, 4), Util.dp(ctx, 2), Util.dp(ctx, 4), Util.dp(ctx, 8));
@@ -112,10 +112,10 @@ public class SettingsSubPage {
         }), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         body.addView(projRow);
         subPlannerEt = ui.fieldGroup(body, "planner · 研究计划/汇总",
-                prefs.str("sub_planner_path", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_SUB_PLANNER_PATH, ""), InputType.TYPE_CLASS_TEXT);
         rolePickers(body, subPlannerEt, "planner");
         subCtxEt = ui.fieldGroup(body, "子模型上下文（token，越大越吃内存）",
-                String.valueOf(prefs.i("sub_ctx", 4096)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_SUB_CTX, 4096)), InputType.TYPE_CLASS_NUMBER);
 
         DeviceProfile dp = new DeviceProfile(ctx);
         subMemHint = ui.hint("当前可用 " + dp.availMb + " MB / 共 " + dp.totalMb + " MB · " + dp.cores + " 核。"
@@ -137,7 +137,7 @@ public class SettingsSubPage {
         int on = 0, gone = 0;
         StringBuilder lack = new StringBuilder();
         for (String r : ModelPool.ROLES) {
-            String p = prefs.str("sub_" + r + "_path", "");
+            String p = prefs.str(Prefs.subKey(r), "");
             if (p == null || p.trim().length() == 0) {
                 if (lack.length() > 0) lack.append("、");
                 lack.append(r);
@@ -153,9 +153,9 @@ public class SettingsSubPage {
         sb.append("角色配置：").append(on).append("/").append(ModelPool.ROLES.length).append(" 已配");
         if (lack.length() > 0) sb.append(" · 空着：").append(lack);
         if (gone > 0) sb.append(" · ").append(gone).append(" 个指向的文件已不在，会当成没配");
-        String vp = prefs.str("sub_vision_path", "");
+        String vp = prefs.str(Prefs.K_SUB_VISION_PATH, "");
         if (vp != null && vp.trim().length() > 0 && new File(vp.trim()).isFile()) {
-            String pr = prefs.str("sub_vision_mmproj_path", "");
+            String pr = prefs.str(Prefs.K_SUB_VISION_MMPROJ_PATH, "");
             String vn = new File(vp.trim()).getName().toLowerCase(java.util.Locale.US);
             boolean needsProj = vn.contains("omni") || vn.contains("lfm") || vn.contains("vision")
                     || vn.contains("-vl");
@@ -163,21 +163,36 @@ public class SettingsSubPage {
                 sb.append("\nvision 还没配投影器：多模态模型不挂投影器看不到图，点下面的「选 mmproj」补上");
             }
         }
-        if (!prefs.b("subagent_on", false)) sb.append("\n开关关着，配了也不会派活");
+        if (!prefs.b(Prefs.K_SUBAGENT_ON, false)) sb.append("\n开关关着，配了也不会派活");
         subStateView.setText(sb.toString());
+    }
+
+    /**
+     * 角色 -> 输入框的唯一映射。
+     * 以前这个三元链在自动挂载里写死了一份、顶部状态里又写死一份，加角色时两处都得记得改，
+     * 漏一处就是把 A 角色的路径填进 B 角色的框里，界面上还看不出来。现在只留这一处；
+     * 新加的角色没有对应输入框时返回 null，调用方跳过并写日志，不会静默错位。
+     */
+    private EditText etFor(String role) {
+        if ("reader".equals(role)) return subReaderEt;
+        if ("coder".equals(role)) return subCoderEt;
+        if ("vision".equals(role)) return subVisionEt;
+        if ("planner".equals(role)) return subPlannerEt;
+        App.append("debug_pipeline.txt", "[子模型] 角色 " + role + " 没有对应输入框，本次跳过界面回填");
+        return null;
     }
 
     /** 把 models 目录里现成的小模型挂到还空着的角色上，省得补完文件还得一个个手填。 */
     private void autoMount() {
         StringBuilder done = new StringBuilder();
         // vision 先单独处理：它不仅要模型，还要配套投影器，随便挂个纯文本模型等于白配
-        String vp = prefs.str("sub_vision_path", "");
+        String vp = prefs.str(Prefs.K_SUB_VISION_PATH, "");
         boolean visionEmpty = vp == null || vp.trim().length() == 0 || !new File(vp.trim()).isFile();
         if (visionEmpty) {
             File[] pair = pickVisionPair();
             if (pair != null) {
-                prefs.setStr("sub_vision_path", pair[0].getAbsolutePath());
-                prefs.setStr("sub_vision_mmproj_path", pair[1].getAbsolutePath());
+                prefs.setStr(Prefs.K_SUB_VISION_PATH, pair[0].getAbsolutePath());
+                prefs.setStr(Prefs.K_SUB_VISION_MMPROJ_PATH, pair[1].getAbsolutePath());
                 if (subVisionEt != null) subVisionEt.setText(pair[0].getAbsolutePath());
                 if (subVisionProjEt != null) subVisionProjEt.setText(pair[1].getAbsolutePath());
                 done.append("vision（").append(pair[0].getName()).append(" + ")
@@ -187,13 +202,11 @@ public class SettingsSubPage {
         File cand = pickCandidate();
         for (String r : ModelPool.ROLES) {
             if ("vision".equals(r) && done.length() > 0) continue;   // 上面已经配好了
-            String cur = prefs.str("sub_" + r + "_path", "");
+            String cur = prefs.str(Prefs.subKey(r), "");
             if (cur != null && cur.trim().length() > 0 && new File(cur).isFile()) continue;   // 已经能用，不动
             if (cand == null) continue;
-            prefs.setStr("sub_" + r + "_path", cand.getAbsolutePath());
-            EditText e = "reader".equals(r) ? subReaderEt
-                    : "coder".equals(r) ? subCoderEt
-                    : "vision".equals(r) ? subVisionEt : subPlannerEt;
+            prefs.setStr(Prefs.subKey(r), cand.getAbsolutePath());
+            EditText e = etFor(r);
             if (e != null) e.setText(cand.getAbsolutePath());
             if (done.length() > 0) done.append("、");
             done.append(r);
@@ -332,7 +345,7 @@ public class SettingsSubPage {
                     public void onClick(android.content.DialogInterface d, int which) {
                         String p = list.get(which).getAbsolutePath();
                         if (et != null) et.setText(p);
-                        prefs.setStr("sub_vision_mmproj_path", p);
+                        prefs.setStr(Prefs.K_SUB_VISION_MMPROJ_PATH, p);
                         Toast.makeText(ctx, "vision 投影器：" + list.get(which).getName(),
                                 Toast.LENGTH_SHORT).show();
                     }
@@ -377,7 +390,7 @@ public class SettingsSubPage {
                     public void onClick(android.content.DialogInterface d, int which) {
                         String p = list.get(which).getAbsolutePath();
                         et.setText(p);
-                        prefs.setStr("sub_" + role + "_path", p);
+                        prefs.setStr(Prefs.subKey(role), p);
                         Toast.makeText(ctx, role + " 已设为 " + list.get(which).getName(), Toast.LENGTH_SHORT).show();
                     }
                 })

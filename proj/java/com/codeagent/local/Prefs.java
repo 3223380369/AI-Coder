@@ -28,6 +28,10 @@ public class Prefs {
     public static final String K_ENGINE = "engine";
     public static final String K_RESULTS = "max_results";
     public static final String K_STEPS = "max_steps";
+    /** 「允许 AI 动文件」这一个开关在两页（图片与音乐 / 网页与联网）都有复选框，文案必须一模一样，
+     * 否则用户会以为这是两个不同的开关，实际写的是同一个键（allow_write）。 */
+    public static final String TXT_ALLOW_WRITE = "允许 AI 动文件（写 / 改 / 移动 / 删除；出图、生成音乐也算写盘）";
+
     public static final String K_ALLOW_WRITE = "allow_write";
     public static final String K_NO_THINK = "no_think";
     public static final String K_EXTRA = "sys_extra";
@@ -498,6 +502,75 @@ public class Prefs {
     public static final String K_MEM_LONG_CAP = "mem_long_cap";
     /** 短期草稿保留天数（0 = 不过期）。 */
     public static final String K_MEM_SHORT_DAYS = "mem_short_days";
+
+    // ===== 以下键原先在业务代码里以字符串字面量直接出现，改个名就静默失效、静态也查不到 ----------
+    // 统一集中到这里：业务代码只引用常量，键名只有这一个出处。
+    public static final String K_DEDUP_MIN = "dedup_min";
+    public static final String K_FS_SCAN_CAP = "fs_scan_cap";
+    public static final String K_HTTP_LAN = "http_lan";
+    public static final String K_HTTP_ON = "http_on";
+    public static final String K_HTTP_PORT = "http_port";
+    public static final String K_HTTP_TOKEN = "http_token";
+    public static final String K_IDLE_MIN = "idle_min";
+    public static final String K_IDLE_UNLOAD = "idle_unload";
+    public static final String K_IMAGE_API_BASE = "image_api_base";
+    public static final String K_IMAGE_API_KEY = "image_api_key";
+    public static final String K_IMAGE_ENGINE = "image_engine";
+    public static final String K_IMAGE_GEN_ON = "image_gen_on";
+    public static final String K_IMAGE_H = "image_h";
+    public static final String K_IMAGE_LOCAL_CLIP_G = "image_local_clip_g";
+    public static final String K_IMAGE_LOCAL_CLIP_L = "image_local_clip_l";
+    public static final String K_IMAGE_LOCAL_DIFFUSION = "image_local_diffusion";
+    public static final String K_IMAGE_LOCAL_LLM = "image_local_llm";
+    public static final String K_IMAGE_LOCAL_LORA_DIR = "image_local_lora_dir";
+    public static final String K_IMAGE_LOCAL_MODEL = "image_local_model";
+    public static final String K_IMAGE_LOCAL_NEGATIVE = "image_local_negative";
+    public static final String K_IMAGE_LOCAL_SAMPLER = "image_local_sampler";
+    public static final String K_IMAGE_LOCAL_SEED = "image_local_seed";
+    public static final String K_IMAGE_LOCAL_STEPS = "image_local_steps";
+    public static final String K_IMAGE_LOCAL_T5XXL = "image_local_t5xxl";
+    public static final String K_IMAGE_LOCAL_THREADS = "image_local_threads";
+    public static final String K_IMAGE_LOCAL_TIMEOUT = "image_local_timeout";
+    public static final String K_IMAGE_LOCAL_VAE = "image_local_vae";
+    public static final String K_IMAGE_W = "image_w";
+    public static final String K_KB_DEPTH = "kb_depth";
+    public static final String K_KB_ON = "kb_on";
+    public static final String K_KB_TOP = "kb_top";
+    public static final String K_MEM_SHORT_CAP = "mem_short_cap";
+    public static final String K_MUSIC_LOCAL_BACKEND = "music_local_backend";
+    public static final String K_MUSIC_LOCAL_MODEL = "music_local_model";
+    public static final String K_MUSIC_LOCAL_STEPS = "music_local_steps";
+    public static final String K_MUSIC_LOCAL_THREADS = "music_local_threads";
+    public static final String K_MUSIC_LOCAL_TIMEOUT = "music_local_timeout";
+    public static final String K_MUSIC_WAIT_MIN = "music_wait_min";
+    public static final String K_ROOTFS_FILES_MAX = "rootfs_files_max";
+    public static final String K_ROOTFS_TOTAL_MB = "rootfs_total_mb";
+    public static final String K_RS_CACHE_MIN = "rs_cache_min";
+    public static final String K_RS_CALLS = "rs_calls";
+    public static final String K_SB_BASE_URL = "sb_base_url";
+    public static final String K_SB_ROOT = "sb_root";
+    public static final String K_SEARX_BASE = "searx_base";
+    public static final String K_SHORT_ANSWER_MIN = "short_answer_min";
+    public static final String K_STAT_DEPTH = "stat_depth";
+    public static final String K_SUB_ANSWER_CHARS = "sub_answer_chars";
+    public static final String K_SUB_CODER_PATH = "sub_coder_path";
+    public static final String K_SUB_CTX = "sub_ctx";
+    public static final String K_SUB_MAX_TOKENS = "sub_max_tokens";
+    public static final String K_SUB_PLANNER_PATH = "sub_planner_path";
+    public static final String K_SUB_READER_PATH = "sub_reader_path";
+    public static final String K_SUB_VISION_MMPROJ_PATH = "sub_vision_mmproj_path";
+    public static final String K_SUB_VISION_PATH = "sub_vision_path";
+    public static final String K_SUBAGENT_ON = "subagent_on";
+    public static final String K_TUNED_ONCE = "tuned_once";
+    public static final String K_VID_FRAMES = "vid_frames";
+    public static final String K_VIDEO_H = "video_h";
+    public static final String K_VIDEO_W = "video_w";
+    public static final String K_VIDEO_WAIT_MIN = "video_wait_min";
+    public static final String K_WEB_MIXED_CONTENT = "web_mixed_content";
+    public static final String K_WEB_THIRD_PARTY_COOKIE = "web_third_party_cookie";
+
+    /** 子模型路径键：sub_<role>_path。角色是运行时拼的，不能做成常量，只能收成一个函数。 */
+    public static String subKey(String role) { return "sub_" + role + "_path"; }
 
     /** 朗读字数上限：0 表示不截断。 */
     public int ttsMaxChars() {

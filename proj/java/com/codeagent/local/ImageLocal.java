@@ -30,7 +30,7 @@ public class ImageLocal {
 
     /** 用户填的模型；没填就按扩散模型的命名特征去找，不拿聊天模型凑数。 */
     public static File model(Prefs p) {
-        String m = p.str("image_local_model", "").trim();
+        String m = p.str(Prefs.K_IMAGE_LOCAL_MODEL, "").trim();
         if (m.length() > 0) {
             File f = new File(m);
             return f.isFile() ? f : null;
@@ -283,15 +283,15 @@ public class ImageLocal {
             }
             App.append("debug_pipeline.txt", "[出图] 中文提示词转英文：" + ptSd);
         }
-        int w = align(p.i("image_w", defaultSize()), 512);
-        int h = align(p.i("image_h", defaultSize()), 512);
-        int steps = Math.max(1, p.i("image_local_steps", 20));
-        int threads = Math.max(0, p.i("image_local_threads", 0));
+        int w = align(p.i(Prefs.K_IMAGE_W, defaultSize()), 512);
+        int h = align(p.i(Prefs.K_IMAGE_H, defaultSize()), 512);
+        int steps = Math.max(1, p.i(Prefs.K_IMAGE_LOCAL_STEPS, 20));
+        int threads = Math.max(0, p.i(Prefs.K_IMAGE_LOCAL_THREADS, 0));
         // 种子：设置里填了就用它（同提示词可复现），填 -1 或留空才随机。
         // 以前完全忽略设置、每次自己随机，和「同设置同结果」的承诺不符。
-        int seedCfg = p.i("image_local_seed", -1);
+        int seedCfg = p.i(Prefs.K_IMAGE_LOCAL_SEED, -1);
         long seed = seedCfg >= 0 ? seedCfg : new Random().nextInt(2000000000);
-        String neg = p.str("image_local_negative", "").trim();
+        String neg = p.str(Prefs.K_IMAGE_LOCAL_NEGATIVE, "").trim();
 
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA)
                 .format(new java.util.Date());
@@ -306,7 +306,7 @@ public class ImageLocal {
         cmd.add(bin.getAbsolutePath());
         // SDXL / Flux 不能只传一个 --model：主权重、文本编码器、VAE 是分开的文件。
         // 用户在设置里填了这些就用它们；一个都没填才退回单文件模式。
-        String diffusion = p.str("image_local_diffusion", "").trim();
+        String diffusion = p.str(Prefs.K_IMAGE_LOCAL_DIFFUSION, "").trim();
         if (diffusion.length() > 0 && new File(diffusion).isFile()) {
             cmd.add("--diffusion-model");
             cmd.add(diffusion);
@@ -314,17 +314,17 @@ public class ImageLocal {
             cmd.add("--model");
             cmd.add(m.getAbsolutePath());
         }
-        addIfExists(cmd, "--clip_l", p.str("image_local_clip_l", ""));
-        addIfExists(cmd, "--clip_g", p.str("image_local_clip_g", ""));
-        addIfExists(cmd, "--t5xxl", p.str("image_local_t5xxl", ""));
+        addIfExists(cmd, "--clip_l", p.str(Prefs.K_IMAGE_LOCAL_CLIP_L, ""));
+        addIfExists(cmd, "--clip_g", p.str(Prefs.K_IMAGE_LOCAL_CLIP_G, ""));
+        addIfExists(cmd, "--t5xxl", p.str(Prefs.K_IMAGE_LOCAL_T5XXL, ""));
         // Z-Image / Qwen-Image / MOSS 这类 DiT 不用 CLIP+T5，而是用一个 LLM 当文本编码器（Qwen3-4B / Qwen3-VL）。
-        addIfExists(cmd, "--llm", p.str("image_local_llm", ""));
-        String loraDir = p.str("image_local_lora_dir", "").trim();
+        addIfExists(cmd, "--llm", p.str(Prefs.K_IMAGE_LOCAL_LLM, ""));
+        String loraDir = p.str(Prefs.K_IMAGE_LOCAL_LORA_DIR, "").trim();
         if (loraDir.length() > 0 && new File(loraDir).isDirectory()) {
             cmd.add("--lora-model-dir");
             cmd.add(loraDir);
         }
-        String vae = p.str("image_local_vae", "").trim();
+        String vae = p.str(Prefs.K_IMAGE_LOCAL_VAE, "").trim();
         if (vae.length() > 0) {
             cmd.add("--vae");
             cmd.add(vae);
@@ -343,7 +343,7 @@ public class ImageLocal {
         cmd.add(String.valueOf(steps));
         cmd.add("--seed");
         cmd.add(String.valueOf(seed));
-        String sampler = p.str("image_local_sampler", "").trim();
+        String sampler = p.str(Prefs.K_IMAGE_LOCAL_SAMPLER, "").trim();
         if (sampler.length() > 0) {
             cmd.add("--sampling-method");
             cmd.add(sampler);
@@ -391,7 +391,7 @@ public class ImageLocal {
             });
             t.setDaemon(true);
             t.start();
-            int timeoutSec = Math.max(0, p.i("image_local_timeout", 0));
+            int timeoutSec = Math.max(0, p.i(Prefs.K_IMAGE_LOCAL_TIMEOUT, 0));
             if (timeoutSec > 0) {
                 boolean done = proc.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS);
                 if (!done) {

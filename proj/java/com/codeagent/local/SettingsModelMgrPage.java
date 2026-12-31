@@ -763,18 +763,18 @@ public class SettingsModelMgrPage {
         if (absPath.equals(prefs.audioMmproj())) sb.append("音频投影器 ");
         if (absPath.equals(prefs.asrModel())) sb.append("语音转写 ");
         if (absPath.equals(prefs.embedModel())) sb.append("向量模型 ");
-        if (absPath.equals(prefs.str("image_local_model", ""))) sb.append("本地出图 ");
-        if (absPath.equals(prefs.str("image_local_llm", ""))) sb.append("出图文本编码器 ");
-        if (absPath.equals(prefs.str("image_local_vae", ""))) sb.append("出图 VAE ");
-        if (absPath.equals(prefs.str("music_local_model", ""))) sb.append("本地音乐 ");
+        if (absPath.equals(prefs.str(Prefs.K_IMAGE_LOCAL_MODEL, ""))) sb.append("本地出图 ");
+        if (absPath.equals(prefs.str(Prefs.K_IMAGE_LOCAL_LLM, ""))) sb.append("出图文本编码器 ");
+        if (absPath.equals(prefs.str(Prefs.K_IMAGE_LOCAL_VAE, ""))) sb.append("出图 VAE ");
+        if (absPath.equals(prefs.str(Prefs.K_MUSIC_LOCAL_MODEL, ""))) sb.append("本地音乐 ");
         if (absPath.equals(prefs.translateModel())) sb.append("翻译模型 ");
         // 槽位没填、但引擎会自己按目录/家族名认出来：不写清楚就会出现「能力卡说出图已就绪，
         // 模型列表却说这个文件未绑定」的自相矛盾。这里按实际解析结果标成「自动识别」。
-        if (!absPath.equals(prefs.str("image_local_model", ""))
+        if (!absPath.equals(prefs.str(Prefs.K_IMAGE_LOCAL_MODEL, ""))
                 && autoImage != null && absPath.equals(autoImage.getAbsolutePath())) {
             sb.append("本地出图（自动识别） ");
         }
-        if (!absPath.equals(prefs.str("music_local_model", ""))
+        if (!absPath.equals(prefs.str(Prefs.K_MUSIC_LOCAL_MODEL, ""))
                 && autoMusic != null && absPath.equals(autoMusic.getAbsolutePath())) {
             sb.append("本地音乐（自动识别） ");
         }
@@ -786,7 +786,7 @@ public class SettingsModelMgrPage {
         }
         String[] roles = {"reader", "coder", "vision", "planner"};
         for (String r : roles) {
-            if (absPath.equals(prefs.str("sub_" + r + "_path", ""))) sb.append("子·").append(r).append(' ');
+            if (absPath.equals(prefs.str(Prefs.subKey(r), ""))) sb.append("子·").append(r).append(' ');
         }
         return sb.length() == 0 ? "" : sb.toString().trim();
     }
@@ -1185,7 +1185,7 @@ public class SettingsModelMgrPage {
         }
         String[] roles = {"reader", "coder", "vision", "planner"};
         for (String r : roles) {
-            String k = "sub_" + r + "_path";
+            String k = Prefs.subKey(r);
             if (absPath.equals(prefs.str(k, ""))) prefs.setStr(k, "");
         }
     }

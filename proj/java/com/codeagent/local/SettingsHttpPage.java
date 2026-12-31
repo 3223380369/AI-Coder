@@ -49,10 +49,10 @@ final class SettingsHttpPage {
 
     /** 把这一页的控件值写回设置。界面没建过就什么都不写，避免拿空值覆盖用户原配置。 */
     void save() {
-        if (httpCb != null) prefs.setB("http_on", httpCb.isChecked());
-        if (httpPortEt != null) prefs.setI("http_port", SettingRule.in(SettingsView.raw(httpPortEt), 11434, 1024, 65535));
-        if (httpLanCb != null) prefs.setB("http_lan", httpLanCb.isChecked());
-        if (httpTokenEt != null) prefs.setStr("http_token", httpTokenEt.getText().toString().trim());
+        if (httpCb != null) prefs.setB(Prefs.K_HTTP_ON, httpCb.isChecked());
+        if (httpPortEt != null) prefs.setI(Prefs.K_HTTP_PORT, SettingRule.in(SettingsView.raw(httpPortEt), 11434, 1024, 65535));
+        if (httpLanCb != null) prefs.setB(Prefs.K_HTTP_LAN, httpLanCb.isChecked());
+        if (httpTokenEt != null) prefs.setStr(Prefs.K_HTTP_TOKEN, httpTokenEt.getText().toString().trim());
         if (pcUrlEt != null) prefs.setStr(Prefs.K_PC_URL, pcUrlEt.getText().toString().trim());
         if (pcTokenEt != null) prefs.setStr(Prefs.K_PC_TOKEN, pcTokenEt.getText().toString().trim());
     }
@@ -61,14 +61,14 @@ final class SettingsHttpPage {
         body.addView(ui.groupLabel("本地 API 服务"));
         body.addView(ui.hint("把手机上的 GGUF 开成接口，别的程序（电脑、脚本、其他 App）就能直接调。"
                 + "默认只监听 127.0.0.1；勾选下面的「允许局域网访问」后才对同网段开放，建议同时设访问令牌。"));
-        httpCb = ui.check("启用 API 服务", prefs.b("http_on", false));
+        httpCb = ui.check("启用 API 服务", prefs.b(Prefs.K_HTTP_ON, false));
         body.addView(httpCb);
         httpPortEt = ui.fieldGroup(body, "端口（Ollama 默认 11434）",
-                String.valueOf(prefs.i("http_port", 11434)), InputType.TYPE_CLASS_NUMBER);
-        httpLanCb = ui.check("允许局域网访问（0.0.0.0；令牌为空时外部请求一律拒绝）", prefs.b("http_lan", false));
+                String.valueOf(prefs.i(Prefs.K_HTTP_PORT, 11434)), InputType.TYPE_CLASS_NUMBER);
+        httpLanCb = ui.check("允许局域网访问（0.0.0.0；令牌为空时外部请求一律拒绝）", prefs.b(Prefs.K_HTTP_LAN, false));
         body.addView(httpLanCb);
         httpTokenEt = ui.fieldGroup(body, "访问令牌（本机回环可留空；开放局域网时必须填，否则全拒）",
-                prefs.str("http_token", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_HTTP_TOKEN, ""), InputType.TYPE_CLASS_TEXT);
         body.addView(ui.hint("带 token 时：请求头加 Authorization: Bearer <token>，或在 URL 后加 ?token=<token>。"));
         LinearLayout tokRow = new LinearLayout(ctx);
         tokRow.setOrientation(LinearLayout.HORIZONTAL);

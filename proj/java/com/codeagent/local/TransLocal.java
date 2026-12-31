@@ -123,6 +123,15 @@ public final class TransLocal {
                     return "";
                 }
                 loadedPath = f.getAbsolutePath();
+                // 翻译模型用完就卸，但装进来的那一刻确实占过内存；台账只记主模型的话，
+                // 设置页算出来的「可用内存」会比实际乐观，翻译时就容易撞内存不够。
+                try {
+                    Prefs px = new Prefs(c);
+                    DeviceProfile dv = new DeviceProfile(c);
+                    MemLedger.rememberSuccess(px, GgufMeta.read(f.getAbsolutePath()),
+                            f.getName() + "（翻译模型）", ctx, threads, dv.availMb);
+                } catch (Throwable ignored) {
+                }
                 App.append("debug_pipeline.txt", "[翻译] 加载 " + f.getName() + " 用了 "
                         + (System.currentTimeMillis() - t0) + "ms（ctx " + ctx + " · " + threads + " 线程）");
             }

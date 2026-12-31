@@ -1,5 +1,7 @@
 package com.codeagent.local.tool;
 
+
+import com.codeagent.local.Prefs;
 import com.codeagent.local.*;
 
 import org.json.JSONObject;
@@ -77,13 +79,13 @@ public class ToolImageGen implements Tool {
         }
 
         // 尺寸：用户没指定就用设置里的；指定了才临时套用（生成完还原，不污染设置）
-        int oldW = c.prefs.i("image_w", 0);
-        int oldH = c.prefs.i("image_h", 0);
+        int oldW = c.prefs.i(Prefs.K_IMAGE_W, 0);
+        int oldH = c.prefs.i(Prefs.K_IMAGE_H, 0);
         boolean restore = false;
         try {
             if (w > 0 || h > 0) {
-                if (w > 0) c.prefs.setI("image_w", ImageLocal.align(w, 512));
-                if (h > 0) c.prefs.setI("image_h", ImageLocal.align(h, 512));
+                if (w > 0) c.prefs.setI(Prefs.K_IMAGE_W, ImageLocal.align(w, 512));
+                if (h > 0) c.prefs.setI(Prefs.K_IMAGE_H, ImageLocal.align(h, 512));
                 restore = true;
             }
             c.note("🖼 正在出图（本机能跑就跑本地扩散，跑不动才走在线通道，慢一点别急）…");
@@ -121,8 +123,8 @@ public class ToolImageGen implements Tool {
             return sb.toString();
         } finally {
             if (restore) {
-                c.prefs.setI("image_w", oldW);
-                c.prefs.setI("image_h", oldH);
+                c.prefs.setI(Prefs.K_IMAGE_W, oldW);
+                c.prefs.setI(Prefs.K_IMAGE_H, oldH);
             }
         }
     }

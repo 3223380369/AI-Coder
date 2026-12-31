@@ -57,7 +57,7 @@ public class MusicLocal {
      * 两个家族都在就不互相抢，按需求挑。
      */
     public static File model(Prefs p, int wantSeconds) {
-        String m = p.str("music_local_model", "").trim();
+        String m = p.str(Prefs.K_MUSIC_LOCAL_MODEL, "").trim();
         if (m.length() > 0) {
             File f = new File(m);
             return f.isFile() ? f : null;
@@ -126,7 +126,7 @@ public class MusicLocal {
 
     /** 用户在设置里填了路径、但那个文件其实不在时，报错要指向那条路径，别含糊说「还没有模型」。 */
     private static String pathMiss(Prefs p) {
-        String m = p == null ? "" : p.str("music_local_model", "").trim();
+        String m = p == null ? "" : p.str(Prefs.K_MUSIC_LOCAL_MODEL, "").trim();
         if (m.length() == 0) return "";
         if (new File(m).isFile()) return "";
         return "设置里填的音乐模型路径不存在：" + m + "（把这格清空就自动在 models/music 与模型目录里找）";
@@ -172,7 +172,7 @@ public class MusicLocal {
         r.engine = "audio.cpp · " + ("stable_audio".equals(fam) ? "stable-audio-3" : "musicgen");
         int maxSec = maxSeconds(fam);
         int sec = seconds <= 0 ? 10 : Math.min(maxSec, Math.max(1, seconds));
-        int threads = Math.max(0, p.i("music_local_threads", 0));
+        int threads = Math.max(0, p.i(Prefs.K_MUSIC_LOCAL_THREADS, 0));
 
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA)
                 .format(new java.util.Date());
@@ -193,13 +193,13 @@ public class MusicLocal {
         cmd.add("--model");
         cmd.add(m.getAbsolutePath());
         cmd.add("--backend");
-        cmd.add(p.str("music_local_backend", "cpu"));
+        cmd.add(p.str(Prefs.K_MUSIC_LOCAL_BACKEND, "cpu"));
         if (threads > 0) {
             cmd.add("--threads");
             cmd.add(String.valueOf(threads));
         }
         if ("stable_audio".equals(fam)) {
-            int steps = p.i("music_local_steps", 8);
+            int steps = p.i(Prefs.K_MUSIC_LOCAL_STEPS, 8);
             if (steps < 1) steps = 8;
             cmd.add("--num-inference-steps");
             cmd.add(String.valueOf(steps));
@@ -243,7 +243,7 @@ public class MusicLocal {
             t.setDaemon(true);
             t.start();
 
-            int timeoutSec = Math.max(0, p.i("music_local_timeout", 0));
+            int timeoutSec = Math.max(0, p.i(Prefs.K_MUSIC_LOCAL_TIMEOUT, 0));
             if (timeoutSec > 0) {
                 boolean done = proc.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS);
                 if (!done) {

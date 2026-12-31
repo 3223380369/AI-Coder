@@ -39,6 +39,8 @@ public final class HttpServer {
 
     /** 带错误码的异常：客户端能区分「忙 / 没模型 / 内存不够」，而不是只看一句中文。 */
     public static class ApiError extends Exception {
+        /** 异常跨进程/跨版本传递时的序列化标识；不给的话编译告警，且换版本后可能反序列化失败。 */
+        private static final long serialVersionUID = 1L;
         public final String code;
         public final int status;
 

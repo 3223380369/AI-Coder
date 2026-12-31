@@ -1,5 +1,7 @@
 package com.codeagent.local.tool;
 
+
+import com.codeagent.local.Prefs;
 import com.codeagent.local.*;
 
 import org.json.JSONObject;
@@ -206,7 +208,7 @@ public class ToolMusicGen implements Tool {
         String jobId = j.optString("jobId", "");
         if (jobId.length() == 0) throw new IllegalStateException("电脑没有返回任务号：" + brief(resp));
 
-        int waitMin = c.prefs.i("music_wait_min", 45);
+        int waitMin = c.prefs.i(Prefs.K_MUSIC_WAIT_MIN, 45);
         if (waitMin <= 0) waitMin = 45;
         long deadline = System.currentTimeMillis() + waitMin * 60L * 1000L;
         String state = "running";
@@ -274,7 +276,7 @@ public class ToolMusicGen implements Tool {
     // ---------------------------------------------------------------- 本机规则合成
 
     private String localSynth(ToolCtx c, String prompt, int seconds) {
-        long seed = c.prefs.i("music_seed", -1);
+        long seed = c.prefs.i(Prefs.K_MUSIC_SEED, -1);
         if (seed < 0) seed = (prompt + "|" + seconds).hashCode();
 
         c.note("🎵 正在手机本地规则合成音乐…");

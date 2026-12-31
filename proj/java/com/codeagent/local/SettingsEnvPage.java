@@ -63,15 +63,15 @@ final class SettingsEnvPage {
         body.addView(ui.hint("这些以前是写死在代码里的天花板。填 0 就是「不限制 / 按本机自动」，"
                 + "填了数字就完全按你填的跑——机器越好，越该把这些调大。"));
         fsCapEt = ui.fieldGroup(body, "文件扫描条数上限（0 = 不限）",
-                String.valueOf(prefs.i("fs_scan_cap", 0)), android.text.InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_FS_SCAN_CAP, 0)), android.text.InputType.TYPE_CLASS_NUMBER);
         statDepthEt = ui.fieldGroup(body, "目录统计递归层数（默认 8）",
-                String.valueOf(prefs.i("stat_depth", 8)), android.text.InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_STAT_DEPTH, 8)), android.text.InputType.TYPE_CLASS_NUMBER);
         kbDepthEt = ui.fieldGroup(body, "知识库索引递归层数（默认 8）",
-                String.valueOf(prefs.i("kb_depth", 0)), android.text.InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_KB_DEPTH, 0)), android.text.InputType.TYPE_CLASS_NUMBER);
         rootfsMbEt = ui.fieldGroup(body, "沙箱底座解压上限（MB，默认 6144）",
-                String.valueOf(prefs.i("rootfs_total_mb", 6144)), android.text.InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_ROOTFS_TOTAL_MB, 6144)), android.text.InputType.TYPE_CLASS_NUMBER);
         rootfsFilesEt = ui.fieldGroup(body, "沙箱解压文件数上限（0 = 不限）",
-                String.valueOf(prefs.i("rootfs_files_max", 0)), android.text.InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_ROOTFS_FILES_MAX, 0)), android.text.InputType.TYPE_CLASS_NUMBER);
         reuseEt = ui.fieldGroup(body, "同一问题研究材料复用时长（分钟，0 = 用联网页里的设置）",
                 String.valueOf(prefs.i(Prefs.K_AGENT_REUSE_MIN, 0)), android.text.InputType.TYPE_CLASS_NUMBER);
 
@@ -142,7 +142,7 @@ final class SettingsEnvPage {
                     baseView.setText("还没装完整底座，先点「下载并安装」。");
                     return;
                 }
-                prefs.setStr("sb_root", "ubuntu");
+                prefs.setStr(Prefs.K_SB_ROOT, "ubuntu");
                 baseView.setText(baseLine() + "\n已切到完整底座。下一次执行代码、装包都走它。");
             }
         }));
@@ -153,14 +153,14 @@ final class SettingsEnvPage {
         baseRow2.addView(ui.button("↩ 切回精简版", new OnClickListener() {
             @Override
             public void onClick(View v) {
-                prefs.setStr("sb_root", "alpine");
+                prefs.setStr(Prefs.K_SB_ROOT, "alpine");
                 baseView.setText(baseLine() + "\n已切回精简版。完整底座的文件还留着，随时可以再切回去。");
             }
         }));
         baseRow2.addView(ui.button("🗑 删除完整底座", new OnClickListener() {
             @Override
             public void onClick(View v) {
-                prefs.setStr("sb_root", "alpine");
+                prefs.setStr(Prefs.K_SB_ROOT, "alpine");
                 BaseRoot.remove(ctx);
                 baseView.setText(baseLine() + "\n已删除完整底座，并切回精简版。");
             }
@@ -174,7 +174,7 @@ final class SettingsEnvPage {
                 et.setTextColor(ctx.getResources().getColor(R.color.text));
                 et.setHintTextColor(ctx.getResources().getColor(R.color.sub));
                 et.setSingleLine(true);
-                et.setText(prefs.str("sb_base_url", BaseRoot.URL_DEFAULT));
+                et.setText(prefs.str(Prefs.K_SB_BASE_URL, BaseRoot.URL_DEFAULT));
                 new AlertDialog.Builder(ctx)
                         .setTitle("完整底座下载地址")
                         .setView(et)
@@ -182,7 +182,7 @@ final class SettingsEnvPage {
                             @Override
                             public void onClick(android.content.DialogInterface d, int w) {
                                 String u = et.getText().toString().trim();
-                                prefs.setStr("sb_base_url", u.length() == 0 ? BaseRoot.URL_DEFAULT : u);
+                                prefs.setStr(Prefs.K_SB_BASE_URL, u.length() == 0 ? BaseRoot.URL_DEFAULT : u);
                                 baseView.setText(baseLine() + "\n地址已保存。");
                             }
                         })
@@ -254,24 +254,24 @@ final class SettingsEnvPage {
     /** 保存这一页的上限设置：没建过控件时一律沿用已存值，不能拿默认值把用户调好的覆盖掉。 */
     void apply() {
         if (fsCapEt != null) {
-            prefs.setI("fs_scan_cap", SettingRule.in(fsCapEt.getText().toString(),
-                    prefs.i("fs_scan_cap", 0), 0, Integer.MAX_VALUE));
+            prefs.setI(Prefs.K_FS_SCAN_CAP, SettingRule.in(fsCapEt.getText().toString(),
+                    prefs.i(Prefs.K_FS_SCAN_CAP, 0), 0, Integer.MAX_VALUE));
         }
         if (statDepthEt != null) {
-            prefs.setI("stat_depth", SettingRule.in(statDepthEt.getText().toString(),
-                    prefs.i("stat_depth", 8), 1, 64));
+            prefs.setI(Prefs.K_STAT_DEPTH, SettingRule.in(statDepthEt.getText().toString(),
+                    prefs.i(Prefs.K_STAT_DEPTH, 8), 1, 64));
         }
         if (kbDepthEt != null) {
-            prefs.setI("kb_depth", SettingRule.in(kbDepthEt.getText().toString(),
-                    prefs.i("kb_depth", 0), 0, 64));
+            prefs.setI(Prefs.K_KB_DEPTH, SettingRule.in(kbDepthEt.getText().toString(),
+                    prefs.i(Prefs.K_KB_DEPTH, 0), 0, 64));
         }
         if (rootfsMbEt != null) {
-            prefs.setI("rootfs_total_mb", SettingRule.in(rootfsMbEt.getText().toString(),
-                    prefs.i("rootfs_total_mb", 6144), 512, 65536));
+            prefs.setI(Prefs.K_ROOTFS_TOTAL_MB, SettingRule.in(rootfsMbEt.getText().toString(),
+                    prefs.i(Prefs.K_ROOTFS_TOTAL_MB, 6144), 512, 65536));
         }
         if (rootfsFilesEt != null) {
-            prefs.setI("rootfs_files_max", SettingRule.in(rootfsFilesEt.getText().toString(),
-                    prefs.i("rootfs_files_max", 0), 0, Integer.MAX_VALUE));
+            prefs.setI(Prefs.K_ROOTFS_FILES_MAX, SettingRule.in(rootfsFilesEt.getText().toString(),
+                    prefs.i(Prefs.K_ROOTFS_FILES_MAX, 0), 0, Integer.MAX_VALUE));
         }
         if (reuseEt != null) {
             prefs.setI(Prefs.K_AGENT_REUSE_MIN, SettingRule.in(reuseEt.getText().toString(),
@@ -306,7 +306,7 @@ final class SettingsEnvPage {
                                 }
                             });
                         }
-                    }, prefs.str("sb_base_url", BaseRoot.URL_DEFAULT));
+                    }, prefs.str(Prefs.K_SB_BASE_URL, BaseRoot.URL_DEFAULT));
                     post(new Runnable() {
                         public void run() {
                             out.setText(baseLine() + "\n装好了。要用它，点上面的「切到完整底座」。");

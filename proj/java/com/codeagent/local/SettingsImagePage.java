@@ -83,30 +83,30 @@ public class SettingsImagePage {
         if (writeToolCb != null) prefs.setB(Prefs.K_ALLOW_WRITE, writeToolCb.isChecked());
         if (musicCb != null) prefs.setB(Prefs.K_TOOL_MUSIC, musicCb.isChecked());
         if (videoCb != null) prefs.setB(Prefs.K_TOOL_VIDEO, videoCb.isChecked());
-        if (imageCb != null) prefs.setB("image_gen_on", imageCb.isChecked());
+        if (imageCb != null) prefs.setB(Prefs.K_IMAGE_GEN_ON, imageCb.isChecked());
         if (imageEngineRg != null) {
             View picked = imageEngineRg.findViewById(imageEngineRg.getCheckedRadioButtonId());
             Object tag = picked == null ? null : picked.getTag();
-            prefs.setStr("image_engine", tag == null ? "auto" : String.valueOf(tag));
+            prefs.setStr(Prefs.K_IMAGE_ENGINE, tag == null ? "auto" : String.valueOf(tag));
         }
-        if (imageWEt != null) prefs.setI("image_w", SettingRule.in(raw(imageWEt), prefs.i("image_w", ImageLocal.defaultSize()), 1, Integer.MAX_VALUE));
-        if (imageHEt != null) prefs.setI("image_h", SettingRule.in(raw(imageHEt), prefs.i("image_h", ImageLocal.defaultSize()), 1, Integer.MAX_VALUE));
-        if (imageApiEt != null) prefs.setStr("image_api_base", imageApiEt.getText().toString().trim());
-        if (imageKeyEt != null) prefs.setStr("image_api_key", imageKeyEt.getText().toString().trim());
-        if (imageLocalModelEt != null) prefs.setStr("image_local_model", imageLocalModelEt.getText().toString().trim());
-        if (imageLocalVaeEt != null) prefs.setStr("image_local_vae", imageLocalVaeEt.getText().toString().trim());
-        if (imageLocalLlmEt != null) prefs.setStr("image_local_llm", imageLocalLlmEt.getText().toString().trim());
-        if (imageLocalStepsEt != null) prefs.setI("image_local_steps", SettingRule.in(raw(imageLocalStepsEt), 20, 1, Integer.MAX_VALUE));
-        if (imageLocalThreadsEt != null) prefs.setI("image_local_threads", SettingRule.in(raw(imageLocalThreadsEt), 0, 0, Integer.MAX_VALUE));
-        if (imageLocalSamplerEt != null) prefs.setStr("image_local_sampler", imageLocalSamplerEt.getText().toString().trim());
-        if (imageLocalNegativeEt != null) prefs.setStr("image_local_negative", imageLocalNegativeEt.getText().toString());
-        if (imageLocalSeedEt != null) prefs.setI("image_local_seed", SettingRule.in(raw(imageLocalSeedEt), -1, -1, Integer.MAX_VALUE));
-        if (imageLocalTimeoutEt != null) prefs.setI("image_local_timeout", SettingRule.in(raw(imageLocalTimeoutEt), 0, 0, Integer.MAX_VALUE));
-        if (musicLocalModelEt != null) prefs.setStr("music_local_model", musicLocalModelEt.getText().toString().trim());
-        if (musicLocalThreadsEt != null) prefs.setI("music_local_threads", SettingRule.in(raw(musicLocalThreadsEt), 0, 0, Integer.MAX_VALUE));
-        if (musicLocalBackendEt != null) prefs.setStr("music_local_backend", musicLocalBackendEt.getText().toString().trim());
-        if (musicLocalStepsEt != null) prefs.setI("music_local_steps", SettingRule.in(raw(musicLocalStepsEt), 8, 1, 64));
-        if (musicLocalTimeoutEt != null) prefs.setI("music_local_timeout", SettingRule.in(raw(musicLocalTimeoutEt), 0, 0, Integer.MAX_VALUE));
+        if (imageWEt != null) prefs.setI(Prefs.K_IMAGE_W, SettingRule.in(raw(imageWEt), prefs.i(Prefs.K_IMAGE_W, ImageLocal.defaultSize()), 1, Integer.MAX_VALUE));
+        if (imageHEt != null) prefs.setI(Prefs.K_IMAGE_H, SettingRule.in(raw(imageHEt), prefs.i(Prefs.K_IMAGE_H, ImageLocal.defaultSize()), 1, Integer.MAX_VALUE));
+        if (imageApiEt != null) prefs.setStr(Prefs.K_IMAGE_API_BASE, imageApiEt.getText().toString().trim());
+        if (imageKeyEt != null) prefs.setStr(Prefs.K_IMAGE_API_KEY, imageKeyEt.getText().toString().trim());
+        if (imageLocalModelEt != null) prefs.setStr(Prefs.K_IMAGE_LOCAL_MODEL, imageLocalModelEt.getText().toString().trim());
+        if (imageLocalVaeEt != null) prefs.setStr(Prefs.K_IMAGE_LOCAL_VAE, imageLocalVaeEt.getText().toString().trim());
+        if (imageLocalLlmEt != null) prefs.setStr(Prefs.K_IMAGE_LOCAL_LLM, imageLocalLlmEt.getText().toString().trim());
+        if (imageLocalStepsEt != null) prefs.setI(Prefs.K_IMAGE_LOCAL_STEPS, SettingRule.in(raw(imageLocalStepsEt), 20, 1, Integer.MAX_VALUE));
+        if (imageLocalThreadsEt != null) prefs.setI(Prefs.K_IMAGE_LOCAL_THREADS, SettingRule.in(raw(imageLocalThreadsEt), 0, 0, Integer.MAX_VALUE));
+        if (imageLocalSamplerEt != null) prefs.setStr(Prefs.K_IMAGE_LOCAL_SAMPLER, imageLocalSamplerEt.getText().toString().trim());
+        if (imageLocalNegativeEt != null) prefs.setStr(Prefs.K_IMAGE_LOCAL_NEGATIVE, imageLocalNegativeEt.getText().toString());
+        if (imageLocalSeedEt != null) prefs.setI(Prefs.K_IMAGE_LOCAL_SEED, SettingRule.in(raw(imageLocalSeedEt), -1, -1, Integer.MAX_VALUE));
+        if (imageLocalTimeoutEt != null) prefs.setI(Prefs.K_IMAGE_LOCAL_TIMEOUT, SettingRule.in(raw(imageLocalTimeoutEt), 0, 0, Integer.MAX_VALUE));
+        if (musicLocalModelEt != null) prefs.setStr(Prefs.K_MUSIC_LOCAL_MODEL, musicLocalModelEt.getText().toString().trim());
+        if (musicLocalThreadsEt != null) prefs.setI(Prefs.K_MUSIC_LOCAL_THREADS, SettingRule.in(raw(musicLocalThreadsEt), 0, 0, Integer.MAX_VALUE));
+        if (musicLocalBackendEt != null) prefs.setStr(Prefs.K_MUSIC_LOCAL_BACKEND, musicLocalBackendEt.getText().toString().trim());
+        if (musicLocalStepsEt != null) prefs.setI(Prefs.K_MUSIC_LOCAL_STEPS, SettingRule.in(raw(musicLocalStepsEt), 8, 1, 64));
+        if (musicLocalTimeoutEt != null) prefs.setI(Prefs.K_MUSIC_LOCAL_TIMEOUT, SettingRule.in(raw(musicLocalTimeoutEt), 0, 0, Integer.MAX_VALUE));
     }
 
     private TextView saveButton() {
@@ -124,7 +124,7 @@ public class SettingsImagePage {
         body.addView(renderToolCb);
         sayToolCb = ui.check("允许 AI 生成语音文件（SAY）", prefs.toolSayOn());
         body.addView(sayToolCb);
-        writeToolCb = ui.check("允许 AI 动文件（写、改、移动、删除、生成图片）", prefs.allowWrite());
+        writeToolCb = ui.check(Prefs.TXT_ALLOW_WRITE, prefs.allowWrite());
         body.addView(writeToolCb);
         body.addView(ui.hint("这几项关掉后，对应指令会被直接拒绝并说明原因，不会背着你执行。"
                 + "只读类（列目录、读文件、按名找、按内容搜、看文件信息、文档取字）不受影响。"));
@@ -132,9 +132,18 @@ public class SettingsImagePage {
         body.addView(ui.groupLabel("音乐（手机本地）"));
         musicCb = ui.check("允许 AI 在手机本地合成音乐（MUSIC）", prefs.toolMusicOn());
         body.addView(musicCb);
-        body.addView(ui.hint("这条路不联网、不下模型、不占显存：按描述里的情绪、曲风、快慢选调式与和弦走向，"
-                + "现场合成 wav 存进工作区，任何机型都能跑。它是规则合成（乐理 + 合成器），不是神经网络作曲，"
-                + "所以风格上限由内置规则决定；同一个描述 + 同一个秒数得到同一首。"));
+        // 这段以前是写死的「规则合成、不占显存、任何机型都能跑」：用户明明已经绑了 stable-audio 真模型，
+        // 页面上还在跟他讲规则合成，等于把真实路线说错了。现在按此刻真能找到的音乐模型现算。
+        File boundMusic = MusicLocal.model(prefs);
+        body.addView(ui.hint(boundMusic != null
+                ? ("本机已经找到音乐模型 " + boundMusic.getName() + "（" + (boundMusic.length() / (1024 * 1024))
+                   + " MB）：勾上下面这个开关后，一句「生成一段音乐」会优先让它真跑（按文件名认家族，"
+                   + "stable-audio 走扩散、musicgen 走自回归），产出 wav 落进 Music/AI码匠；"
+                   + "只有模型加载失败或显存不够时才退回规则合成兜底。")
+                : "本机目前没有可用的音乐模型：这条路不联网、不下模型、不占显存，"
+                   + "按描述里的情绪、曲风、快慢选调式与和弦走向，现场合成 wav 存进工作区，任何机型都能跑。"
+                   + "它是规则合成（乐理 + 合成器），不是神经网络作曲，所以风格上限由内置规则决定；"
+                   + "同一个描述 + 同一个秒数得到同一首。想听真模型作曲，把 gguf 放到下面「真模型」那段填的目录里。"));
         LinearLayout mr = new LinearLayout(ctx);
         mr.setOrientation(LinearLayout.HORIZONTAL);
         mr.addView(ui.button("🎵 试一段（8 秒）", new OnClickListener() {
@@ -156,16 +165,16 @@ public class SettingsImagePage {
                 + "没装模型时才退回上面的规则合成。引擎随安装包进（libaudiocppcli.so），"
                 + "把 .gguf 放进下面提示的目录，或直接填绝对路径。"));
         musicLocalModelEt = ui.fieldGroup(body, "模型文件绝对路径（.gguf；留空则自动在 models/music 里找 musicgen / stable-audio）",
-                prefs.str("music_local_model", ""),
+                prefs.str(Prefs.K_MUSIC_LOCAL_MODEL, ""),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         musicLocalThreadsEt = ui.fieldGroup(body, "线程数（0＝由引擎按机器自己定）",
-                String.valueOf(prefs.i("music_local_threads", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_MUSIC_LOCAL_THREADS, 0)), InputType.TYPE_CLASS_NUMBER);
         musicLocalBackendEt = ui.fieldGroup(body, "后端（默认 cpu；填 cpu 最稳）",
-                prefs.str("music_local_backend", "cpu"), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_MUSIC_LOCAL_BACKEND, "cpu"), InputType.TYPE_CLASS_TEXT);
         musicLocalStepsEt = ui.fieldGroup(body, "扩散步数（只对 Stable Audio 生效；越小越快，默认 8）",
-                String.valueOf(prefs.i("music_local_steps", 8)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_MUSIC_LOCAL_STEPS, 8)), InputType.TYPE_CLASS_NUMBER);
         musicLocalTimeoutEt = ui.fieldGroup(body, "单段超时秒数（0＝不限，按机器慢慢跑）",
-                String.valueOf(prefs.i("music_local_timeout", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_MUSIC_LOCAL_TIMEOUT, 0)), InputType.TYPE_CLASS_NUMBER);
         LinearLayout mlr = new LinearLayout(ctx);
         mlr.setOrientation(LinearLayout.HORIZONTAL);
         mlr.addView(ui.button("🔍 检查引擎与模型", new OnClickListener() {
@@ -196,7 +205,7 @@ public class SettingsImagePage {
         body.addView(ui.hint(com.codeagent.local.tool.Tools.catalog()));
         body.addView(ui.groupLabel("出图"));
         imageCb = ui.check("允许 AI 出图（对话里遇到「画一张…」会真的生成图片）",
-                prefs.b("image_gen_on", true));
+                prefs.b(Prefs.K_IMAGE_GEN_ON, true));
         body.addView(imageCb);
         body.addView(ui.hint("生成结果保存在工作区。电脑版那条线这里都有：本地扩散引擎随安装包一起进，"
                 + "模型自己放；在线通道留作备用。手机性能不设限——步数、线程、尺寸、超时全部按你填的来跑。"));
@@ -205,7 +214,7 @@ public class SettingsImagePage {
         imageEngineRg.setOrientation(RadioGroup.HORIZONTAL);
         String[] labels = {"自动（本地优先）", "只走本地", "只走在线"};
         String[] vals = {"auto", "local", "online"};
-        String cur = prefs.str("image_engine", "auto");
+        String cur = prefs.str(Prefs.K_IMAGE_ENGINE, "auto");
         for (int i = 0; i < labels.length; i++) {
             RadioButton rb = new RadioButton(ctx);
             rb.setText(labels[i]);
@@ -221,27 +230,27 @@ public class SettingsImagePage {
         // 输入类型必须是「文本类 + 地址变形」两个标志相或；只写变形标志等于没指定类型，
         // 键盘会退化成普通文本，填长路径时也拿不到地址补全。
         imageLocalModelEt = ui.fieldGroup(body, "模型文件绝对路径（.safetensors / .ckpt / .gguf；留空则自动在 models 目录里找）",
-                prefs.str("image_local_model", ""),
+                prefs.str(Prefs.K_IMAGE_LOCAL_MODEL, ""),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         imageLocalVaeEt = ui.fieldGroup(body, "外挂 VAE 路径（可留空，模型自带就够）",
-                prefs.str("image_local_vae", ""),
+                prefs.str(Prefs.K_IMAGE_LOCAL_VAE, ""),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         imageLocalLlmEt = ui.fieldGroup(body, "文本编码器路径（Z-Image / Qwen-Image 走 Qwen3-4B，SD/Flux 留空）",
-                prefs.str("image_local_llm", ""),
+                prefs.str(Prefs.K_IMAGE_LOCAL_LLM, ""),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         imageLocalStepsEt = ui.fieldGroup(body, "步数（按需填，不设上限）",
-                String.valueOf(prefs.i("image_local_steps", 20)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_IMAGE_LOCAL_STEPS, 20)), InputType.TYPE_CLASS_NUMBER);
         imageLocalThreadsEt = ui.fieldGroup(body, "线程数（0＝由引擎按机器自己定）",
-                String.valueOf(prefs.i("image_local_threads", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_IMAGE_LOCAL_THREADS, 0)), InputType.TYPE_CLASS_NUMBER);
         imageLocalSamplerEt = ui.fieldGroup(body, "采样器（留空用引擎默认，例如 euler_a / dpm++2m）",
-                prefs.str("image_local_sampler", "euler_a"), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_IMAGE_LOCAL_SAMPLER, "euler_a"), InputType.TYPE_CLASS_TEXT);
         imageLocalNegativeEt = ui.fieldGroup(body, "负面提示词（可留空）",
-                prefs.str("image_local_negative", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_IMAGE_LOCAL_NEGATIVE, ""), InputType.TYPE_CLASS_TEXT);
         imageLocalSeedEt = ui.fieldGroup(body, "种子（同提示词 + 同种子 = 同一张图；-1 每次随机）",
-                String.valueOf(prefs.i("image_local_seed", -1)),
+                String.valueOf(prefs.i(Prefs.K_IMAGE_LOCAL_SEED, -1)),
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
         imageLocalTimeoutEt = ui.fieldGroup(body, "单张超时秒数（0＝不限，按机器慢慢跑）",
-                String.valueOf(prefs.i("image_local_timeout", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_IMAGE_LOCAL_TIMEOUT, 0)), InputType.TYPE_CLASS_NUMBER);
         LinearLayout rl = new LinearLayout(ctx);
         rl.setOrientation(LinearLayout.HORIZONTAL);
         rl.addView(ui.button("🔍 检查本地引擎", new OnClickListener() {
@@ -262,9 +271,9 @@ public class SettingsImagePage {
 
         body.addView(ui.groupLabel("尺寸"));
         imageWEt = ui.fieldGroup(body, "宽（本地按 64 对齐，在线 256–2048）",
-                String.valueOf(prefs.i("image_w", ImageLocal.defaultSize())), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_IMAGE_W, ImageLocal.defaultSize())), InputType.TYPE_CLASS_NUMBER);
         imageHEt = ui.fieldGroup(body, "高（同上）",
-                String.valueOf(prefs.i("image_h", ImageLocal.defaultSize())), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_IMAGE_H, ImageLocal.defaultSize())), InputType.TYPE_CLASS_NUMBER);
         body.addView(ui.hint(ImageLocal.sizeAdvice()));
 
         body.addView(ui.groupLabel("在线接口（走在线时才用）"));
@@ -272,9 +281,9 @@ public class SettingsImagePage {
                 + "支持 {prompt} {width} {height} {seed} 四个占位符，例如：\n"
                 + "https://你的服务/imagine?q={prompt}&w={width}&h={height}"));
         imageApiEt = ui.fieldGroup(body, "接口模板（留空＝默认在线服务）",
-                prefs.str("image_api_base", ""), InputType.TYPE_TEXT_VARIATION_URI);
+                prefs.str(Prefs.K_IMAGE_API_BASE, ""), InputType.TYPE_TEXT_VARIATION_URI);
         imageKeyEt = ui.fieldGroup(body, "访问令牌（没有就留空）",
-                prefs.str("image_api_key", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.str(Prefs.K_IMAGE_API_KEY, ""), InputType.TYPE_CLASS_TEXT);
 
         body.addView(ui.groupLabel("试一张"));
         LinearLayout r = new LinearLayout(ctx);

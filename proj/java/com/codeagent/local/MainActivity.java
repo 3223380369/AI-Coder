@@ -322,9 +322,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         Util.configureProxy(prefs.str(Prefs.K_PROXY, ""));
         // 只在首次启动按内存给一套初始值；之后完全以设置页里用户填的数为准，绝不再启动时覆盖。
         try {
-            if (prefs.autoTune() && !prefs.b("tuned_once", false)) {
+            if (prefs.autoTune() && !prefs.b(Prefs.K_TUNED_ONCE, false)) {
                 prefs.applyAutoTune(new DeviceProfile(this));
-                prefs.setB("tuned_once", true);
+                prefs.setB(Prefs.K_TUNED_ONCE, true);
             }
         } catch (Throwable ignored) {
         }
@@ -610,9 +610,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                     } else if (System.currentTimeMillis() - lastIdleCheck > 30000) {
                         lastIdleCheck = System.currentTimeMillis();
                         if (engine != null && engine.isLoaded()
-                                && prefs.b("idle_unload", true)
+                                && prefs.b(Prefs.K_IDLE_UNLOAD, true)
                                 && !httpLoadedOnly) { // 为 API 加载的那份交给 HTTP 看门狗，避免两处抢着卸
-                            int min = Math.max(1, Math.min(120, prefs.i("idle_min", 30)));
+                            int min = Math.max(1, Math.min(120, prefs.i(Prefs.K_IDLE_MIN, 30)));
                             long idle = System.currentTimeMillis() - lastInferAt;
                             if (idle > min * 60000L && !engineInUse()) {
                                 engine.unload();
@@ -896,7 +896,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     private void refreshCapabilityIfChanged() {
         String sig = prefs.modelPath() + "|" + prefs.str(Prefs.K_MMPROJ, "")
                 + "|" + prefs.str(Prefs.K_ASR_MODEL, "") + "|" + prefs.str(Prefs.K_EMBED_MODEL, "")
-                + "|" + prefs.str("image_local_model", "") + "|" + prefs.str("music_local_model", "")
+                + "|" + prefs.str(Prefs.K_IMAGE_LOCAL_MODEL, "") + "|" + prefs.str(Prefs.K_MUSIC_LOCAL_MODEL, "")
                 // 翻译槽位也在签名里：绑了/换了翻译模型，回到对话页必须重算，
                 // 否则卡片还写着「未单独绑定 · 借用主模型」，和设置页里刚绑的状态自相矛盾。
                 + "|" + prefs.str(Prefs.K_TRANSLATE_MODEL, "")
@@ -1443,7 +1443,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 ".gguf", true, 1024 * 1024, false, new ModelImport.Done() {
                     @Override
                     public void onReady(File d, String warning) {
-                        prefs.setStr("sub_" + role + "_path", d.getAbsolutePath());
+                        prefs.setStr(Prefs.subKey(role), d.getAbsolutePath());
                         if (settings != null) settings.setSubPath(role, d.getAbsolutePath());
                         Toast.makeText(MainActivity.this,
                                 role + " 已导入：" + d.getName() + "（" + Util.humanSize(d.length()) + "）",

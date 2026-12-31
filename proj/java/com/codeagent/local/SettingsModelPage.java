@@ -128,10 +128,10 @@ public class SettingsModelPage {
         if (visionCb != null) prefs.setB(Prefs.K_VISION, visionCb.isChecked());
         if (noThinkCb != null) prefs.setB(Prefs.K_NO_THINK, noThinkCb.isChecked());
         if (extraEt != null) prefs.setStr(Prefs.K_EXTRA, extraEt.getText().toString());
-        if (idleCb != null) prefs.setB("idle_unload", idleCb.isChecked());
-        if (idleMinEt != null) prefs.setI("idle_min", SettingRule.in(raw(idleMinEt), 30, 1, 120));
+        if (idleCb != null) prefs.setB(Prefs.K_IDLE_UNLOAD, idleCb.isChecked());
+        if (idleMinEt != null) prefs.setI(Prefs.K_IDLE_MIN, SettingRule.in(raw(idleMinEt), 30, 1, 120));
         // 视频抽帧上限：0 = 按时长和可用内存自动，填多少就真抽多少
-        if (vidFramesEt != null) prefs.setI("vid_frames", SettingRule.in(raw(vidFramesEt), 0, 0, Integer.MAX_VALUE));
+        if (vidFramesEt != null) prefs.setI(Prefs.K_VID_FRAMES, SettingRule.in(raw(vidFramesEt), 0, 0, Integer.MAX_VALUE));
         // 视觉 token 上限：0 = 跟模型默认；有上限时越小越快（看图速度的直接旋钮）
         if (visionTokEt != null) prefs.setI(Prefs.K_VISION_TOKENS, SettingRule.in(raw(visionTokEt), 384, 0, 4096));
         // 子智能体池的角色分配不在这里，在设置 →「子智能体」页
@@ -756,7 +756,7 @@ public class SettingsModelPage {
         body.addView(ui.hint("流程：读时长/分辨率 → 按时间轴抽帧 → 视觉模型逐帧描述 + 音轨 → whisper 转写。"
                 + "全程不依赖 ffmpeg，不用联网。它吃的是上面这套视觉能力，所以放在这一页。"));
         vidFramesEt = ui.fieldGroup(body, "每次最多抽帧（0 = 按时长和可用内存自动定）",
-                String.valueOf(prefs.i("vid_frames", 0)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_VID_FRAMES, 0)), InputType.TYPE_CLASS_NUMBER);
         body.addView(ui.hint("用法：对话里发「vid /sdcard/xxx.mp4」，或设置里跑一次自检。"
                 + "结果同时写进 files/debug_video.txt，手机上可直接翻。"));
 
@@ -784,10 +784,10 @@ public class SettingsModelPage {
         extraEt.setMinLines(2);
 
         body.addView(ui.groupLabel("内存策略"));
-        idleCb = ui.check("空闲自动卸载模型（下次提问自动重载）", prefs.b("idle_unload", true));
+        idleCb = ui.check("空闲自动卸载模型（下次提问自动重载）", prefs.b(Prefs.K_IDLE_UNLOAD, true));
         body.addView(idleCb);
         idleMinEt = ui.fieldGroup(body, "空闲多少分钟后卸载（1–60）",
-                String.valueOf(prefs.i("idle_min", 30)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_IDLE_MIN, 30)), InputType.TYPE_CLASS_NUMBER);
         body.addView(ui.hint("8G 可用内存的机器建议开着：模型和 KV 缓存常驻会一直占 2～3G，"
                 + "挂后台久了容易被系统杀掉；卸载后下一轮要重新加载（3B 模型约 3～8 秒）。"));
 

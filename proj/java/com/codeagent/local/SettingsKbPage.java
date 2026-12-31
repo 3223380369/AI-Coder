@@ -66,13 +66,13 @@ public class SettingsKbPage {
 
     /** 只写这一页管的键；界面没建过就一个都不写。 */
     public void save() {
-        if (kbCb != null) prefs.setB("kb_on", kbCb.isChecked());
-        if (kbTopEt != null) prefs.setI("kb_top", SettingRule.in(raw(kbTopEt), 4, 0, 999));
+        if (kbCb != null) prefs.setB(Prefs.K_KB_ON, kbCb.isChecked());
+        if (kbTopEt != null) prefs.setI(Prefs.K_KB_TOP, SettingRule.in(raw(kbTopEt), 4, 0, 999));
         if (memOnCb != null) prefs.setB(Prefs.K_MEM_ON, memOnCb.isChecked());
-        if (memTopEt != null) prefs.setI("mem_top", SettingRule.in(raw(memTopEt), 4, 0, 50));
+        if (memTopEt != null) prefs.setI(Prefs.K_MEM_TOP, SettingRule.in(raw(memTopEt), 4, 0, 50));
         if (memCapEt != null) prefs.setI(Prefs.K_MEM_LONG_CAP, SettingRule.in(raw(memCapEt), 300, 0, 100000));
         if (memDaysEt != null) prefs.setI(Prefs.K_MEM_SHORT_DAYS, SettingRule.in(raw(memDaysEt), 3, 0, 3650));
-        if (memShortCapEt != null) prefs.setI("mem_short_cap", SettingRule.in(raw(memShortCapEt), 120, 0, 100000));
+        if (memShortCapEt != null) prefs.setI(Prefs.K_MEM_SHORT_CAP, SettingRule.in(raw(memShortCapEt), 120, 0, 100000));
         if (memInfo != null) {
             // 摘要要读长期 + 短期两份记忆文件。放在保存路径上会卡输入响应，挪到后台再回填。
             final TextView tv = memInfo;
@@ -95,10 +95,10 @@ public class SettingsKbPage {
         LinearLayout body = ui.newBody();
 
         body.addView(ui.groupLabel("开关"));
-        kbCb = ui.check("提问时自动检索知识库", prefs.b("kb_on", true));
+        kbCb = ui.check("提问时自动检索知识库", prefs.b(Prefs.K_KB_ON, true));
         body.addView(kbCb);
         kbTopEt = ui.fieldGroup(body, "每次最多取几段（填 0 = 命中多少给多少）",
-                String.valueOf(prefs.i("kb_top", 4)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_KB_TOP, 4)), InputType.TYPE_CLASS_NUMBER);
 
         body.addView(ui.groupLabel("索引"));
         kbInfo = ui.hint(KnowledgeBase.summary(ctx));
@@ -134,13 +134,13 @@ public class SettingsKbPage {
                 prefs.b(Prefs.K_MEM_ON, true));
         body.addView(memOnCb);
         memTopEt = ui.fieldGroup(body, "每次最多带几条记忆进提示（0 = 不带）",
-                String.valueOf(prefs.i("mem_top", 4)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_MEM_TOP, 4)), InputType.TYPE_CLASS_NUMBER);
         memCapEt = ui.fieldGroup(body, "长期记忆最多存几条（0 = 不限，满了先淘汰最久没用的）",
                 String.valueOf(prefs.i(Prefs.K_MEM_LONG_CAP, 300)), InputType.TYPE_CLASS_NUMBER);
         memDaysEt = ui.fieldGroup(body, "短期草稿保留几天（0 = 不过期）",
                 String.valueOf(prefs.i(Prefs.K_MEM_SHORT_DAYS, 3)), InputType.TYPE_CLASS_NUMBER);
         memShortCapEt = ui.fieldGroup(body, "短期草稿最多存几条（0 = 不限，满了先淘汰最早的）",
-                String.valueOf(prefs.i("mem_short_cap", 120)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i(Prefs.K_MEM_SHORT_CAP, 120)), InputType.TYPE_CLASS_NUMBER);
 
         LinearLayout memRow = new LinearLayout(ctx);
         memRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -180,7 +180,7 @@ public class SettingsKbPage {
                     out.setText("先写一句要查的话。");
                     return;
                 }
-                int k = prefs.i("kb_top", 4);
+                int k = prefs.i(Prefs.K_KB_TOP, 4);
                 if (k <= 0) k = 8;
                 final int kk = k;
                 // 向量检索第一次要现场加载几百兆模型，放界面线程会直接冻住、甚至被判「无响应」。

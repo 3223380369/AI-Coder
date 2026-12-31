@@ -145,7 +145,7 @@ public final class GgufMeta {
                             if (et == T_UINT32) v = readU32(raf);
                             else if (et == T_INT32) v = readI32(raf);
                             else if (et == T_UINT16) v = readU16(raf);
-                            else if (et == T_UINT8) v = (int) raf.readUnsignedByte();
+                            else if (et == T_UINT8) v = raf.readUnsignedByte();
                             else {
                                 skip(raf, fix);
                                 v = 0;
@@ -219,7 +219,7 @@ public final class GgufMeta {
                             if (et == T_UINT32) v = readU32(raf);
                             else if (et == T_INT32) v = readI32(raf);
                             else if (et == T_UINT16) v = readU16(raf);
-                            else if (et == T_UINT8) v = (int) raf.readUnsignedByte();
+                            else if (et == T_UINT8) v = raf.readUnsignedByte();
                             else {
                                 skip(raf, fixedSize(et));
                                 v = 0;

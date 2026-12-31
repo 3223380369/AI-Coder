@@ -51,7 +51,7 @@ public class Sandbox {
         File alpine = new File(base, "rootfs");
         try {
             Prefs p = new Prefs(ctx);
-            if ("ubuntu".equals(p.str("sb_root", "alpine"))) {
+            if ("ubuntu".equals(p.str(Prefs.K_SB_ROOT, "alpine"))) {
                 File u = new File(base, BaseRoot.DIR_NAME);
                 if (BaseRoot.looksUsable(u)) return u;
             }

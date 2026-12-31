@@ -1,5 +1,7 @@
 package com.codeagent.local.tool;
 
+
+import com.codeagent.local.Prefs;
 import com.codeagent.local.*;
 
 import android.content.Context;
@@ -178,7 +180,7 @@ public class ToolCtx {
      */
     public List<File> files(int maxDepth, int maxFiles) {
         if (maxFiles <= 0 && prefs != null) {
-            maxFiles = prefs.i("fs_scan_cap", 0);
+            maxFiles = prefs.i(Prefs.K_FS_SCAN_CAP, 0);
         }
         List<File> out = new ArrayList<File>();
         walk(ws.dir(), 0, maxDepth, out, maxFiles);

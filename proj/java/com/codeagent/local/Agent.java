@@ -1144,7 +1144,7 @@ public class Agent {
                 // 实测「今天几号，深圳金价多少」这轮模型只吐了 41 字「深圳黄金现货价格，2026 年 12 月 31 日」
                 // 就直接 EOS，界面停在一行标题上，用户以为卡死/被截断。事实轮与研究轮最容易这样。
                 // 阈值默认 60 字；「short_answer_min」只是用来做 A/B 验证这条兜底真的生效（设 200 就能强制触发）。
-                int shortLimit = Math.max(20, prefs.i("short_answer_min", 60));
+                int shortLimit = Math.max(20, prefs.i(Prefs.K_SHORT_ANSWER_MIN, 60));
                 if (!shortRetry && !forceAnswer && answer.trim().length() < shortLimit
                         && (factsInjected || !evidence.isEmpty() || needsFacts(lastUserText()))
                         && answer.indexOf("```") < 0) {
@@ -1705,7 +1705,7 @@ public class Agent {
     private int injectKnowledge(List<String> roles, List<String> contents, int room) {
         try {
             if (room < 120) return 0;
-            if (!prefs.b("kb_on", true)) return 0;
+            if (!prefs.b(Prefs.K_KB_ON, true)) return 0;
             String q = null;
             for (int i = history.size() - 1; i >= 0; i--) {
                 Msg m = history.get(i);
@@ -1720,7 +1720,7 @@ public class Agent {
             if (KnowledgeBase.count(ctx) == 0) return 0;
             // 条数完全按设置走：0 表示命中多少给多少，正数就是上限，不做二次夹取。
             // 但注入条数另有一道闸：自动带进来的最多 2 段，再多就让模型自己调 KB。
-            int k = prefs.i("kb_top", 4);
+            int k = prefs.i(Prefs.K_KB_TOP, 4);
             if (k < 0) k = 0;
             int autoCap = k == 0 ? 2 : Math.min(k, 2);
             long t0 = System.currentTimeMillis();
@@ -1790,7 +1790,7 @@ public class Agent {
     private int injectMemory(List<String> roles, List<String> contents, int room) {
         try {
             if (room < 40) return 0;
-            if (!prefs.b("mem_on", true)) return 0;
+            if (!prefs.b(Prefs.K_MEM_ON, true)) return 0;
             String q = null;
             for (int i = history.size() - 1; i >= 0; i--) {
                 Msg m = history.get(i);
@@ -1806,7 +1806,7 @@ public class Agent {
                 App.append("debug_pipeline.txt", "[记忆] 闲聊跳过注入");
                 return 0;
             }
-            int k = prefs.i("mem_top", 4);
+            int k = prefs.i(Prefs.K_MEM_TOP, 4);
             if (k <= 0) return 0;
             // 自动只带 1 条：记忆是跨会话事实，问题是「有没有可用的」，不是「全给我」。
             // 需要更多让模型自己调 <<MEM: 关键词>>，它更清楚自己要回忆什么。
@@ -3128,7 +3128,7 @@ public class Agent {
             // 质量分按平均段落得分算，跑题页面（只蹭到 1 个泛词）平均分会被压到很低，从而拒绝复用。
             long ttlMs = 30L * 60 * 1000;
             try {
-                int m = prefs.i("rs_cache_min", 30);
+                int m = prefs.i(Prefs.K_RS_CACHE_MIN, 30);
                 int override = prefs.i(Prefs.K_AGENT_REUSE_MIN, 0);
                 if (override > 0) m = override;
                 if (m > 0) ttlMs = m * 60L * 1000L;
@@ -3269,7 +3269,7 @@ public class Agent {
                 // 这里直接降级并说明「只按关键词命中」，而不是把整条检索路堵死。
                 if (l != null) l.onNote("📚 本地知识库检索（关键词模式）：" + q);
                 setStatus("检索知识库…");
-                int k = prefs.i("kb_top", 4);
+                int k = prefs.i(Prefs.K_KB_TOP, 4);
                 if (k < 0) k = 0;
                 List<KnowledgeBase.Chunk> hits = KnowledgeBase.search(ctx, q, k, 0.05);
                 if (hits.isEmpty()) {
@@ -3283,7 +3283,7 @@ public class Agent {
             } else {
                 if (l != null) l.onNote("📚 本地知识库检索：" + q);
                 setStatus("检索知识库…");
-                int k = prefs.i("kb_top", 4);
+                int k = prefs.i(Prefs.K_KB_TOP, 4);
                 if (k < 0) k = 0;
                 List<KnowledgeBase.Chunk> hits = KnowledgeBase.search(ctx, q, k, 0.30);
                 if (hits.isEmpty()) {

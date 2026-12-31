@@ -215,6 +215,10 @@ public class CodeRunner {
 
     // ------------------------------------------------------------------ JS
 
+    // Rhino 是纯 Java 的老库：回调参数用的是裸类型 ContextAction，泛型信息它自己就没有。
+    // 这里不是我们的类型错误、也改不动第三方 jar，只在这一处压掉 rawtypes/unchecked 两条告警；
+    // 其它地方不允许出现 @SuppressWarnings，否则真隐患会被一起盖住。
+    @SuppressWarnings({"rawtypes", "unchecked"})
     private Result runJs(final String code, final String filename) {
         final Result r = new Result();
         final StringBuilder sb = new StringBuilder();

@@ -52,15 +52,15 @@ public class LocalApi {
     public void sync() {
         try {
             Prefs prefs = host.prefs();
-            boolean on = prefs.b("http_on", false);
-            int port = prefs.i("http_port", 11434);
+            boolean on = prefs.b(Prefs.K_HTTP_ON, false);
+            int port = prefs.i(Prefs.K_HTTP_PORT, 11434);
             if (!on) {
                 stop();
                 host.setHttpStatus("已关闭");
                 return;
             }
-            boolean lan = prefs.b("http_lan", false);
-            boolean noToken = prefs.str("http_token", "").length() == 0;
+            boolean lan = prefs.b(Prefs.K_HTTP_LAN, false);
+            boolean noToken = prefs.str(Prefs.K_HTTP_TOKEN, "").length() == 0;
             if (server == null || !server.isRunning() || server.port() != port || lanBound != lan) {
                 if (server != null) server.stop();
                 server = new HttpServer(a, new HttpServer.Llm() {
@@ -275,10 +275,10 @@ public class LocalApi {
 
     /** 连接卡：把地址、端口、令牌、怎么用写在一起，复制给别的设备就能照做。 */
     public static String card(Prefs prefs) {
-        int port = prefs.i("http_port", 11434);
-        boolean on = prefs.b("http_on", false);
-        boolean lan = prefs.b("http_lan", false);
-        String token = prefs.str("http_token", "").trim();
+        int port = prefs.i(Prefs.K_HTTP_PORT, 11434);
+        boolean on = prefs.b(Prefs.K_HTTP_ON, false);
+        boolean lan = prefs.b(Prefs.K_HTTP_LAN, false);
+        String token = prefs.str(Prefs.K_HTTP_TOKEN, "").trim();
         String ip = lan ? Util.lanIp() : "";
         if (ip.length() == 0) ip = "127.0.0.1";
         StringBuilder sb = new StringBuilder();

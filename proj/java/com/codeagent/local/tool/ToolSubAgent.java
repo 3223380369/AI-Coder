@@ -1,5 +1,7 @@
 package com.codeagent.local.tool;
 
+
+import com.codeagent.local.Prefs;
 import com.codeagent.local.*;
 
 /**
@@ -90,7 +92,7 @@ public class ToolSubAgent implements Tool {
             return "[工具结果 · SUBAGENT]\n角色 " + role + " 还没有配模型（设置 → 子智能体池 里给它选一个 gguf）。"
                     + "这次没有派活，你自己回答，别说已经交给子模型。";
         }
-        int maxTok = Math.max(64, c.prefs.i("sub_max_tokens", 512));
+        int maxTok = Math.max(64, c.prefs.i(Prefs.K_SUB_MAX_TOKENS, 512));
         c.note("🤖 " + role + " 子模型执行中…");
         String r = pool.runOnce(role, task, maxTok, "完成主模型派下来的这一项细分任务", image);
         return "[工具结果 · SUBAGENT]\n" + r;
