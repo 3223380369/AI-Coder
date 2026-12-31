@@ -2,6 +2,7 @@ package com.codeagent.local;
 
 import com.codeagent.local.tool.Tool;
 import com.codeagent.local.tool.ToolCtx;
+import com.codeagent.local.tool.ToolImageGen;
 import com.codeagent.local.tool.ToolMusicGen;
 import com.codeagent.local.tool.Tools;
 
@@ -84,6 +85,12 @@ public class Agent {
     private Ledger ledger = null;
 
     private final ArrayList<Research.Ev> evidence = new ArrayList<>();
+
+    /** 本轮已经在提示词外面真跑过的重工具（MUSIC/IMAGE）。模型再发一次就只回回执，不重跑。 */
+    private final java.util.Set<String> preRan = new java.util.HashSet<String>();
+
+    /** 本轮盘外真跑产物的落地方位（如 Music/AI码匠/xxx.wav）。模型忘记转述时由界面补一行。 */
+    private String artifactPath = "";
 
     private volatile Listener listener;
     private volatile boolean busy = false;
@@ -760,8 +767,11 @@ public class Agent {
             if (hit(s, "怎么", "如何", "为什么", "在哪", "配置", "设置里", "链接", "下载", "支持吗",
                     "能不能装", "是什么", "有没有模型", "推荐")) return;
             if (!hit(s, "音乐", "曲子", "配乐", "bgm", "BGM", "伴奏", "旋律", "唱")) return;
-            if (!hit(s, "生成", "来一段", "来一首", "做一首", "制作", "写一首", "合成", "编一段",
-                    "搞一段", "做个", "出一首")) return;
+            // 「创作一段30秒的田园笛子音乐」这种说法以前一个都不命中（列表里只有「来一段」「编一段」），
+            // 结果用户要音乐时直通根本不触发，模型只能空口说做不了。动作词放宽到创作/作曲/一段/一首。
+            if (!hit(s, "生成", "来一段", "来一首", "来段", "来首", "做一首", "做个", "制作", "写一首",
+                    "写一段", "合成", "编一段", "编曲", "创作", "作曲", "谱一", "出一首", "出段",
+                    "搞一段", "搞首", "一段", "一首")) return;
 
             Listener l = listener;
             if (l != null) l.onNote("🎵 先让本机音乐模型真跑一遍（这一步不走模型猜，直接出文件）…");
@@ -770,13 +780,60 @@ public class Agent {
             if (r == null || r.trim().length() == 0) return;
             history.add(new Msg("tool", r));
             history.add(new Msg("tool", "【本轮音乐已经真实生成过】上面那条是引擎回执，里面的文件名、"
-                    + "时长、体积、走的是哪条路（本地模型 / 规则合成）都是真的。你只需照实转述这些，"
-                    + "禁止再说用了 music21、numpy、采样、ACE Music 或回执里没出现的任何实现，"
+                    + "时长、体积、另存路径、走的是哪条路（本地模型 / 规则合成）都是真的。你只需照实转述这些，"
+                    + "并且必须明确写出「已另存到 …」那一行里的路径（例如 Music/AI码匠/xxx.wav），"
+                    + "让用户知道去手机哪个文件夹找。禁止再说用了 music21、numpy、采样、ACE Music 或回执里没出现的任何实现，"
                     + "也禁止另外编一个 wav 文件名或大小。不要写 ```wav 代码块，也不要写「已保存」卡片行；"
                     + "工作区里的产物文件由界面自己列，你只用文字说清文件名（照抄回执）、时长和走的哪条路。"));
             App.append("debug_pipeline.txt", "[音乐直通] 已预执行 MUSIC，" + r.length() + " 字回执");
+            preRan.add("MUSIC");
+            rememberArtifact(r);
         } catch (Throwable t) {
             App.append("debug_pipeline.txt", "[音乐直通失败] " + t);
+        }
+    }
+
+    /**
+     * 出图请求直通：这轮用户明确要「生成一张图」，而手机里确实能跑本地扩散时，
+     * 先把图真画出来，再把引擎回执塞进历史交给模型转述。
+     *
+     * <p>为什么不让模型自己发 &lt;&lt;IMAGE&gt;&gt;：以前根本没有出图工具，
+     * 模型面对「生成一张诡异恐怖图片」只能回一句「我来为您生成…」，用户等半天什么都没有；
+     * 能力卡却写着「本地出图 已就绪」，两下对不上。真跑放在提示词外面，模型就只能照实说。</p>
+     */
+    private void imagePreRun() {
+        try {
+            if (!prefs.b(Prefs.K_TOOL_WRITE, true)) return;
+            if (!ImageLocal.available(prefs)) return;      // 本地跑不了就别抢：让模型自己走在线通道/说明
+            String q = lastUserText();
+            if (q == null) return;
+            String s = q.trim();
+            if (s.length() == 0 || s.length() > 400) return;
+            // 咨询、编辑已有图、做视频都不抢
+            if (hit(s, "怎么", "如何", "为什么", "在哪", "配置", "设置里", "链接", "下载", "支持吗",
+                    "能不能装", "是什么", "有没有模型", "推荐", "改图", "修图", "裁剪", "旋转",
+                    "水印", "滤镜", "视频", "分辨率多少")) return;
+            if (!hit(s, "图", "插画", "海报", "壁纸", "封面", "画")) return;
+            if (!hit(s, "生成", "画一", "画个", "画张", "出一", "出张", "来一张", "做一张", "做个图",
+                    "搞一张", "制图", "生图")) return;
+
+            Listener l = listener;
+            if (l != null) l.onNote("🖼 先让本机扩散模型真跑一遍（这一步不走模型猜，直接出文件）…");
+            ToolCtx tc = new ToolCtx(ctx, ws, prefs, browser, runner, l);
+            String r = new ToolImageGen().run(tc, s, null);
+            if (r == null || r.trim().length() == 0) return;
+            history.add(new Msg("tool", r));
+            history.add(new Msg("tool", "【本轮图片已经真实生成过】上面那条是引擎回执：文件名、体积、"
+                    + "走的是本地扩散还是在线通道、另存到相册的路径，全都是真的。"
+                    + "你只需照实转述这些，并且必须把「另存到相册/文件管理器可见的位置」那一行里的路径写出来"
+                    + "（例如 Pictures/AI码匠/xxx.png），让人知道去哪里找；"
+                    + "禁止说「我来为您生成」这种还没做的话，"
+                    + "禁止编造回执里没有的文件名、尺寸或实现方式，也不要再调用一次生成工具。"));
+            App.append("debug_pipeline.txt", "[出图直通] 已预执行 IMAGE，" + r.length() + " 字回执");
+            preRan.add("IMAGE");
+            rememberArtifact(r);
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[出图直通失败] " + t);
         }
     }
 
@@ -787,6 +844,26 @@ public class Agent {
             if (t.contains(w)) return true;
         }
         return false;
+    }
+
+    /**
+     * 从引擎回执里抠出「另存到相册/音乐目录」的路径，记下来给最终答案兜底用。
+     * 0.8B/2B 的小模型经常把路径那行吞掉，用户最想知道的恰恰是「去哪个文件夹找」。
+     */
+    private void rememberArtifact(String receipt) {
+        if (receipt == null) return;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("((?:Music|Pictures|Movies|Downloads)/AI码匠/[^\\s，。、）)]+)").matcher(receipt);
+        if (m.find()) artifactPath = m.group(1).trim();
+    }
+
+    /** 模型没写产物路径时在答案末尾补一行，别让用户自己猜。 */
+    private String withArtifactNote(String text) {
+        if (artifactPath == null || artifactPath.length() == 0) return text;
+        String t = text == null ? "" : text;
+        if (t.contains("AI码匠")) return t;
+        return t + "\n\n📁 产物已另存到手机可见目录：" + artifactPath
+                + "（文件管理器里能直接看到，系统相册/音乐 App 也会自动收录）";
     }
 
     private void loop() {
@@ -804,7 +881,11 @@ public class Agent {
         int emptyRetry = 0;
         boolean wrappingUp = false;
         // 用户这轮要一段音乐、手机里也有真模型：先真跑，模型只负责如实转述
+        preRan.clear();
+        artifactPath = "";
         musicPreRun();
+        // 用户这轮要一张图、手机里也能跑本地扩散：同样先真跑，别让模型只说一句「我来生成」
+        imagePreRun();
         // 多留一步收尾：步数用完时不是只提示一句就结束，而是逼模型把已有结果写成答案
         for (int i = 0; i <= steps; i++) {
             if (stopRequested) break;
@@ -994,6 +1075,7 @@ public class Agent {
                     continue;
                 }
                 String finalText = Research.verify(answer, evidence);
+                finalText = withArtifactNote(finalText);
                 String auto = autoRunIfAsked(answer, lastUserText());
                 if (auto != null) finalText = finalText + "\n\n" + auto;
                 // 日期/版本在材料里找不到：不要只是加个警告，直接按材料重答一次
@@ -2764,6 +2846,18 @@ public class Agent {
                 || up.startsWith("（RESEARCH") || up.startsWith("(RESEARCH");
     }
 
+    /**
+     * 模型有时把工具清单里的用法示例原样吐出来（{@code <<MUSIC: 描述 | 秒数>>}、{@code <<IMAGE: 描述>>}）。
+     * 这不是真调用，界面却会把它渲染成「正在运行命令 `」，卡在等待执行上。
+     * 参数里同时出现「描述」和占位符号的，一律当普通文字，不当命令。
+     */
+    private static boolean isExampleArg(String arg) {
+        if (arg == null) return false;
+        String a = arg.trim();
+        if (a.length() == 0) return false;
+        return a.contains("描述") && (a.contains("秒数") || a.contains("…") || a.contains("..."));
+    }
+
     private Cmd findCommand(String text) {
         List<Cmd> all = findCommands(text);
         return all.isEmpty() ? null : all.get(0);
@@ -2781,6 +2875,7 @@ public class Agent {
             Cmd c = new Cmd();
             c.name = name;
             c.arg = m.group(2) == null ? "" : m.group(2).trim();
+            if (isExampleArg(c.arg)) continue;
             c.start = m.start();
             c.end = m.end();
             return c;
@@ -2801,6 +2896,7 @@ public class Agent {
             Cmd c = new Cmd();
             c.name = name;
             c.arg = m.group(2) == null ? "" : m.group(2).trim();
+            if (isExampleArg(c.arg)) continue;
             c.start = m.start();
             c.end = m.end();
             out.add(c);
@@ -2860,6 +2956,15 @@ public class Agent {
         // 先查登记表：新能力都走这里，主循环不再为每条指令加一个分支。
         Tool tool = Tools.get(c.name);
         if (tool != null) {
+            // 本轮提示词外已经真跑过这种重工具：模型再发一次就只把结果回给它，
+            // 不再真跑第二遍。不然一个 0.8B/2B 模型常常「直通出完文件又调一次」，
+            // 用户为同一句话多等几分钟，工作区还多出个用不上的第二个产物。
+            if (preRan.contains(c.name)) {
+                return "[工具结果 · " + c.name + " 本轮已执行过，不要重复]\n"
+                        + "这一轮在模型开口之前就已经真跑过一次 " + c.name
+                        + "，产物和路径都在上面那条回执里。直接用那份结果回答用户，"
+                        + "不要再生成第二份，也不要改写回执里的文件名。";
+            }
             // 权限闸门：2 级工具会动文件。用户关掉“允许 AI 动文件”后直接拒绝，
             // 并把真实原因交给模型，免得它换个写法绕过设置。
             if (tool.level() >= 2 && !prefs.toolWriteOn()) {

@@ -25,6 +25,7 @@ public class Tools {
         add(new ToolDelete());
         add(new ToolDoc());
         add(new ToolImageEdit());
+        add(new ToolImageGen());
         add(new ToolSay());
         add(new ToolMusicGen());
         add(new ToolVideoGen());
@@ -121,6 +122,7 @@ public class Tools {
         if (n == null) return "";
         if ("RENDER".equals(n)) return "<<RENDER: 网址>> 渲染取正文/截图";
         if ("IMGEDIT".equals(n)) return "<<IMGEDIT: 文件名 | 操作>> 改图";
+        if ("IMAGE".equals(n)) return "<<IMAGE: 描述>> 生成图片（本地扩散优先，成品进相册）";
         if ("SAY".equals(n)) return "<<SAY: 文字>> 转语音存文件";
         if ("MUSIC".equals(n)) return "<<MUSIC: 描述 | 秒数>> 手机本地合成音乐";
         if ("VIDEO".equals(n)) return "<<VIDEO: 描述 | 秒数>> 电脑出片、手机取回";
@@ -164,6 +166,8 @@ public class Tools {
     private static boolean wanted(String n, String t) {
         if ("RENDER".equals(n)) return has(t, "截图", "截屏", "渲染", "抓不到", "是空壳", "网页里点", "翻页", "点开链接", "点这个链接");
         if ("IMGEDIT".equals(n)) return has(t, "改图", "修图", "裁剪", "缩放", "旋转", "滤镜", "马赛克", "水印", "压缩图片", "图片编辑", "图片改");
+        if ("IMAGE".equals(n)) return has(t, "生成图", "画一张", "画一张图", "画个", "出一张", "出张图", "生图", "文生图",
+                "插画", "海报", "壁纸", "封面图", "生成图片", "生成一张图", "画一张图片", "配图");
         if ("SAY".equals(n)) return has(t, "朗读", "念一下", "读出来", "读一遍", "语音合成", "配音", "生成语音");
         if ("MUSIC".equals(n)) return has(t, "音乐", "曲子", "配乐", "bgm", "作曲", "旋律", "来一段", "伴奏");
         if ("VIDEO".equals(n)) return has(t, "视频", "短片", "片头", "分镜", "剪辑", "mv", "动画");

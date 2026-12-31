@@ -65,15 +65,42 @@ public final class Util {
         return dir;
     }
 
-    /** 把工作区里的产物复制一份到 Download/AI码匠/，返回落地路径；失败返回空串，不能影响主流程。 */
+    /**
+     * 把工作区里的产物另存到手机公共目录，返回给人看的落地位置（如 {@code Music/AI码匠/音乐_x.wav}）；
+     * 失败返回空串，不能影响主流程。
+     *
+     * <p>为什么不能直接 File 写公共目录：Android 10 起是分区存储，App 拿
+     * {@code /storage/emulated/0/Music} 这种路径直接 new FileOutputStream 会 EACCES
+     * （真机 Android 17 上必然失败，日志里只有一行 [导出失败]，用户端表现为
+     * 「生成完了但手机文件夹里找不到」）。API 29+ 必须走 MediaStore 插入，
+     * 这样相册、音乐播放器、文件管理器都能立刻看到，也不用申请任何存储权限。</p>
+     */
     public static String exportPublic(File src) {
         if (src == null || !src.isFile()) return "";
+        String name = src.getName();
+        String lower = name.toLowerCase(java.util.Locale.US);
+        String mime = lower.endsWith(".wav") ? "audio/wav"
+                : (lower.endsWith(".mp3") ? "audio/mpeg"
+                : (lower.endsWith(".m4a") || lower.endsWith(".aac") ? "audio/mp4"
+                : (lower.endsWith(".png") ? "image/png"
+                : (lower.endsWith(".jpg") || lower.endsWith(".jpeg") ? "image/jpeg"
+                : (lower.endsWith(".webp") ? "image/webp"
+                : (lower.endsWith(".mp4") ? "video/mp4" : "application/octet-stream"))))));
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try {
+                String p = exportViaMediaStore(src, name, mime);
+                if (p.length() > 0) return p;
+            } catch (Throwable t) {
+                App.append("debug_pipeline.txt", "[导出失败·MediaStore] " + name + "：" + t);
+            }
+        }
+        // 老系统（API 28 及以下）才允许直接往公共目录写文件
         try {
             File dir = publicOutDir();
             if (!dir.isDirectory()) return "";
-            File dst = new File(dir, src.getName());
-            InputStream in = new FileInputStream(src);
-            OutputStream out = new FileOutputStream(dst);
+            File dst = new File(dir, name);
+            java.io.InputStream in = new FileInputStream(src);
+            java.io.OutputStream out = new FileOutputStream(dst);
             try {
                 byte[] buf = new byte[64 * 1024];
                 int n;
@@ -83,8 +110,6 @@ public final class Util {
                 try { in.close(); } catch (Throwable ignored) { }
                 try { out.close(); } catch (Throwable ignored) { }
             }
-            // 只把文件拷过去还不够：相册 / 音乐播放器认的是 MediaStore，不扫描就看不见。
-            // 这里主动通知系统扫一遍，产物立刻出现在相册和播放器里，不用等重启或手动刷新。
             try {
                 android.media.MediaScannerConnection.scanFile(App.ctx(),
                         new String[]{dst.getAbsolutePath()}, null, null);
@@ -92,9 +117,86 @@ public final class Util {
             }
             return dst.getAbsolutePath();
         } catch (Throwable t) {
-            App.append("debug_pipeline.txt", "[导出失败] " + src.getName() + " → Download/AI码匠：" + t);
+            App.append("debug_pipeline.txt", "[导出失败] " + name + " → 公共目录：" + t);
             return "";
         }
+    }
+
+    /** MediaStore 插入：按类型进相册 / 音乐 / 视频 / 下载，统一放在「AI码匠」子目录里。 */
+    private static String exportViaMediaStore(File src, String name, String mime) throws Exception {
+        android.content.Context c = App.ctx();
+        if (c == null) return "";
+        android.content.ContentResolver cr = c.getContentResolver();
+        android.net.Uri coll;
+        String rel;
+        if (mime.startsWith("image/")) {
+            coll = android.provider.MediaStore.Images.Media.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            rel = android.os.Environment.DIRECTORY_PICTURES + "/AI码匠";
+        } else if (mime.startsWith("audio/")) {
+            coll = android.provider.MediaStore.Audio.Media.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            rel = android.os.Environment.DIRECTORY_MUSIC + "/AI码匠";
+        } else if (mime.startsWith("video/")) {
+            coll = android.provider.MediaStore.Video.Media.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            rel = android.os.Environment.DIRECTORY_MOVIES + "/AI码匠";
+        } else {
+            coll = android.provider.MediaStore.Downloads.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            rel = android.os.Environment.DIRECTORY_DOWNLOADS + "/AI码匠";
+        }
+        long size = src.length();
+        // 幂等：同一份产物可能被多处导出（引擎内部一次、工具回执一次），
+        // 以前每次 insert 都会让系统再存一份「… (1).png」，相册里堆重复图。
+        // 先按 文件名 + 目录 + 体积 查一遍，命中就直接复用已有记录。
+        try {
+            // RELATIVE_PATH 在 MediaStore 里存的是带尾斜杠的「Pictures/AI码匠/」，
+            // 拿不带斜杠的值精确匹配永远查不到，重复导出的坑就是这么来的：一律用 LIKE。
+            String sel = android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+                    + android.provider.MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND "
+                    + android.provider.MediaStore.MediaColumns.SIZE + "=?";
+            android.database.Cursor cur = cr.query(coll,
+                    new String[]{android.provider.MediaStore.MediaColumns._ID},
+                    sel, new String[]{name, rel + "%", String.valueOf(size)}, null);
+            if (cur != null) {
+                boolean hit = cur.moveToFirst();
+                try { cur.close(); } catch (Throwable ignored) { }
+                if (hit) return rel + "/" + name;
+            }
+        } catch (Throwable ignored) {
+        }
+        android.content.ContentValues cv = new android.content.ContentValues();
+        cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+        cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, rel);
+        // 先标记 pending，写完再取消：否则相册/播放器可能读到半截文件
+        cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+        android.net.Uri uri = cr.insert(coll, cv);
+        if (uri == null) return "";
+        java.io.OutputStream os = null;
+        try {
+            os = cr.openOutputStream(uri);
+            if (os == null) throw new java.io.IOException("openOutputStream 返回空");
+            java.io.InputStream in = new FileInputStream(src);
+            try {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                os.flush();
+            } finally {
+                try { in.close(); } catch (Throwable ignored) { }
+            }
+        } catch (Throwable t) {
+            try { cr.delete(uri, null, null); } catch (Throwable ignored) { }
+            throw t;
+        } finally {
+            try { if (os != null) os.close(); } catch (Throwable ignored) { }
+        }
+        android.content.ContentValues done = new android.content.ContentValues();
+        done.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+        cr.update(uri, done, null, null);
+        return rel + "/" + name;
     }
 
     /**

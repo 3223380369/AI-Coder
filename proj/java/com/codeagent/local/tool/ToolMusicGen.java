@@ -125,12 +125,15 @@ public class ToolMusicGen implements Tool {
         // 1) 手机本地真模型优先：模型在手机里就不用等电脑、不用联局域网
         String localFail = null;
         if (MusicLocal.available(c.prefs)) {
-            int sec = explicitSeconds ? Math.min(MusicLocal.MAX_SECONDS, seconds)
-                    : Math.min(MusicLocal.MAX_SECONDS, Math.max(10, seconds));
+            // 先认模型家族再掐时长：stable-audio 能跑 120 秒，以前一律按 musicgen 的 30 秒上限截，
+            // 用户说「创作一段 50 秒的」实际只得到 30 秒，等于没听话。
+            File mm = MusicLocal.model(c.prefs, Math.max(10, seconds));
+            String fam = mm == null ? "" : MusicLocal.familyOf(mm);
+            int cap = MusicLocal.maxSeconds(fam.length() == 0 ? "musicgen" : fam);
+            int sec = explicitSeconds ? Math.min(cap, seconds)
+                    : Math.min(cap, Math.max(10, seconds));
             // 文案必须跟着这台手机真正装的那个模型走：以前写死「MusicGen 0.4B / 32kHz 单声道」，
             // 装了 stable-audio（44.1kHz 立体声）的机器上 note 和回执都在说假话。
-            File mm = MusicLocal.model(c.prefs);
-            String fam = mm == null ? "" : MusicLocal.familyOf(mm);
             boolean sa = "stable_audio".equals(fam);
             String label = mm == null ? "本地音乐模型" : mm.getName();
             String fmt = sa ? "44.1kHz 立体声" : "32kHz 单声道";
@@ -144,6 +147,9 @@ public class ToolMusicGen implements Tool {
                         + "时长 " + lr.seconds + " 秒，" + fmt + " wav，"
                         + "文件 " + Math.max(1, lr.bytes / 1024) + " KB，耗时 "
                         + Math.round(lr.elapsedMs / 100.0) / 10.0 + " 秒。\n"
+                        + (lr.publicPath != null && lr.publicPath.length() > 0
+                            ? "另存到手机文件管理器/音乐播放器可见的位置：" + lr.publicPath + "\n"
+                            : "注意：这次没能另存到公共音乐目录，文件只在 App 工作区里。\n")
                         + "描述：" + prompt + "\n"
                         + "说明：这是手机里的真模型推理（不联网、不走电脑），每次结果不会完全一样；"
                         + "要带歌词唱、要别的曲风，可以连电脑走 ACE Music。";

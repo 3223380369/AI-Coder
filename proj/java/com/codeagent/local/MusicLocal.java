@@ -272,7 +272,11 @@ public class MusicLocal {
             r.ok = true;
             r.file = name;
             r.bytes = out.length();
-            r.seconds = sec;
+            // 回执里的「时长」按 wav 头算出来的真实秒数写，不照抄请求值：
+            // 请求 15 秒、引擎只出 10 秒时（stable-audio 有自己的步长对齐），
+            // 以前回执照样写 15 秒，用户一听就知道在说假话。
+            int real = wavSeconds(out);
+            r.seconds = real > 0 ? real : sec;
             // 音乐也一样留一份到 Download/AI码匠，文件管理器直接能播
             r.publicPath = Util.exportPublic(out);
             return r;
@@ -286,6 +290,31 @@ public class MusicLocal {
             out.delete();
             r.error = "本地音乐生成失败：" + e;
             return r;
+        }
+    }
+
+    /** 读 wav 头算真实时长（秒）；不是合法 wav 就回 0。 */
+    private static int wavSeconds(File f) {
+        if (f == null || !f.isFile()) return 0;
+        java.io.RandomAccessFile raf = null;
+        try {
+            raf = new java.io.RandomAccessFile(f, "r");
+            byte[] h = new byte[44];
+            if (raf.read(h) < 44) return 0;
+            int ch = (h[22] & 0xff) | ((h[23] & 0xff) << 8);
+            int sr = (h[24] & 0xff) | ((h[25] & 0xff) << 8)
+                    | ((h[26] & 0xff) << 16) | ((h[27] & 0xff) << 24);
+            int bits = (h[34] & 0xff) | ((h[35] & 0xff) << 8);
+            long data = (h[40] & 0xff) | ((long) (h[41] & 0xff) << 8)
+                    | ((long) (h[42] & 0xff) << 16) | ((long) (h[43] & 0xff) << 24);
+            if (data <= 0) data = f.length() - 44;
+            long per = (long) sr * Math.max(1, ch) * Math.max(8, bits) / 8L;
+            if (per <= 0) return 0;
+            return (int) Math.round(data / (double) per);
+        } catch (Throwable t) {
+            return 0;
+        } finally {
+            try { if (raf != null) raf.close(); } catch (Throwable ignored) { }
         }
     }
 

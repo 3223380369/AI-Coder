@@ -2247,6 +2247,39 @@ public class Research {
             "\\d{4}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日"
                     + "|\\d{4}-\\d{1,2}-\\d{1,2}|\\b\\d+(?:\\.\\d+){2,3}\\b|\\b(?:19|20)\\d{2}\\b");
 
+    /**
+     * 金额 / 单价 / 克价这类数字：以前只核对日期和版本号，模型编出来的金价
+     * （3561.04 美元/盎司、762.7 元/克）压根不在核对范围里，材料里查不到也照样留在正文。
+     * 只认「数字 + 货币单位」或「货币符号 + 数字」，普通小数（0.5、3.14）不动，避免误删算式。
+     */
+    private static final Pattern MONEY_TOKEN = Pattern.compile(
+            "\\d[\\d,]*(?:\\.\\d+)?\\s*(?:元|美元|美金|港元|港币|欧元|英镑|日元|块钱|万|亿)"
+                    + "|(?:人民币|美元|美金|港元|港币|欧元|英镑|日元|￥|¥|\\$)\\s*\\d[\\d,]*(?:\\.\\d+)?");
+
+    /** 数字比对只比数字本身（去掉逗号、空格、单位），材料里写成「3,561.04」也能认出是同一个数。 */
+    private static String numKey(String raw) {
+        if (raw == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if ((c >= '0' && c <= '9') || c == '.') b.append(c);
+        }
+        String v = b.toString();
+        while (v.endsWith(".")) v = v.substring(0, v.length() - 1);
+        return v;
+    }
+
+    /** 一个数字是否出现在给定材料里（材料去掉逗号/空格后做包含匹配）。 */
+    private static boolean inEvs(String num, List<Integer> ids, List<Ev> evs, int max) {
+        if (num.length() == 0) return true;
+        for (Integer id : ids) {
+            if (id == null || id < 1 || id > max) continue;
+            String hay = evs.get(id - 1).text.replaceAll("[\\s,]", "");
+            if (hay.contains(num)) return true;
+        }
+        return false;
+    }
+
     /** 今天前后三天的日期、以及当前年份，本来就不会出现在网页材料里（“今天几号”这类问题），
      *  核对时直接放过，避免把正常回答判成臆造。 */
     private static Set<String> exemptNums() {
@@ -2364,6 +2397,18 @@ public class Research {
                         break;
                     }
                 }
+                // 金额/克价也要在这里拦：假金价以前能大摇大摆留在正文里
+                if (!badSeg) {
+                    Matcher mon = MONEY_TOKEN.matcher(seg);
+                    while (mon.find()) {
+                        String key = numKey(mon.group());
+                        if (key.length() < 2) continue;
+                        if (!inEvs(key, ids, evs, max)) {
+                            badSeg = true;
+                            break;
+                        }
+                    }
+                }
                 if (badSeg) {
                     dropped++;
                     continue;
@@ -2466,6 +2511,16 @@ public class Research {
                 if (!okNum) {
                     badNum++;
                     if (badSamples.size() < 3) badSamples.add(v + "（引 " + ids2 + "）");
+                }
+            }
+            // 金额/克价同样逐句核：材料里没有这个价格，就不能当成已证实结论
+            Matcher mon2 = MONEY_TOKEN.matcher(s);
+            while (mon2.find()) {
+                String key = numKey(mon2.group());
+                if (key.length() < 2) continue;
+                if (!inEvs(key, ids2, evs, evs.size())) {
+                    badNum++;
+                    if (badSamples.size() < 3) badSamples.add(mon2.group().trim() + "（引 " + ids2 + "）");
                 }
             }
         }
