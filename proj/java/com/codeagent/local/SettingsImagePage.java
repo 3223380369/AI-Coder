@@ -89,8 +89,8 @@ public class SettingsImagePage {
             Object tag = picked == null ? null : picked.getTag();
             prefs.setStr("image_engine", tag == null ? "auto" : String.valueOf(tag));
         }
-        if (imageWEt != null) prefs.setI("image_w", SettingRule.in(raw(imageWEt), prefs.i("image_w", 512), 1, Integer.MAX_VALUE));
-        if (imageHEt != null) prefs.setI("image_h", SettingRule.in(raw(imageHEt), prefs.i("image_h", 512), 1, Integer.MAX_VALUE));
+        if (imageWEt != null) prefs.setI("image_w", SettingRule.in(raw(imageWEt), prefs.i("image_w", ImageLocal.defaultSize()), 1, Integer.MAX_VALUE));
+        if (imageHEt != null) prefs.setI("image_h", SettingRule.in(raw(imageHEt), prefs.i("image_h", ImageLocal.defaultSize()), 1, Integer.MAX_VALUE));
         if (imageApiEt != null) prefs.setStr("image_api_base", imageApiEt.getText().toString().trim());
         if (imageKeyEt != null) prefs.setStr("image_api_key", imageKeyEt.getText().toString().trim());
         if (imageLocalModelEt != null) prefs.setStr("image_local_model", imageLocalModelEt.getText().toString().trim());
@@ -262,9 +262,10 @@ public class SettingsImagePage {
 
         body.addView(ui.groupLabel("尺寸"));
         imageWEt = ui.fieldGroup(body, "宽（本地按 64 对齐，在线 256–2048）",
-                String.valueOf(prefs.i("image_w", 512)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i("image_w", ImageLocal.defaultSize())), InputType.TYPE_CLASS_NUMBER);
         imageHEt = ui.fieldGroup(body, "高（同上）",
-                String.valueOf(prefs.i("image_h", 512)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i("image_h", ImageLocal.defaultSize())), InputType.TYPE_CLASS_NUMBER);
+        body.addView(ui.hint(ImageLocal.sizeAdvice()));
 
         body.addView(ui.groupLabel("在线接口（走在线时才用）"));
         body.addView(ui.hint("留空用默认在线服务（免密，速度一般）。要换自己的服务，填一个带占位符的地址，"

@@ -119,6 +119,51 @@ public class ImageLocal {
         return (x / 64) * 64;
     }
 
+    /**
+     * 默认出图边长按这台机器的内存现算，不写死 512。
+     * 实测这台 6 GB / 6 核的机器：512×512、20 步跑了 19 分钟还没出图，只能中途停掉；
+     * 384×384 能在十几分钟内落盘（开着 --vae-tiling 不会被系统杀），256×256 两分钟出。
+     * 写死 512 等于默认给用户一个跑不出结果的配置。
+     */
+    public static int defaultSize() {
+        long gb = totalRamGb();
+        if (gb >= 7.5) return 512;
+        if (gb >= 5) return 384;
+        return 320;
+    }
+
+    /** 把内存与推荐尺寸写成一句人话，设置页和出图前的提示都用它，避免文案写死。 */
+    public static String sizeAdvice() {
+        double gbExact = totalRamGbExact();
+        long gb = totalRamGb();
+        int s = defaultSize();
+        String ram = gb >= 7.5 ? "8 GB 以上" : gb >= 5 ? "6 GB 级" : "4 GB 级";
+        String est = s >= 512 ? "几分钟级" : s >= 384 ? "十几分钟级" : "几分钟级";
+        return "本机内存约 " + String.format(java.util.Locale.US, "%.1f", gbExact) + " GB（" + ram
+                + "），纯 CPU 出图推荐 " + s + "×" + s + "，耗时约" + est
+                + "；实测 6 GB 机器上 512×512、20 步跑 19 分钟还没出图，别硬上。"
+                + "想要几十秒出图，换 sd-turbo / LCM 这类 4 步模型并让步数填 4。";
+    }
+
+    private static double totalRamGbExact() {
+        try {
+            android.content.Context c = App.ctx();
+            if (c == null) return 0;
+            android.app.ActivityManager am = (android.app.ActivityManager)
+                    c.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            if (am == null) return 0;
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            return mi.totalMem / (1024.0 * 1024.0 * 1024.0);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static long totalRamGb() {
+        return (long) totalRamGbExact();
+    }
+
     public static ImageGen.Result generate(Workspace ws, Prefs p, String prompt) {
         ImageGen.Result r = new ImageGen.Result();
         r.via = "local";
@@ -137,8 +182,8 @@ public class ImageLocal {
             r.error = "提示词是空的";
             return r;
         }
-        int w = align(p.i("image_w", 512), 512);
-        int h = align(p.i("image_h", 512), 512);
+        int w = align(p.i("image_w", defaultSize()), 512);
+        int h = align(p.i("image_h", defaultSize()), 512);
         int steps = Math.max(1, p.i("image_local_steps", 20));
         int threads = Math.max(0, p.i("image_local_threads", 0));
         // 种子：设置里填了就用它（同提示词可复现），填 -1 或留空才随机。
