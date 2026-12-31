@@ -66,7 +66,7 @@ public class SettingsModelPage {
     private CheckBox idleCb;
     private EditText idleMinEt;
     private EditText vidFramesEt;
-    private EditText extraEt;
+    private EditText visionTokEt;    private EditText extraEt;
 
     public SettingsModelPage(Context ctx, UiKit ui, Prefs prefs, Host host) {
         this.ctx = ctx;
@@ -123,9 +123,11 @@ public class SettingsModelPage {
         if (noThinkCb != null) prefs.setB(Prefs.K_NO_THINK, noThinkCb.isChecked());
         if (extraEt != null) prefs.setStr(Prefs.K_EXTRA, extraEt.getText().toString());
         if (idleCb != null) prefs.setB("idle_unload", idleCb.isChecked());
-        if (idleMinEt != null) prefs.setI("idle_min", SettingRule.in(raw(idleMinEt), 5, 1, 60));
+        if (idleMinEt != null) prefs.setI("idle_min", SettingRule.in(raw(idleMinEt), 30, 1, 120));
         // 视频抽帧上限：0 = 按时长和可用内存自动，填多少就真抽多少
         if (vidFramesEt != null) prefs.setI("vid_frames", SettingRule.in(raw(vidFramesEt), 0, 0, Integer.MAX_VALUE));
+        // 视觉 token 上限：0 = 跟模型默认；有上限时越小越快（看图速度的直接旋钮）
+        if (visionTokEt != null) prefs.setI(Prefs.K_VISION_TOKENS, SettingRule.in(raw(visionTokEt), 384, 0, 4096));
         // 子智能体池的角色分配不在这里，在设置 →「子智能体」页
     }
 
@@ -583,8 +585,13 @@ public class SettingsModelPage {
             }
         }));
         body.addView(mmRow);
-        body.addView(ui.hint("mmproj 必须和主模型同架构（Qwen2.5-VL 配 Qwen2.5-VL 的 mmproj）。"
-                + "3B 视觉模型 + 投影器约占 2.7G 内存，8G 可用机建议上下文不超过 8192。"));
+        // 看图慢的真正旋钮：视觉 token 越多越准但越慢。默认 384 是一张 1080p 截图
+        // 在 4 线程 CPU 上的实用档位；要更准就调大，要更快就调小（0 = 跟模型自带默认值）。
+        visionTokEt = ui.fieldGroup(body, "一张图最多编多少视觉 token（0 = 模型默认；默认 384，越小越快）",
+                String.valueOf(prefs.visionTokens()), InputType.TYPE_CLASS_NUMBER);
+        body.addView(ui.hint("实测：模拟器 4 线程 CPU 上，一张 1080p 截图按模型默认值要编好几分钟；"
+                + "384 大约快 3 倍，看界面/照片/图表够用。真机 GPU 后端可用时不需要调这里。"
+                + "mmproj 必须和主模型同架构同规模（Qwen3.5-2B 主模型要配 mmproj-Qwen3.5-2B-*）。"));
 
         body.addView(ui.groupLabel("视频理解（本地）"));
         body.addView(ui.hint("流程：读时长/分辨率 → 按时间轴抽帧 → 视觉模型逐帧描述 + 音轨 → whisper 转写。"
@@ -621,7 +628,7 @@ public class SettingsModelPage {
         idleCb = ui.check("空闲自动卸载模型（下次提问自动重载）", prefs.b("idle_unload", true));
         body.addView(idleCb);
         idleMinEt = ui.fieldGroup(body, "空闲多少分钟后卸载（1–60）",
-                String.valueOf(prefs.i("idle_min", 5)), InputType.TYPE_CLASS_NUMBER);
+                String.valueOf(prefs.i("idle_min", 30)), InputType.TYPE_CLASS_NUMBER);
         body.addView(ui.hint("8G 可用内存的机器建议开着：模型和 KV 缓存常驻会一直占 2～3G，"
                 + "挂后台久了容易被系统杀掉；卸载后下一轮要重新加载（3B 模型约 3～8 秒）。"));
 

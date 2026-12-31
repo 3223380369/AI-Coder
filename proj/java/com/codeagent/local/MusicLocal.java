@@ -124,9 +124,19 @@ public class MusicLocal {
         return best;
     }
 
+    /** 用户在设置里填了路径、但那个文件其实不在时，报错要指向那条路径，别含糊说「还没有模型」。 */
+    private static String pathMiss(Prefs p) {
+        String m = p == null ? "" : p.str("music_local_model", "").trim();
+        if (m.length() == 0) return "";
+        if (new File(m).isFile()) return "";
+        return "设置里填的音乐模型路径不存在：" + m + "（把这格清空就自动在 models/music 与模型目录里找）";
+    }
+
     public static String ready(Prefs p) {
         if (binary() == null) return "这个安装包没带手机本地音乐引擎（libaudiocppcli.so 不在）";
         if (model(p) == null) {
+            String miss = pathMiss(p);
+            if (miss.length() > 0) return miss;
             return "还没有音乐模型文件：把 musicgen 或 stable-audio-3 的 .gguf 放进手机 models/music 目录，"
                     + "或在设置里填绝对路径";
         }
@@ -148,7 +158,9 @@ public class MusicLocal {
         }
         File m = model(p, seconds);
         if (m == null) {
-            r.error = "没有音乐模型文件：把 .gguf 放进手机 models/music 目录，或在设置里填绝对路径";
+            String miss = pathMiss(p);
+            r.error = miss.length() > 0 ? miss
+                    : "没有音乐模型文件：把 .gguf 放进手机 models/music 目录，或在设置里填绝对路径";
             return r;
         }
         String pt = prompt == null ? "" : prompt.trim();
@@ -261,6 +273,8 @@ public class MusicLocal {
             r.file = name;
             r.bytes = out.length();
             r.seconds = sec;
+            // 音乐也一样留一份到 Download/AI码匠，文件管理器直接能播
+            r.publicPath = Util.exportPublic(out);
             return r;
         } catch (Throwable e) {
             if (proc != null) {
@@ -300,5 +314,7 @@ public class MusicLocal {
         public String error = "";
         public String engine = "";
         public long elapsedMs;
+        /** 另存到 Download/AI码匠 的路径（空=没存成，主流程不受影响）。 */
+        public String publicPath = "";
     }
 }

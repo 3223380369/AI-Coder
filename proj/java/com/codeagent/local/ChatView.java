@@ -783,7 +783,7 @@ public class ChatView extends LinearLayout implements Agent.Listener {
                         if (host != null) host.openUrl(url);
                     }
                 });
-                mv.render(m.text);
+                mv.render(TextKit.stripScaffold(m.text));
                 list.addView(mv);
             } else if ("tool".equals(m.role)) {
                 note("· " + Util.truncate(m.text.replace("\n", " "), 120));
@@ -895,9 +895,14 @@ public class ChatView extends LinearLayout implements Agent.Listener {
 
     /** 未采用的草稿压成一条短提示，保留可追溯性，避免整段答案凭空消失。 */
     private void keepDraftNote(String draft) {
-        String one = draft.replaceAll("\\s+", " ").trim();
+        // 流式块里混着「⏳ 模型正在工作…」这类状态字样，不能把它当成草稿内容抄进记录，
+        // 否则历史里会留下一条假的「模型正在工作」，看着像还在跑。
+        String one = draft.replace("⏳", "").replace("模型正在工作…", "").replace("模型正在工作", "")
+                .replaceAll("\\s+", " ").trim();
         // 只是工具命令（<<RESEARCH: …>>）就别伪装成「草稿答案」，后面的研究进度已经说明它在干什么
         if (one.contains("<<")) return;
+        // 清掉状态字样后只剩几个字，说明这本来就没有内容，不必记一条
+        if (one.length() < 8) return;
         if (one.length() > 220) one = one.substring(0, 220) + "…";
         note("📝 这一版草稿没被采用（正在按核对结果重写）：" + one);
     }

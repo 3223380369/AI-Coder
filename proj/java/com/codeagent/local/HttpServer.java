@@ -139,7 +139,7 @@ public final class HttpServer {
                         return;
                     }
                     try {
-                        int min = new Prefs(ctx).i("idle_min", 5);
+                        int min = new Prefs(ctx).i("idle_min", 30);
                         if (min <= 0 || !new Prefs(ctx).b("idle_unload", true)) continue;
                         if (System.currentTimeMillis() - lastActive > min * 60000L) {
                             boolean did = llm.idleUnload();

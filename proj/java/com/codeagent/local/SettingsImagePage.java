@@ -316,9 +316,11 @@ public class SettingsImagePage {
                         os.close();
                     }
                     double sec = Math.max(0, wav.length - 44) / 4.0 / sp.sampleRate;
+                    String pub = Util.exportPublic(target);
                     out = "合成成功：" + target.getName() + "（" + Math.max(1, target.length() / 1024)
                             + " KB，" + String.format(java.util.Locale.US, "%.1f", sec) + " 秒，"
-                            + sp.bpm + " BPM，" + r.bars + " 小节）。在工作区里可以播放。";
+                            + sp.bpm + " BPM，" + r.bars + " 小节）。在工作区里可以播放。"
+                            + (pub.length() > 0 ? "\n已另存到 " + pub + "（文件管理器 / 音乐播放器直接能播）" : "");
                 } catch (Throwable t) {
                     out = "合成失败：" + t;
                 }

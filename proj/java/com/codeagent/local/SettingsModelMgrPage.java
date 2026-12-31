@@ -509,11 +509,48 @@ public class SettingsModelMgrPage {
         if (absPath.equals(prefs.str("image_local_llm", ""))) sb.append("出图文本编码器 ");
         if (absPath.equals(prefs.str("image_local_vae", ""))) sb.append("出图 VAE ");
         if (absPath.equals(prefs.str("music_local_model", ""))) sb.append("本地音乐 ");
+        // 槽位没填、但引擎会自己按目录/家族名认出来：不写清楚就会出现「能力卡说出图已就绪，
+        // 模型列表却说这个文件未绑定」的自相矛盾。这里按实际解析结果标成「自动识别」。
+        if (!absPath.equals(prefs.str("image_local_model", ""))
+                && autoImage != null && absPath.equals(autoImage.getAbsolutePath())) {
+            sb.append("本地出图（自动识别） ");
+        }
+        if (!absPath.equals(prefs.str("music_local_model", ""))
+                && autoMusic != null && absPath.equals(autoMusic.getAbsolutePath())) {
+            sb.append("本地音乐（自动识别） ");
+        }
+        // 向量同理：embed_model_path 空着时 Embed 会自己按家族名挑一个，能力卡已经算它「已就绪」，
+        // 列表也必须认出同一个文件，否则又变成「卡说就绪、列表说未绑定」。
+        if (!absPath.equals(prefs.embedModel())
+                && autoEmbed != null && absPath.equals(autoEmbed.getAbsolutePath())) {
+            sb.append("向量检索（自动识别） ");
+        }
         String[] roles = {"reader", "coder", "vision", "planner"};
         for (String r : roles) {
             if (absPath.equals(prefs.str("sub_" + r + "_path", ""))) sb.append("子·").append(r).append(' ');
         }
         return sb.length() == 0 ? "" : sb.toString().trim();
+    }
+
+    /** 渲染列表前在后台解析一次，避免每个文件都去扫目录。 */
+    private java.io.File autoImage = null;
+    private java.io.File autoMusic = null;
+    private java.io.File autoEmbed = null;
+
+    /** 跟能力卡同一套口径：名字像向量模型的 gguf 里挑体积最小的那个（省内存）。 */
+    private java.io.File pickAutoEmbed(java.util.List<File> files) {
+        String[] marks = {"embed", "bge", "gte", "m3e", "text2vec", "e5", "nomic", "mxbai", "jina"};
+        java.io.File best = null;
+        for (File f : files) {
+            if (f == null || !f.isFile()) continue;
+            String n = f.getName().toLowerCase(java.util.Locale.US);
+            if (!n.endsWith(".gguf")) continue;
+            boolean hit = false;
+            for (String k : marks) { if (n.contains(k)) { hit = true; break; } }
+            if (!hit) continue;
+            if (best == null || f.length() < best.length()) best = f;
+        }
+        return best;
     }
 
     private void rebuildModelList() {
@@ -544,6 +581,10 @@ public class SettingsModelMgrPage {
                 }
                 final java.util.List<File> found = files;
                 final int totalCount = all;
+                // 列表要跟能力卡说同一套话：把引擎自己认出来的出图/音乐模型先解析一次
+                try { autoImage = ImageLocal.model(prefs); } catch (Throwable ignored) { autoImage = null; }
+                try { autoMusic = MusicLocal.model(prefs); } catch (Throwable ignored) { autoMusic = null; }
+                try { autoEmbed = pickAutoEmbed(files); } catch (Throwable ignored) { autoEmbed = null; }
                 modelListBox.post(new Runnable() {
                     @Override
                     public void run() {
@@ -618,6 +659,19 @@ public class SettingsModelMgrPage {
             btns.addView(ui.button("设为主模型", new OnClickListener() {
                 public void onClick(View v) {
                     String lower = f.getName().toLowerCase(java.util.Locale.US);
+                    // 音乐 / 出图 / 语音 / 向量这些文件不是对话模型。以前点「设为主模型」会把主模型换成它们，
+                    // 对话页直接加载失败，而自检也看不出来是谁干的。现在按文件名认出来，自动绑到它自己的槽位。
+                    String slotKey = mediaSlotOf(lower);
+                    if (slotKey != null) {
+                        prefs.setStr(slotKey, f.getAbsolutePath());
+                        if (Prefs.K_EMBED_MODEL.equals(slotKey)) com.codeagent.local.Embed.release();
+                        if (Prefs.K_ASR_MODEL.equals(slotKey)) prefs.setB(Prefs.K_ASR_ON, true);
+                        Toast.makeText(ctx, "这是" + slotName(slotKey) + "，已绑到它自己的槽位，没有顶替主模型："
+                                + f.getName(), Toast.LENGTH_LONG).show();
+                        rebuildModelList();
+                        refreshModelCheck();
+                        return;
+                    }
                     if (lower.startsWith("mmproj") || lower.endsWith(".bin")) {
                         Toast.makeText(ctx, "这是投影器/语音文件，不能当主模型", Toast.LENGTH_LONG).show();
                         return;
@@ -703,6 +757,15 @@ public class SettingsModelMgrPage {
             }));
             card.addView(btns);
         }
+    }
+
+    /** 按文件名判断这是不是「不属于对话」的模型，是就回它该去的槽位键；真对话模型回 null。 */
+    private String mediaSlotOf(String lower) {
+        return Util.mediaSlotOf(lower);
+    }
+
+    private String slotName(String key) {
+        return Util.mediaSlotLabel(key);
     }
 
     /** 把文件绑到它该去的槽位：投影器、语音转写、向量、出图、音乐、四个子模型角色。 */

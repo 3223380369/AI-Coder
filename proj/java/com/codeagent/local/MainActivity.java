@@ -614,7 +614,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                         if (engine != null && engine.isLoaded()
                                 && prefs.b("idle_unload", true)
                                 && !httpLoadedOnly) { // 为 API 加载的那份交给 HTTP 看门狗，避免两处抢着卸
-                            int min = Math.max(1, Math.min(60, prefs.i("idle_min", 5)));
+                            int min = Math.max(1, Math.min(120, prefs.i("idle_min", 30)));
                             long idle = System.currentTimeMillis() - lastInferAt;
                             if (idle > min * 60000L && !engineInUse()) {
                                 engine.unload();
@@ -644,73 +644,173 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
     }
 
-    /** 首屏能力面板：8 项能力全部按真实文件与运行时状态现算，缺哪项就点哪行去补。 */
+    /**
+     * 首屏能力面板：8 项能力全部按真实文件与运行时状态现算，缺哪项就点哪行去补。
+     * 现算要扫模型目录、读 gguf 头，以前直接在主线程做，机器慢时首屏会卡好几秒——
+     * 期间点设置、点 Tab 全都没反应（实测过）。现在整段搬到后台线程，算完再回主线程贴卡片。
+     */
     private void showCapabilityPanel() {
-        java.util.List<String[]> rows = new java.util.ArrayList<>();
-        java.util.List<Runnable> acts = new java.util.ArrayList<>();
+        if (capBusy) return;
+        capBusy = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final java.util.List<String[]> rows = new java.util.ArrayList<>();
+                    final java.util.List<Runnable> acts = new java.util.ArrayList<>();
 
-        String mp = prefs.modelPath();
-        boolean mpOk = exists(mp);
-        if (!prefs.isLocal()) {
-            rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
-                    "当前走云端 API · " + prefs.str(Prefs.K_RMODEL, "deepseek-chat"), "1"});
-        } else {
-            rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
-                    mpOk ? "已就绪 · " + new java.io.File(mp).getName() : "缺主模型 · 点进来选一个 GGUF",
-                    mpOk ? "1" : "0"});
+                    String mp = prefs.modelPath();
+                    boolean mpOk = exists(mp);
+                    if (!prefs.isLocal()) {
+                        rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
+                                "当前走云端 API · " + prefs.str(Prefs.K_RMODEL, "deepseek-chat"), "1"});
+                    } else {
+                        // 音乐/出图/语音/向量模型被误设成主模型时，能力卡必须当场说破，
+                        // 不能只写「已就绪 · 文件名」——那样用户看不出对话其实跑不起来。
+                        String mpBad = mpOk ? Util.mediaSlotOf(mp) : null;
+                        rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
+                                mpBad != null
+                                        ? "主模型槽位被「" + Util.mediaSlotLabel(mpBad) + "」占了（" + new java.io.File(mp).getName()
+                                        + "）· 它不是对话模型，点进去重设主模型"
+                                        : (mpOk ? "已就绪 · " + new java.io.File(mp).getName()
+                                        : "缺主模型 · 点进来选一个 GGUF"),
+                                (!mpOk || mpBad != null) ? "0" : "1"});
+                    }
+                    acts.add(page(1));
+
+                    // 视觉这行必须说真话：2026-12-30 实测发现，旧写法只看 prefs 里 K_MMPROJ 有没有值、
+                    // 文件在不在，于是「填了 4B 的 mmproj 配 2B 主模型」「path 被守卫判成不配套而清空」
+                    // 这两种情况都照样显示「已就绪 · mtmd 视觉通道」，真发图却一张也看不懂。
+                    // 现在按三层如实说：开关关着 / 没有配套文件 / 有文件但还没真挂过 / 已实测挂载成功。
+                    String mm = prefs.mmprojPathAuto();
+                    boolean mmFile = mm != null && mm.length() > 0 && exists(mm);
+                    boolean mmLive = mmFile && engine != null && engine.hasVision();
+                    String mmTxt;
+                    if (!prefs.visionOn()) {
+                        mmTxt = "视觉理解关着 · 到设置里勾上「视觉理解」再选 mmproj";
+                    } else if (!mmFile) {
+                        mmTxt = "缺配套 mmproj · 主模型 " + (mpOk ? new java.io.File(mp).getName() : "未选")
+                                + "，要放同族同规模的视觉投影器";
+                    } else if (mmLive) {
+                        mmTxt = "已挂载实测 · " + new java.io.File(mm).getName();
+                    } else {
+                        mmTxt = "已配对 · " + new java.io.File(mm).getName() + "（首次看图时挂载，失败会当场报原因）";
+                    }
+                    rows.add(new String[]{"🖼", "看懂图片（截图 / 照片 / 图表）", mmTxt,
+                            (mmFile && prefs.visionOn()) ? "1" : "0"});
+                    acts.add(page(1));
+
+                    // 引擎名必须按 prefs 现读：2026-12-31 实测，把引擎切成 Stack Overflow 后这张
+                    // 自检卡片还写「Bing 检索 + 证据链」，属于写死文案说假话。
+                    rows.add(new String[]{"🌐", "联网研究",
+                            "可用 · " + SettingsView.engineLabel(prefs.engineName()) + " 检索 + 证据链", "1"});
+                    acts.add(page(2));
+
+                    // 出图 / 音乐 / 向量 / 沙箱这四行以前只看 prefs 里的路径，而真正的可用性在
+                    // ImageLocal.ready() / MusicLocal.ready() / Embed 自动探测 / rootfs 里：
+                    // 模型放在默认目录（Download/gguf、files/models）没填 prefs 时，卡片会误报「缺 3 个文件」
+                    // 「未配模型」，和页面里「本地引擎就绪」自相矛盾。现在统一调用真实判定函数。
+                    String imReady = ImageLocal.ready(prefs);
+                    java.io.File imModel = ImageLocal.model(prefs);
+                    rows.add(new String[]{"🎨", "本地出图（sd.cpp 扩散）",
+                            imReady.length() == 0
+                                    ? "已就绪 · " + (imModel == null ? "模型在" : imModel.getName())
+                                    : imReady,
+                            imReady.length() == 0 ? "1" : "0"});
+                    acts.add(page(13));
+
+                    String muReady = MusicLocal.ready(prefs);
+                    java.io.File muModel = MusicLocal.model(prefs);
+                    rows.add(new String[]{"🎵", "本地音乐",
+                            muReady.length() == 0
+                                    ? "已就绪 · 真模型作曲（" + (muModel == null ? "?" : muModel.getName()) + "）"
+                                    : muReady + " · 现在走内置合成（MusicSynth）",
+                            muReady.length() == 0 ? "1" : "0"});
+                    acts.add(page(13));
+
+                    String asr = prefs.str(Prefs.K_ASR_MODEL, "");
+                    boolean asrOk = exists(asr);
+                    rows.add(new String[]{"🎧", "语音转写",
+                            asrOk ? "已就绪 · whisper" : "缺 whisper 模型 · 录音只能存不能转写",
+                            asrOk ? "1" : "0"});
+                    acts.add(page(3));
+
+                    // 向量模型同理：prefs 没填不代表没有——Embed 会自动在 models 目录里按家族名找。
+                    String em = prefs.str(Prefs.K_EMBED_MODEL, "");
+                    boolean emOk = exists(em) || hasEmbedModel();
+                    rows.add(new String[]{"🧩", "向量检索 / 知识库",
+                            emOk ? "已就绪 · 向量模型在" : "缺向量模型 · 知识库退回关键词检索",
+                            emOk ? "1" : "0"});
+                    acts.add(page(8));
+
+                    // 沙箱：随包的 linux/rootfs（精简底座，带 python3）基本都能用；
+                    // 以前只判可选的「完整底座」，没装就写「缺底座」，与实测可跑 python3 矛盾。
+                    boolean boxed = BaseRoot.installed(MainActivity.this);
+                    java.io.File miniPy = new java.io.File(getFilesDir(), "linux/rootfs/usr/bin/python3");
+                    boolean miniOk = miniPy.isFile();
+                    rows.add(new String[]{"🧪", "Linux 沙箱（Node / gcc / python3）",
+                            boxed ? "已就绪 · " + BaseRoot.state(MainActivity.this)
+                                    : (miniOk ? "已就绪 · 精简底座（python3 可跑，完整底座可选装）"
+                                    : "缺底座 · 可一键下载安装"),
+                            (boxed || miniOk) ? "1" : "0"});
+                    acts.add(page(4));
+
+                    int okn = 0;
+                    for (String[] r : rows) if ("1".equals(r[3])) okn++;
+                    final String title = "这台手机现在能干什么 · " + okn + "/" + rows.size() + " 就绪";
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            chat.capabilityPanel(title, rows, acts);
+                            capBusy = false;
+                        }
+                    });
+                } catch (Throwable t) {
+                    capBusy = false;
+                    App.append("debug_pipeline.txt", "[能力卡] 现算失败：" + t);
+                }
+            }
+        }, "capability-card").start();
+    }
+
+    /** 能力卡正在后台算：避免连点 Tab 时叠好几个线程抢模型目录。 */
+    private volatile boolean capBusy = false;
+    /** 上一次算卡片时的槽位签名：签名没变就不重算，省电也不闪屏。 */
+    private String capSig = "";
+
+    /**
+     * 槽位一改（主模型 / mmproj / whisper / 向量 / 出图 / 音乐 / 沙箱），
+     * 回到对话页就按新事实重算能力卡，不再等杀进程。
+     */
+    private void refreshCapabilityIfChanged() {
+        String sig = prefs.modelPath() + "|" + prefs.str(Prefs.K_MMPROJ, "")
+                + "|" + prefs.str(Prefs.K_ASR_MODEL, "") + "|" + prefs.str(Prefs.K_EMBED_MODEL, "")
+                + "|" + prefs.str("image_local_model", "") + "|" + prefs.str("music_local_model", "")
+                + "|" + prefs.isLocal()
+                + "|" + new java.io.File(getFilesDir(), "linux/rootfs/usr/bin/python3").isFile();
+        if (sig.equals(capSig)) return;
+        capSig = sig;
+        showCapabilityPanel();
+    }
+
+    /** 轻量判断：默认模型目录里有没有向量模型（Embed 的家族名规则），不加载模型。 */
+    private boolean hasEmbedModel() {
+        String[] marks = {"embed", "bge", "gte", "m3e", "text2vec", "e5", "nomic", "mxbai", "jina"};
+        java.util.List<java.io.File> dirs = new java.util.ArrayList<java.io.File>();
+        dirs.add(new java.io.File(getFilesDir(), "models"));
+        java.io.File ext = getExternalFilesDir(null);
+        if (ext != null) dirs.add(new java.io.File(ext, "models"));
+        try { dirs.add(com.codeagent.local.ModelDir.dir(this)); } catch (Throwable ignore) { }
+        for (java.io.File d : dirs) {
+            java.io.File[] fs = d == null ? null : d.listFiles();
+            if (fs == null) continue;
+            for (java.io.File f : fs) {
+                if (!f.isFile() || !f.getName().toLowerCase().endsWith(".gguf")) continue;
+                String n = f.getName().toLowerCase();
+                for (String k : marks) if (n.contains(k)) return true;
+            }
         }
-        acts.add(page(1));
-
-        String mm = prefs.str(Prefs.K_MMPROJ, "");
-        boolean mmOk = exists(mm);
-        rows.add(new String[]{"🖼", "看懂图片（截图 / 照片 / 图表）",
-                mmOk ? "已就绪 · mtmd 视觉通道" : "缺视觉投影器（mmproj）",
-                mmOk ? "1" : "0"});
-        acts.add(page(1));
-
-        rows.add(new String[]{"🌐", "联网研究", "可用 · Bing 检索 + 证据链", "1"});
-        acts.add(page(2));
-
-        String im = prefs.str("image_local_model", "");
-        String il = prefs.str("image_local_llm", "");
-        String iv = prefs.str("image_local_vae", "");
-        int have = (exists(im) ? 1 : 0) + (exists(il) ? 1 : 0) + (exists(iv) ? 1 : 0);
-        rows.add(new String[]{"🎨", "本地出图（sd.cpp 扩散）",
-                have == 3 ? "已就绪 · 模型 / 文本编码器 / VAE 齐"
-                        : "缺 " + (3 - have) + " 个文件（模型 / 文本编码器 / VAE 三件套）",
-                have == 3 ? "1" : "0"});
-        acts.add(page(13));
-
-        String mu = prefs.str("music_local_model", "");
-        boolean muOk = exists(mu);
-        rows.add(new String[]{"🎵", "本地音乐",
-                muOk ? "已就绪 · 真模型作曲" : "未配模型 · 现在走内置合成（MusicSynth）",
-                muOk ? "1" : "0"});
-        acts.add(page(13));
-
-        String asr = prefs.str(Prefs.K_ASR_MODEL, "");
-        boolean asrOk = exists(asr);
-        rows.add(new String[]{"🎧", "语音转写",
-                asrOk ? "已就绪 · whisper" : "缺 whisper 模型 · 录音只能存不能转写",
-                asrOk ? "1" : "0"});
-        acts.add(page(3));
-
-        String em = prefs.str(Prefs.K_EMBED_MODEL, "");
-        boolean emOk = exists(em);
-        rows.add(new String[]{"🧩", "向量检索 / 知识库",
-                emOk ? "已就绪 · 向量模型在" : "缺向量模型 · 知识库退回关键词检索",
-                emOk ? "1" : "0"});
-        acts.add(page(8));
-
-        boolean boxed = BaseRoot.installed(this);
-        rows.add(new String[]{"🧪", "Linux 沙箱（Node / gcc / python3）",
-                boxed ? "已就绪 · " + BaseRoot.state(this) : "缺底座 · 可一键下载安装",
-                boxed ? "1" : "0"});
-        acts.add(page(4));
-
-        int okn = 0;
-        for (String[] r : rows) if ("1".equals(r[3])) okn++;
-        chat.capabilityPanel("这台手机现在能干什么 · " + okn + "/" + rows.size() + " 就绪", rows, acts);
+        return false;
     }
 
     private Runnable page(final int idx) {
@@ -741,6 +841,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         }
         if (i == 1) editor.refreshFilesOnly();
         if (i == 3) settings.rebuildInfo();
+        // 回到对话页时按当前真实文件重算一次能力卡：在设置里换了主模型 / 绑了 mmproj / 选了 whisper，
+        // 卡片以前要杀掉进程重进才更新，看上去像「文案写死的」。
+        if (i == 0) refreshCapabilityIfChanged();
         statusView.setText(agent.isBusy() ? "工作中…" : quickStatus());
     }
 

@@ -39,12 +39,24 @@ public class ToolMusicGen implements Tool {
     }
 
     public String help() {
-        return "<<MUSIC: 描述 | 秒数>> 生成一段音乐存进工作区（wav）。"
-                + "手机里装了 MusicGen 模型就先用手机本地模型生成（不联网、不要电脑，慢一些）；"
-                + "没装模型但连着电脑时走电脑端的大模型（ACE Music / ACE-Step，能带歌词唱，风格上限高）；"
-                + "两样都没有才退回手机本地规则合成（几秒出结果，但只是乐理+合成器，不是模型作曲）。"
+        // 这句会被拼进模型看到的工具清单，必须说这台手机实际装的那个模型是什么，
+        // 写死「MusicGen」会让模型在装了 stable-audio 的机器上自称跑的是 MusicGen。
+        String what = "手机里没有音乐模型时退回内置规则合成（几秒出结果，但只是乐理+合成器，不是神经网络作曲）";
+        try {
+            android.content.Context ac = App.ctx();
+            File mm = ac == null ? null : MusicLocal.model(new Prefs(ac));
+            if (mm != null) {
+                boolean sa = "stable_audio".equals(MusicLocal.familyOf(mm));
+                what = "这台手机已装本地模型 " + mm.getName() + "（"
+                        + (sa ? "stable-audio 扩散，44.1kHz 立体声，最长 120 秒"
+                              : "musicgen，32kHz 单声道，最长 30 秒")
+                        + "），发这条就会用它真跑，不联网、不要电脑";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "<<MUSIC: 描述 | 秒数>> 生成一段音乐存进工作区（wav）。" + what + "。"
                 + "描述里写情绪、曲风、乐器、要不要人声，例如 <<MUSIC: 温柔的钢琴流行，女声轻唱 | 20>>；"
-                + "秒数省略时走模型默认 30 秒、本地默认 12 秒；手机本地模型最长 30 秒（模型本身的上限）。";
+                + "秒数省略时走模型默认 30 秒。生成完只照回执说文件名、时长、体积，不要另编文件名。";
     }
 
     public int level() {
@@ -89,6 +101,18 @@ public class ToolMusicGen implements Tool {
             }
             prompt = prompt.substring(0, bar).trim();
         }
+        // 自然语言里的「3 秒 / 20秒 / 30s」也要认：只认「描述 | 20」的话，
+        // 用户说「来一段 3 秒的」，模型照样按默认时长出，用户会觉得没听话。
+        if (seconds <= 0) {
+            java.util.regex.Matcher sm = java.util.regex.Pattern
+                    .compile("(\\d{1,3})\\s*(?:秒|s(?!\\w))").matcher(prompt);
+            if (sm.find()) {
+                try {
+                    seconds = Integer.parseInt(sm.group(1));
+                } catch (Throwable ignored) {
+                }
+            }
+        }
         boolean explicitSeconds = seconds > 0;
         if (!explicitSeconds) seconds = pickSeconds(prompt, 0);
         if (seconds < 3) seconds = 3;
@@ -103,18 +127,26 @@ public class ToolMusicGen implements Tool {
         if (MusicLocal.available(c.prefs)) {
             int sec = explicitSeconds ? Math.min(MusicLocal.MAX_SECONDS, seconds)
                     : Math.min(MusicLocal.MAX_SECONDS, Math.max(10, seconds));
-            c.note("🎵 手机本地用 MusicGen 模型生成中（0.4B，比规则合成慢，别急）…");
+            // 文案必须跟着这台手机真正装的那个模型走：以前写死「MusicGen 0.4B / 32kHz 单声道」，
+            // 装了 stable-audio（44.1kHz 立体声）的机器上 note 和回执都在说假话。
+            File mm = MusicLocal.model(c.prefs);
+            String fam = mm == null ? "" : MusicLocal.familyOf(mm);
+            boolean sa = "stable_audio".equals(fam);
+            String label = mm == null ? "本地音乐模型" : mm.getName();
+            String fmt = sa ? "44.1kHz 立体声" : "32kHz 单声道";
+            c.note("🎵 手机本地用 " + label + " 生成中（" + (sa ? "stable-audio 扩散" : "musicgen")
+                    + "，比规则合成慢，别急）…");
             MusicLocal.Result lr = MusicLocal.generate(c.ws, c.prefs, prompt, sec);
             if (lr.ok) {
                 return "[工具结果 · MUSIC " + c.rel(c.ws.resolve(lr.file)) + "]\n"
                         + "已在手机本地用模型生成音乐：" + lr.file + "\n"
-                        + "模型：MusicGen Small（0.4B，文本生音乐，EnCodec 32kHz 解码）· 引擎 audio.cpp\n"
-                        + "时长 " + lr.seconds + " 秒，32kHz 单声道 wav，"
+                        + "模型：" + label + "（" + (sa ? "stable-audio 扩散" : "musicgen") + "）· 引擎 audio.cpp\n"
+                        + "时长 " + lr.seconds + " 秒，" + fmt + " wav，"
                         + "文件 " + Math.max(1, lr.bytes / 1024) + " KB，耗时 "
                         + Math.round(lr.elapsedMs / 100.0) / 10.0 + " 秒。\n"
                         + "描述：" + prompt + "\n"
                         + "说明：这是手机里的真模型推理（不联网、不走电脑），每次结果不会完全一样；"
-                        + "要 48kHz 立体声、要带歌词唱，可以连电脑走 ACE Music。";
+                        + "要带歌词唱、要别的曲风，可以连电脑走 ACE Music。";
             }
             // 本地模型失败不闷着：先说原因，再往下试电脑/规则合成
             localFail = lr.error == null ? "本地模型没有返回音频" : lr.error;

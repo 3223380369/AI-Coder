@@ -115,6 +115,31 @@ public class TextKit {
         return s.substring(0, 620);
     }
 
+    /**
+     * 去掉开头那段「空思考脚手架」：`<think>` + 只有空白 + `</think>`，以及紧跟的换行。
+     * 为什么会有这东西：生成时对话模板会在 assistant 头后面插一段空的 think 块，
+     * 这几十个字符的 token 已经进了 KV；历史里如果只存回答正文，下一轮重渲染就少这段，
+     * 前缀缓存从回答第一个 token 起就对不上（实测差 43 个 token）。
+     * 所以历史里存「脚手架 + 原文」，显示和落盘时再用这个方法剥掉。
+     */
+    public static String stripScaffold(String s) {
+        if (s == null || s.length() == 0) return "";
+        String t = s;
+        // 允许前面有空行
+        int i = 0;
+        while (i < t.length() && (t.charAt(i) == '\n' || t.charAt(i) == '\r' || t.charAt(i) == ' ')) i++;
+        if (!t.startsWith("<think>", i)) return s;
+        int open = i + "<think>".length();
+        int close = t.indexOf("</think>", open);
+        if (close < 0) return s;
+        // 只有「空的」think 块才剥：里面有内容的是真思考，不能动
+        String inner = t.substring(open, close);
+        if (inner.trim().length() != 0) return s;
+        int end = close + "</think>".length();
+        while (end < t.length() && (t.charAt(end) == '\n' || t.charAt(end) == '\r')) end++;
+        return t.substring(0, i) + t.substring(end);
+    }
+
     /** 检索词：英文词/标识符 + 数字版本号 + 中文二元组（去掉虚词和语气词组合）。 */
     public static List<String> terms(String q) {
         List<String> out = new ArrayList<String>();

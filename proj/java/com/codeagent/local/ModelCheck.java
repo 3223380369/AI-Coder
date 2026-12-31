@@ -163,6 +163,11 @@ public final class ModelCheck {
         }
         if (stars < 1) stars = 1;
         if (stars > 5) stars = 5;
+        // 「装不下 / 结构不对」是硬伤，说「不合适」；只是小模型档、能跑但能力有限，
+        // 不能也写成「不合适」——否则正在正常回答的这个模型会被自己的评估页判死。
+        boolean hardFail = audio || embed
+                || (dp.availMb > 0 && sizeMb > dp.availMb)
+                || (nativeCtx > 0 && nativeCtx < ctxFloor);
 
         StringBuilder sb = new StringBuilder();
         sb.append("主模型：").append(name).append(" · ").append(sizeMb).append("MB")
@@ -206,8 +211,8 @@ public final class ModelCheck {
         if (stars >= 5) grade = "很合适";
         else if (stars == 4) grade = "合适";
         else if (stars == 3) grade = issues.size() > 0 ? "能用但有短板" : "能用";
-        else if (stars == 2) grade = "不太合适";
-        else grade = "不合适";
+        else if (hardFail) grade = (stars == 2) ? "不太合适" : "不合适";
+        else grade = "能跑但吃力（小模型档：单文件改写可用，跨文件重构容易漏）";
         r.verdict = starTxt[stars] + " · " + grade;
         r.stars = stars;
         return r;

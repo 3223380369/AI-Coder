@@ -206,6 +206,10 @@ public class ImageLocal {
             cmd.add("--threads");
             cmd.add(String.valueOf(threads));
         }
+        // VAE 解码是整条链里最吃内存的一步：512×512 在 6 GB 设备上会被系统直接杀掉
+        // （实测：采样 779 s 跑完，VAE 阶段进程消失、没有产物）。分块解码后同样的图能出，
+        // 384×384 全流程 658 s 落盘成功，所以这里固定开 tiling，用一点速度换「不会白跑」。
+        cmd.add("--vae-tiling");
         cmd.add("-o");
         cmd.add(out.getAbsolutePath());
 
@@ -276,6 +280,10 @@ public class ImageLocal {
             r.ok = true;
             r.file = name;
             r.bytes = out.length();
+            // 出图结果除了留在工作区，再往 Download/AI码匠 放一份：手机文件管理器、相册直接能看到，
+            // 不用再进 App 的私有目录里翻。
+            String pub = Util.exportPublic(out);
+            if (pub.length() > 0) r.note = "已另存到 " + pub;
             return r;
         } catch (Throwable e) {
             if (proc != null) {

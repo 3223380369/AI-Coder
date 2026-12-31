@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Root = (Split-Path -Parent $MyInvocation.MyCommand.Path),
   [string]$Abi  = "arm64-v8a",
   [switch]$RebuildNative
@@ -92,13 +92,37 @@ function Build-Native([string]$Name, [string]$SourceDir, [string]$BuildDir, [str
     "-DANDROID_ABI=$Abi" "-DANDROID_PLATFORM=android-24" `
     "-DCMAKE_BUILD_TYPE=Release" "-DCMAKE_MAKE_PROGRAM=$ninjaExe"
   if ($LASTEXITCODE -ne 0) { throw "cmake configure failed: $Name" }
-  & $cmakeExe --build $BuildDir -j $jobs
-  if ($LASTEXITCODE -ne 0) { throw "cmake build failed: $Name" }
+  $log = & $cmakeExe --build $BuildDir -j $jobs 2>&1
+  $code = $LASTEXITCODE
+  if ($code -ne 0) {
+    $text = ($log | Out-String)
+    # 2026-12-30 实测坑：ggml 的通用 repack.cpp 与 arch/*/repack.cpp 同名对象都叫 repack.cpp.o，
+    # 增量重建时 ar 会把两份同名成员都塞进 libggml-cpu.a，链接阶段就报
+    #   duplicate symbol: ggml_gemm_q4_0_4x8_q8_0 ...
+    # 干净配置一次编完不会出现（加成 member 时 CMake 已处理），所以这里识别到就整目录重来一次。
+    if ($text -match 'duplicate symbol') {
+      Write-Host "== native $Name 出现重复符号（增量归档污染），清空构建目录后重编一次 =="
+      Remove-Item -LiteralPath $BuildDir -Recurse -Force
+      & $cmakeExe -S $SourceDir -B $BuildDir -G Ninja `
+        "-DCMAKE_TOOLCHAIN_FILE=$toolchain" `
+        "-DANDROID_ABI=$Abi" "-DANDROID_PLATFORM=android-24" `
+        "-DCMAKE_BUILD_TYPE=Release" "-DCMAKE_MAKE_PROGRAM=$ninjaExe" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "cmake reconfigure failed: $Name" }
+      $log = & $cmakeExe --build $BuildDir -j $jobs 2>&1
+      $code = $LASTEXITCODE
+    }
+    if ($code -ne 0) {
+      ($log | Select-Object -Last 25) | ForEach-Object { Write-Host $_ }
+      throw "cmake build failed: $Name"
+    }
+  }
+  ($log | Select-Object -Last 1) | ForEach-Object { Write-Host $_ }
 }
 
 $env:CODEAGENT_ABI = $Abi
 # 不同架构的 native 产物分目录放，避免给模拟器编 x86_64 时把手机的 arm64 库覆盖掉。
 $abiSuf = if ($Abi -eq "arm64-v8a") { "" } elseif ($Abi -eq "x86_64") { "-x64" } else { "-" + $Abi }
+Write-Host "== 构建目标 Abi=$Abi 后缀=$abiSuf 目录=$build/native$abiSuf =="
 Build-Native "llama.cpp" (Join-Path $proj "jni") (Join-Path $build ("native" + $abiSuf)) (Join-Path $build ("native" + $abiSuf + "\libllamajni.so"))
 Build-Native "whisper.cpp" (Join-Path $proj "jni_audio") (Join-Path $build ("audio" + $abiSuf)) (Join-Path $build ("audio" + $abiSuf + "\libwhisperjni.so"))
 

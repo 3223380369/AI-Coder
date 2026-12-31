@@ -40,6 +40,8 @@ public final class LlmEngine {
 
     /** 加载视觉投影器（mmproj）。返回 "ok|marker|vision|audio"，失败返回空串。 */
     private static native String nLoadMmproj(long h, String path, int nThreads);
+    /** 一张图最多编多少视觉 token（0 = 跟模型自带默认值）。 */
+    private static native void nSetVisionMaxTokens(int n);
 
     /** 带音频生成：pcm 为模型采样率单声道 float（Omni 类模型才支持）。 */
     private static native void nGenerateAudio(long h, String prompt, float[] pcm, int maxTokens,
@@ -60,6 +62,15 @@ public final class LlmEngine {
     private static native String nLastError();
 
     private static native String nStats(long h);
+
+    /**
+     * 令牌级纯追加：只有当 KV 里已有的 token 序列正好是新提示词的前缀时，
+     * 才只解码尾部新增的那一点内容，并让随后的 start() 跳过整段预填。
+     * 混合结构（线性/状态层）不能截断 KV，但「纯追加」它是支持的。
+     */
+    private static native boolean nExtend(long h, String prompt);
+    /** 只把「结束符 + 新消息 + assistant 头」这一段接在缓存后面（答案不用重新分词） */
+    private static native boolean nPushSuffix(long h, String suffix);
 
     /** 批大小：多核大内存机型可以一次喂更多 token，prefill 更快；不写死 512。 */
     private static native void nSetBatch(int batch);
@@ -361,6 +372,18 @@ public final class LlmEngine {
         }
         if (path == null || path.length() == 0) return false;
         try {
+            // 一张图最多编多少视觉 token：默认 384。实测模拟器 CPU 上按模型自带默认值，
+            // 一张 1080p 截图要 576 秒才出第一个字；限到 384 后视觉 token 少一半以上，
+            // 描述界面/照片这类内容仍然够用。
+            try {
+                int vt = 384;
+                try {
+                    vt = new Prefs(App.ctx()).i(Prefs.K_VISION_TOKENS, 384);
+                } catch (Throwable ignored) {
+                }
+                nSetVisionMaxTokens(vt);
+            } catch (Throwable ignored) {
+            }
             String r = nLoadMmproj(handle, path, threads);
             if (r == null || r.length() == 0) {
                 lastError = nLastError();
@@ -404,6 +427,38 @@ public final class LlmEngine {
         try {
             nAppend(handle, delta == null ? "" : delta);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 纯追加：把整段提示词交给原生层，由它按 token 判断「缓存是不是这段提示词的前缀」。
+     * 是——只解码尾巴，下一次 start() 直接采样；不是——什么都不做，start() 照旧全量重算。
+     * 返回 true 表示尾巴已经喂进去了。
+     */
+    public boolean tryExtend(String prompt) {
+        if (handle == 0L || !NATIVE_OK) return false;
+        if (prompt == null || prompt.length() == 0) return false;
+        try {
+            return nExtend(handle, prompt);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * 纯追加尾部：把这一轮新增的那段（不含上一轮答案）直接接到 KV 后面。
+     *
+     * 为什么不走 tryExtend：上一轮答案是「采样出来的 token」，要重新分词才能对齐，
+     * 而 token→文本→token 往返有损（同一段中文可能切出不同 id），实测就断在答案开头。
+     * 这里让原生层留着自己那份 token，Java 只把新的尾巴送来，前缀天然一致。
+     */
+    public boolean pushSuffix(String suffix) {
+        if (handle == 0L || !NATIVE_OK) return false;
+        if (suffix == null || suffix.length() == 0) return false;
+        try {
+            return nPushSuffix(handle, suffix);
+        } catch (Throwable t) {
+            return false;
         }
     }
 

@@ -28,6 +28,8 @@
 
 static std::mutex g_err_mu;
 static std::string g_last_error;
+// 一张图最多编多少视觉 token（0=跟模型自带默认值）。由 Java 侧按设置传进来。
+static int g_vision_max_tokens = 384;
 
 // 下面 dladdr 要拿一个必定导出的 JNI 符号来定位自身 .so，先声明。
 extern "C" JNIEXPORT jlong JNICALL
@@ -174,6 +176,8 @@ struct Engine {
     // 这样可以完全避开重新分词历史带来的断词差异。
     std::string append_delta;
     bool cache_dirty = false;  // 上一轮含图片：KV 里是图 + token 混排，下一轮必须先清空
+    // nExtend 已经把「本轮的尾巴」喂进 KV 了：generate 进来时不要再预填一遍。
+    bool skip_prefill = false;
 
     std::mutex mu;
     std::string out;
@@ -225,6 +229,126 @@ static bool decode_range(Engine * e, const llama_token * toks, int32_t n, int32_
     return rc == 0;
 }
 
+// 令牌级「纯追加」：把整段提示词分词后，和 KV 里已有的 token 逐个比对，
+// 只有当缓存整段都是新提示词的前缀时，才只解码尾部这一点新增内容。
+// 和 prefill() 的区别：这里绝不做「删中间一段」——混合结构（线性/状态层）根本删不了，
+// 所以只看「缓存是不是前缀」，是就续，不是就老实交给 prefill 全量重算。
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_codeagent_local_LlmEngine_nExtend(JNIEnv * env, jclass, jlong h, jstring jp) {
+    Engine * e = (Engine *) h;
+    if (e == nullptr || e->ctx == nullptr) return JNI_FALSE;
+    if (e->cache.empty() || e->cache_dirty) return JNI_FALSE;
+    std::string p = jstr(env, jp);
+    if (p.empty()) return JNI_FALSE;
+
+    std::vector<llama_token> toks(p.size() + 32);
+    int32_t m = llama_tokenize(e->vocab, p.c_str(), (int32_t) p.size(),
+                              toks.data(), (int32_t) toks.size(), true, true);
+    if (m < 0 && m != INT32_MIN) {
+        toks.resize((size_t) (-m) + 8);
+        m = llama_tokenize(e->vocab, p.c_str(), (int32_t) p.size(),
+                           toks.data(), (int32_t) toks.size(), true, true);
+    }
+    if (m <= 0) return JNI_FALSE;
+    toks.resize((size_t) m);
+
+    size_t common = 0;
+    while (common < toks.size() && common < e->cache.size() && toks[common] == e->cache[common]) common++;
+    // 必须整段覆盖：缓存 2245、只对上 1572 这种就是中间分叉，混合结构接不了，退回全量
+    if (common < e->cache.size()) {
+        LOGI("extend rejected: common=%zu cache=%zu toks=%zu", common, e->cache.size(), toks.size());
+        {
+            std::string a, b;
+            for (size_t k = (common > 4 ? common - 4 : 0); k < common; k++)
+                a += std::to_string(e->cache[k]) + " ";
+            for (size_t k = common; k < e->cache.size() && k < common + 12; k++)
+                a += "[" + std::to_string(e->cache[k]) + "] ";
+            for (size_t k = common; k < toks.size() && k < common + 12; k++)
+                b += "[" + std::to_string(toks[k]) + "] ";
+            LOGI("extend split: cache_tail=%s new_tail=%s", a.c_str(), b.c_str());
+        }
+        return JNI_FALSE;
+    }
+    if (common >= toks.size()) {
+        // 新提示词不比缓存长：拿不到新的 logits，交给 prefill 走它自己的兜底
+        LOGI("extend rejected: prompt not longer (%zu/%zu)", common, toks.size());
+        return JNI_FALSE;
+    }
+    if ((int32_t) toks.size() + 16 >= (int) llama_n_ctx(e->ctx)) {
+        LOGI("extend rejected: ctx full (%zu/%d)", toks.size(), (int) llama_n_ctx(e->ctx));
+        return JNI_FALSE;
+    }
+
+    const int32_t n_batch = g_batch.load();
+    int32_t i = (int32_t) common;
+    std::vector<llama_token> tail(toks.begin() + i, toks.end());
+    int32_t off = 0;
+    while (off < (int32_t) tail.size()) {
+        if (e->stop) return JNI_FALSE;
+        int32_t chunk = std::min(n_batch, (int32_t) tail.size() - off);
+        bool last = (off + chunk == (int32_t) tail.size());
+        int32_t p0 = e->pos_base + (int32_t) e->cache.size();
+        if (!decode_range(e, tail.data() + off, chunk, p0, last)) {
+            LOGI("extend decode FAIL at %d/%zu", off, tail.size());
+            return JNI_FALSE;
+        }
+        e->cache.insert(e->cache.end(), tail.begin() + off, tail.begin() + off + chunk);
+        off += chunk;
+    }
+    e->skip_prefill = true;
+    LOGI("extend ok: reused %d, added %zu tokens, cache=%zu", (int) common, tail.size(), e->cache.size());
+    return JNI_TRUE;
+}
+
+// 纯追加（不看整段提示词）：把「上一轮结束符 + 新消息 + assistant 头」这一段直接接在缓存后面。
+// 为什么需要它：上一轮答案要重新分词才能和缓存对齐，而 token→文本→token 往返是有损的
+// （实测 common=2019 就断在答案第一个 token），所以答案那截只能由原生层自己留着。
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_codeagent_local_LlmEngine_nPushSuffix(JNIEnv * env, jclass, jlong h, jstring js) {
+    Engine * e = (Engine *) h;
+    if (e == nullptr || e->ctx == nullptr) return JNI_FALSE;
+    if (e->cache.empty() || e->cache_dirty) return JNI_FALSE;
+    std::string s = jstr(env, js);
+    if (s.empty()) return JNI_FALSE;
+
+    std::vector<llama_token> toks(s.size() + 32);
+    int32_t m = llama_tokenize(e->vocab, s.c_str(), (int32_t) s.size(),
+                              toks.data(), (int32_t) toks.size(), true, true);
+    if (m < 0 && m != INT32_MIN) {
+        toks.resize((size_t) (-m) + 8);
+        m = llama_tokenize(e->vocab, s.c_str(), (int32_t) s.size(),
+                           toks.data(), (int32_t) toks.size(), true, true);
+    }
+    if (m <= 0) return JNI_FALSE;
+    toks.resize((size_t) m);
+
+    // 上一轮最后一个 token 常常就是结束符（cache 里已经有一个），这里别重复喂
+    if (!toks.empty() && toks.front() == e->cache.back()) toks.erase(toks.begin());
+    if (toks.empty()) return JNI_FALSE;
+    if ((int32_t) (e->cache.size() + toks.size()) + 16 >= (int) llama_n_ctx(e->ctx)) {
+        LOGI("suffix rejected: ctx full (cache=%zu + %zu)", e->cache.size(), toks.size());
+        return JNI_FALSE;
+    }
+
+    const int32_t n_batch = g_batch.load();
+    int32_t off = 0;
+    while (off < (int32_t) toks.size()) {
+        if (e->stop) return JNI_FALSE;
+        int32_t chunk = std::min(n_batch, (int32_t) toks.size() - off);
+        bool last = (off + chunk == (int32_t) toks.size());
+        int32_t p0 = e->pos_base + (int32_t) e->cache.size();
+        if (!decode_range(e, toks.data() + off, chunk, p0, last)) {
+            LOGI("suffix decode FAIL at %d/%zu", off, toks.size());
+            return JNI_FALSE;
+        }
+        e->cache.insert(e->cache.end(), toks.begin() + off, toks.begin() + off + chunk);
+        off += chunk;
+    }
+    e->skip_prefill = true;
+    LOGI("suffix ok: added %zu tokens, cache=%zu", toks.size(), e->cache.size());
+    return JNI_TRUE;
+}
+
 // 把提示词喂进 KV：先找和缓存的最长公共前缀，只解码分歧的尾巴
 static bool prefill(Engine * e, const std::vector<llama_token> & toks, int32_t * reused) {
     llama_memory_t mem = llama_get_memory(e->ctx);
@@ -262,17 +386,26 @@ static bool prefill(Engine * e, const std::vector<llama_token> & toks, int32_t *
     // 若这台机上「砍后半段」不生效，后面的 decode 会失败，由调用方兜底整段重来，
     // 行为不会比原来差。
     if (common != e->cache.size()) {
+        bool trimmed = false;
         if (common > 0) {
             bool rmok = llama_memory_seq_rm(mem, 0, (llama_pos) common, -1);
             LOGI("seq_rm(%zu) -> %d (cache was %zu)", common, (int) rmok, e->cache.size());
-            e->cache.resize((size_t) common);
-            // pos_base 是「缓存之外的前置占位」（只有媒体轮才非 0），纯文本恒为 0
-            e->pos_base = 0;
-        } else {
-            llama_memory_seq_rm(mem, 0, 0, -1);
+            if (rmok) {
+                e->cache.resize((size_t) common);
+                // pos_base 是「缓存之外的前置占位」（只有媒体轮才非 0），纯文本恒为 0
+                e->pos_base = 0;
+                trimmed = true;
+            }
+        }
+        if (!trimmed) {
+            // 截断不支持（Qwen3.5 这类混合结构：注意力层有 KV，线性/状态层不可回退），
+            // 直接整段重算。以前这里硬着头皮往下 decode，位置已被占住，必然失败，
+            // 再被调用方兜底重来一遍，白白多花一次失败的预填时间。
+            LOGI("seq_rm unsupported at %zu/cache %zu: full recompute", common, e->cache.size());
             llama_memory_clear(mem, true);
             e->cache.clear();
             e->pos_base = 0;
+            common = 0;
         }
     }
     if (reused) *reused = (int32_t) common;
@@ -524,6 +657,10 @@ Java_com_codeagent_local_LlmEngine_nLoadMmproj(JNIEnv * env, jclass, jlong h, js
     p.print_timings = false;
     p.n_threads = n_threads > 0 ? (int) n_threads : 4;
     p.warmup = false;                  // 首次用图时再预热，别把加载时间拖长
+    // 图像 token 上限：实测模拟器 CPU（4 线程）上一张 1080p 截图按模型自带默认值要编
+    // 576 秒才出第一个字，等于不可用。手机上不会快几十倍，必须在这里限住。
+    // 384 个视觉 token 足够描述界面/照片内容，速度约是默认值的 3~4 倍。
+    if (g_vision_max_tokens > 0) p.image_max_tokens = g_vision_max_tokens;
     mtmd_context * m = mtmd_init_from_file(path.c_str(), e->model, p);
     if (m == nullptr) {
         set_err("mmproj 加载失败：文件损坏或与主模型架构不匹配（" + path + "）");
@@ -532,10 +669,17 @@ Java_com_codeagent_local_LlmEngine_nLoadMmproj(JNIEnv * env, jclass, jlong h, js
     e->mctx = m;
     const char * mk = mtmd_get_marker(m);
     char buf[256];
-    snprintf(buf, sizeof(buf), "ok|%s|%d|%d", mk ? mk : "",
-             mtmd_support_vision(m) ? 1 : 0, mtmd_support_audio(m) ? 1 : 0);
+    snprintf(buf, sizeof(buf), "ok|%s|%d|%d|vmax%d", mk ? mk : "",
+             mtmd_support_vision(m) ? 1 : 0, mtmd_support_audio(m) ? 1 : 0,
+             g_vision_max_tokens);
     LOGI("mmproj loaded: %s", buf);
     return env->NewStringUTF(buf);
+}
+
+// 设定「一张图最多编多少个视觉 token」。0 = 用模型自带默认值。
+extern "C" JNIEXPORT void JNICALL
+Java_com_codeagent_local_LlmEngine_nSetVisionMaxTokens(JNIEnv *, jclass, jint n) {
+    g_vision_max_tokens = (int) n;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -912,6 +1056,15 @@ static void run_generate(Engine * e, const std::string & p, const std::string & 
         LOGI("media turn: chunks=%zu, n_past=%d, prompt=%zu bytes", nchunk, (int) np, p.size());
     } else {
         // ---------------- 纯文本：老路径
+        // nExtend 已经把这一轮的尾巴解码进 KV 了（纯追加，混合结构也能用）：
+        // 这里什么都不用喂，直接从最后那个 token 的 logits 开始采样。
+        if (e->skip_prefill) {
+            e->skip_prefill = false;
+            reused = (int32_t) e->cache.size();
+            diag_prompt_toks = reused;
+            diag_first_new = -1;
+            LOGI("skip prefill: tail already fed, cache=%zu", e->cache.size());
+        } else {
         std::vector<llama_token> toks(p.size() + 32);
         int32_t m = llama_tokenize(e->vocab, p.c_str(), (int32_t) p.size(),
                                    toks.data(), (int32_t) toks.size(), true, true);
@@ -966,6 +1119,7 @@ static void run_generate(Engine * e, const std::string & p, const std::string & 
             set_err("处理提示词失败，可能超出上下文长度（当前 n_ctx=" + std::to_string(n_ctx) + "）");
             return;
         }
+        }   // 非 skip_prefill 分支结束
     }
     auto t1 = std::chrono::steady_clock::now();
     prefill_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -1037,10 +1191,14 @@ static void run_generate(Engine * e, const std::string & p, const std::string & 
     auto t2 = std::chrono::steady_clock::now();
     double gen_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
     double tps = gen_ms > 0 ? (generated * 1000.0 / gen_ms) : 0.0;
+    // 输出是不是被 max_tokens 掐断的（不是模型自己收尾）。界面上要能说破，
+    // 否则用户看到的“回答没写完”永远只能是猜。
+    bool hit_max = !e->stop && generated >= max_tokens;
 
     char sbuf[512];
-    snprintf(sbuf, sizeof(sbuf), "复用 %d tok · 提示 %.0f ms · %d tok · %.1f tok/s%s · 钩子 提示%d 旧缓存%d 上限%d 引擎%x 首词%d/%d",
+    snprintf(sbuf, sizeof(sbuf), "复用 %d tok · 提示 %.0f ms · %d tok · %.1f tok/s%s%s · 钩子 提示%d 旧缓存%d 上限%d 引擎%x 首词%d/%d",
              reused, prefill_ms, generated, tps, reset ? " · 已重置上下文" : "",
+             hit_max ? " · 输出触顶" : "",
              diag_prompt_toks, diag_cache_before, n_ctx,
              (unsigned) ((uintptr_t) e & 0xffff),
              diag_first_new, diag_first_old);

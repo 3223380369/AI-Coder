@@ -212,6 +212,19 @@ public class Prefs {
         return str(K_MMPROJ, "");
     }
 
+    /**
+     * 一张图最多编多少视觉 token（0 = 用模型自带默认值）。
+     *
+     * <p>这是「看图慢」的直接旋钮：mtmd 的视觉 token 数和图面积成正比，
+     * 默认值下 1080p 截图在 4 线程 CPU 上要编几分钟；限到 384 后能压到 1/3 左右，
+     * 描述界面、照片、图表内容依然够用。设置页「图片理解（本地视觉）」里可改。
+     */
+    public static final String K_VISION_TOKENS = "vision_max_tokens";
+
+    public int visionTokens() {
+        return Math.max(0, i(K_VISION_TOKENS, 384));
+    }
+
     public boolean purify() {
         return b(K_PURIFY, true);
     }
@@ -479,7 +492,18 @@ public class Prefs {
         return "";
     }
 
-    /** 投影器和主模型是不是同一族同一规模（族名对不上或规模对不上都算不配套）。 */
+    /**
+     * 投影器和主模型是不是同一族同一规模。
+     *
+     * <p>2026-12-30 实测校准（模拟器，Qwen3.5-2B 主模型）：
+     * 同族不同规模 = 真挂不上（`mmproj-Qwen3.5-4B-F16` 对着 2B 主模型，mtmd 直接报架构不匹配），
+     * 所以「族名一致但规模不同」继续判为不配套，不浪费一次 600MB 加载。
+     *
+     * <p>但名字里根本没写族名/规模的（unsloth 官方那批就叫 `mmproj-F16.gguf`）不能一棍子打死——
+     * 旧逻辑 `!n.contains(fam)` 会把它们全部排除，于是「模型配齐了却怎么也挂不上视觉」。
+     * 现在这类「信息不足」的投影器放行，让 mtmd 自己判；真挂不上时 ensureProjector 会把
+     * prefs 里这条清掉并在对话里报出原因，不会一直白试同一个坏文件。
+     */
     public static boolean fitsModel(String mmprojPath, String modelPath) {
         if (mmprojPath == null || mmprojPath.length() == 0) return false;
         if (modelPath == null || modelPath.length() == 0) return true;
@@ -487,8 +511,12 @@ public class Prefs {
         String scale = modelScale(modelPath);
         if (fam.length() == 0 && scale.length() == 0) return true;
         String n = new java.io.File(mmprojPath).getName().toLowerCase(java.util.Locale.US);
-        if (fam.length() > 0 && !n.contains(fam)) return false;
-        if (scale.length() > 0 && !modelScale(n).equals(scale)) return false;
+        String mf = modelFamily(n);
+        // 名字里写了族名且和主模型不是一族 → 明确不配套
+        if (fam.length() > 0 && mf.length() > 0 && !mf.equals(fam)) return false;
+        String ms = modelScale(n);
+        // 两边都写了规模且不同 → 明确不配套（实测挂不上）
+        if (scale.length() > 0 && ms.length() > 0 && !ms.equals(scale)) return false;
         return true;
     }
 
@@ -561,12 +589,21 @@ public class Prefs {
             if (!Gguf.isGguf(f)) continue;
             int score = 0;
             if (fam.length() > 0) {
-                if (n.contains(fam)) score += 10; else continue;
+                String mf = modelFamily(n);
+                if (mf.length() > 0) {
+                    if (!mf.equals(fam)) continue;
+                    score += 10;
+                } else {
+                    // 名字里没写族名（官方 mmproj-F16.gguf 就是这种）→ 可试，只是排在后面
+                    score += 2;
+                }
             }
             String ms = modelScale(n);
             if (scale.length() > 0 && ms.length() > 0) {
                 if (!ms.equals(scale)) continue;
                 score += 5;
+            } else if (scale.length() > 0) {
+                score += 1;
             }
             if (score > bestScore || (score == bestScore && f.length() > bestSize)) {
                 bestScore = score;

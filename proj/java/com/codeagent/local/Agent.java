@@ -2,6 +2,7 @@ package com.codeagent.local;
 
 import com.codeagent.local.tool.Tool;
 import com.codeagent.local.tool.ToolCtx;
+import com.codeagent.local.tool.ToolMusicGen;
 import com.codeagent.local.tool.Tools;
 
 import android.content.Context;
@@ -28,6 +29,9 @@ public class Agent {
         public String text;
         /** 生成/写入这条消息的时间戳（毫秒）：界面上要显示，避免把旧回答当成本轮结论。 */
         public long ts;
+        /** 这一条真正送到模型里的文本（含本轮注入、已按预算截断）。下一轮重渲染时优先用它，
+         *  这样提示词逐字节可复现，token 级前缀缓存才有得接。 */
+        public String prompt;
 
         public Msg(String role, String text) {
             this.role = role;
@@ -92,6 +96,102 @@ public class Agent {
     // 上一轮成功生成时用的完整提示词。下一轮若只是"它 + 上轮输出"后面再接一段，
     // 就把那一段交给原生侧直接接在缓存后面，不重新分词历史。
     private String cacheBasePrompt = "";
+    /**
+     * 本会话提示词从哪一条历史开始算（会话内只往后挪、不往回退）。
+     * 历史每轮都往前滑一条，提示词整体就会错位，混合结构模型没法截断 KV，
+     * 结果每轮都全量重算。这里改成「一次多丢几条、然后稳几轮」：
+     * 需要丢的时候按 CHUNK 的整倍数往后跳，跳完这几轮提示词前缀完全不变，增量追加才接得上。
+     */
+    private int histStart = 0;
+    private static final int HIST_CHUNK = 6;
+    /**
+     * 本轮生成提示词末尾那段「空思考脚手架」（例如 `<think>\n\n</think>\n\n`）。
+     * 它已经作为 token 进了 KV；历史里必须一并存下来，否则下一轮重渲染少这几个 token，
+     * 前缀缓存从回答第一个 token 起就对不上（实测正好差 43 个）。显示/落盘时再剥掉。
+     */
+    private String turnScaffold = "";
+    /** 本轮是短句/闲聊：禁止调工具，模型只准直接回答。 */
+    private volatile boolean noToolsThisTurn = false;
+    /** 本轮提示词尾部是否已经写回历史（工具循环里会多次进 runLocal，只写第一次）。 */
+    private boolean promptSynced = false;
+    /** 本轮 runLocal 真正送进模型的提示词原文。 */
+    private String lastLocalPrompt = null;
+    /** 上一轮真正送进模型的提示词原文：下一轮直接在这串后面追加，前缀逐字节一致。 */
+    private String chainPrompt = null;
+    /** 上一轮提示词结尾那截 assistant 头（含模板补的 <think> 空块），续写时必须原样补上 */
+    private String chainScaffold = "";
+    /** 本轮只把这段尾巴接到缓存后面（含结束符与新消息），null 表示整段提示词照旧重喂 */
+    private String pendingSuffix = null;
+    /** 上一轮模型真正吐出的原文（未剥离、未校验），跟缓存里的 token 完全对应。 */
+    private String chainAnswer = null;
+    /** 记链时刻的历史条数：只多出「本轮问题」这一条时才敢拼接。 */
+    private int chainHistSize = -1;
+
+    /**
+     * 短句/闲聊判定。规则保守：只有「很短、且没有任何请求动作」的句子才算，
+     * 宁可漏判（照常走工具链），也不要把真的任务判成闲聊。
+     */
+    static boolean isChitChat(String text) {
+        if (text == null) return false;
+        String t = text.trim();
+        if (t.length() == 0 || t.length() > 12) return false;
+        String[] action = {"查", "搜", "研究", "写", "改", "删", "建", "运行", "执行", "装", "下载",
+                "编译", "打包", "测试", "代码", "文件", "网页", "链接", "http", "报错", "为什么", "怎么",
+                "如何", "多少", "哪个", "哪年", "版本", "对比", "总结", "翻译", "读取", "打开"};
+        for (String k : action) {
+            if (t.contains(k)) return false;
+        }
+        // 带问号但很短（“你好？”“在吗？”）仍算闲聊；长问句上面已被长度挡掉
+        return true;
+    }
+
+    /** 把 assistant 的回答写进历史：带上本轮脚手架，让提示词和 KV 逐 token 对齐。 */
+    private void addAssistantMsg(String text) {
+        // 历史是喂给模型的，不是给用户看的：系统注入的「⛔ 没真跑」「⚠️ 无回执」「⚙ 实际执行」
+        // 这段文字一旦留在历史里，模型下一轮就会照抄。2026-12-31 实测两次：
+        // 一次它照着抄出「好的，已运行 main_auto2.py，真实输出 1 2 3」，
+        // 另一次真跑成功，它却照着上一轮的拦截文案写「工作区文件权限被锁定」。
+        // 界面文本由 ChatView 自己存（chat.json），这里只净化模型看到的那份。
+        history.add(new Msg("assistant", turnScaffold + stripSystemBlocks(text == null ? "" : text)));
+        // 这条回答的内容已经由 chainAnswer（模型原样输出）覆盖了，把它算进链接点里，
+        // 续写从它后面接着写，别把脚手架和清洗后的文本再拼一遍（那会让前缀当场分叉）。
+        if (chainPrompt != null) chainHistSize = history.size();
+    }
+
+    /**
+     * 从回答文本里摘掉系统注入的块：⛔ 拦截说明整段、⚠️ 无回执警告行、带哨兵的 ⚙ 真回执块。
+     * 只为历史净化服务，不改用户看到的文本。
+     */
+    private static String stripSystemBlocks(String s) {
+        if (s == null || s.length() == 0) return "";
+        boolean none = s.indexOf('\u2063') < 0
+                && s.indexOf("⛔ **这一次没有真跑**") < 0
+                && s.indexOf("这一轮没有「⚙ 实际执行」回执") < 0;
+        if (none) return s;
+        String[] lines = s.replace("\r", "").split("\n", -1);
+        StringBuilder out = new StringBuilder(s.length());
+        int fence = 0;          // 0 普通，1 刚跳过哨兵行、等开围栏，2 围栏内
+        boolean skipBlock = false;
+        for (String line : lines) {
+            String t = line.trim();
+            if (skipBlock) {
+                if (t.startsWith("要真跑") || t.length() == 0) skipBlock = false;
+                continue;
+            }
+            if (t.startsWith("⛔ **这一次没有真跑**")) { skipBlock = true; continue; }
+            if (t.startsWith("> ⚠️") && t.indexOf("回执") >= 0) continue;
+            if (t.indexOf('\u2063') >= 0) { fence = 1; continue; }
+            if (fence == 1) {
+                if (t.startsWith("```")) { fence = 2; continue; }
+                fence = 0;
+            } else if (fence == 2) {
+                if (t.startsWith("```")) fence = 0;
+                continue;
+            }
+            out.append(line).append('\n');
+        }
+        return out.toString().trim();
+    }
 
     public Agent(Context ctx, Prefs prefs, LlmEngine engine, BrowserController browser, Workspace ws) {
         this.ctx = ctx;
@@ -130,6 +230,10 @@ public class Agent {
     public void clearHistory() {
         if (busy) return;
         history.clear();
+        // 换了会话：窗口起点、增量基线全部作废，否则会拿上一条会话的位置去裁新历史
+        histStart = 0;
+        cacheBasePrompt = "";
+        lastRawOutput = "";
     }
 
     public void restore(JSONArray arr) {
@@ -138,7 +242,12 @@ public class Agent {
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
-            history.add(new Msg(o.optString("role", "user"), o.optString("text", "")));
+            String role = o.optString("role", "user");
+            String txt = o.optString("text", "");
+            // 旧版本会话文件里可能还留着系统注入的拦截/回执块，载入时一并净化，
+            // 否则重启后模型又会照着这些字眼编。
+            if ("assistant".equals(role)) txt = stripSystemBlocks(txt);
+            history.add(new Msg(role, txt));
             Msg added = history.get(history.size() - 1);
             added.ts = o.optLong("ts", 0);
         }
@@ -150,7 +259,8 @@ public class Agent {
             JSONObject o = new JSONObject();
             try {
                 o.put("role", m.role);
-                o.put("text", m.text);
+                // 落盘时剥掉空思考脚手架：它只是为了让 KV 对齐，不该出现在会话文件里
+                o.put("text", "assistant".equals(m.role) ? TextKit.stripScaffold(m.text) : m.text);
                 o.put("ts", m.ts);
             } catch (Throwable ignored) {
             }
@@ -192,6 +302,11 @@ public class Agent {
             return;
         }
         if (userText == null || userText.trim().length() == 0) return;
+        // 短句/闲聊判定：这一轮禁止调工具。小模型最容易在这类句子上犯病——
+        // 把「再说一句」「继续」当成联网研究任务，工具循环跑满六步后既没答案也没输出。
+        noToolsThisTurn = isChitChat(userText);
+        promptSynced = false;
+        if (noToolsThisTurn) App.append("debug_pipeline.txt", "[闲聊] 本轮禁止工具调用：" + userText.trim());
         researchCalls = 0;
         String userTextForHistory;
         String probe = userText.trim().toLowerCase(java.util.Locale.US);
@@ -502,19 +617,24 @@ public class Agent {
         turnPcm = null;   // 新的一问：上一问的 PCM 缓存作废
         userTextForHistory = userText.trim();
         // 同一问题短时间内又问一遍：把「上次是什么时候答的」明确告诉模型，禁止直接复述旧答案
+        // 同一问题短时间内又问一遍：把「上次是什么时候答的」明确告诉模型，禁止直接复述旧答案。
+        // 闲聊/短句轮不走这条：一句「你好」被重复问是正常的，硬塞时间戳只会让它复述上轮答案，
+        // 而且这段带时间戳的提示每轮都在变，等于每次把提示词尾部改一遍。
         String dupNote = null;
-        for (int i = history.size() - 1; i >= 0; i--) {
-            Msg m = history.get(i);
-            if (!"user".equals(m.role)) continue;
-            if (!m.text.equals(userTextForHistory)) continue;
-            long ageMin = (System.currentTimeMillis() - m.ts) / 60000L;
-            if (m.ts > 0 && ageMin < tuning.dedupMin()) {
-                String when = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date(m.ts));
-                dupNote = "【重复提问】这个问题上次是 " + when + " 问的（" + ageMin + " 分钟前），"
-                        + "上次的回答不能当作本轮结论。涉及外部事实必须本轮重新 RESEARCH/FETCH；"
-                        + "确实没有新信息时，回答要写明「与上次同一问题，上次结论时间 " + when + "，本次未重新核实」。";
+        if (!noToolsThisTurn) {
+            for (int i = history.size() - 1; i >= 0; i--) {
+                Msg m = history.get(i);
+                if (!"user".equals(m.role)) continue;
+                if (!m.text.equals(userTextForHistory)) continue;
+                long ageMin = (System.currentTimeMillis() - m.ts) / 60000L;
+                if (m.ts > 0 && ageMin < tuning.dedupMin()) {
+                    String when = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date(m.ts));
+                    dupNote = "【重复提问】这个问题上次是 " + when + " 问的（" + ageMin + " 分钟前），"
+                            + "上次的回答不能当作本轮结论。涉及外部事实必须本轮重新 RESEARCH/FETCH；"
+                            + "确实没有新信息时，回答要写明「与上次同一问题，上次结论时间 " + when + "，本次未重新核实」。";
+                }
+                break;
             }
-            break;
         }
         history.add(new Msg("user", userTextForHistory));
         // 每个新问题开一份账本：上一题的“搜过/开过”不能带到这一题，否则会误判重复
@@ -559,6 +679,7 @@ public class Agent {
                     }
                 } finally {
                     busy = false;
+                    turnThread = null;   // 回合结束：下一轮换线程进来时不再被当成“自己”
                     setStatus("就绪");
                     Listener l3 = listener;
                     if (l3 != null) l3.onBusy(false);
@@ -566,6 +687,106 @@ public class Agent {
             }
         }, "agent-loop");
         t.start();
+    }
+
+    /** 收尾轮还拿不到答案时的兜底文本：把已有材料摆出来，明确标注「材料不是结论」。 */
+    private String wrapUpFallbackText() {
+        StringBuilder sb = new StringBuilder("工具步数已经用尽，模型没能写成正式结论。下面是我这一轮实际取到的材料原件，"
+                + "未经提炼，请按需核对；想让我接着整理，可以把问题缩小一点再问一次。\n");
+        int shown = 0;
+        for (int i = history.size() - 1; i >= 0 && shown < 2; i--) {
+            Msg m = history.get(i);
+            if (!"tool".equals(m.role) || m.text == null) continue;
+            String t = m.text.trim();
+            if (t.length() < 40 || t.startsWith("【")) continue;
+            sb.append("\n—— 材料 ").append(shown + 1).append(" ——\n")
+              .append(Util.truncate(t, 600)).append("\n");
+            shown++;
+        }
+        if (shown == 0) sb.append("\n（这一轮没有取到可用材料，可以直接再问一次，或把问题说得更具体。）");
+        return sb.toString();
+    }
+
+    /**
+     * 把回答里的工具命令删掉，只删命令那几个字符，前后正文全部保留。
+     *
+     * 以前是 answer.substring(0, 第一个命令的位置)：模型把命令夹在括号里写
+     * （「运行某个脚本 (<<RUN: auto_main.py>>)」），结果用户只看到半个括号，像是回答被截断。
+     */
+    private static String stripCmds(String answer, List<Cmd> cmds) {
+        if (answer == null) return "";
+        if (cmds == null || cmds.isEmpty()) return answer.trim();
+        StringBuilder sb = new StringBuilder(answer.length());
+        int prev = 0;
+        for (Cmd c : cmds) {
+            if (c.start <= prev) continue;
+            sb.append(answer, prev, Math.min(c.start, answer.length()));
+            prev = Math.max(prev, c.end);
+        }
+        if (prev < answer.length()) sb.append(answer.substring(prev));
+        return sb.toString().trim();
+    }
+
+    /** 摘掉这一轮临时写进历史的提示消息（工具拦截、空输出重试），别让它们污染下一轮提示词。 */
+    private void dropTempNotes() {
+        // 只删历史里的临时提示，链接点（提示词原文）不受影响：那些提示就在 chainPrompt 里，
+        // 续写照样能接上。落最终答案时 addAssistantMsg 会把链接点重置到当前条数，下标不会错位。
+        for (int i = history.size() - 1; i >= 0; i--) {
+            Msg m = history.get(i);
+            if (!"tool".equals(m.role) || m.text == null) continue;
+            if (m.text.startsWith("【本轮禁止工具】") || m.text.startsWith("【重试】")) {
+                history.remove(i);
+            }
+        }
+    }
+
+    /**
+     * 音乐请求直通：这轮用户明确要「生成一段」，而手机里确实有音乐真模型时，
+     * 先在这里把生成真跑掉，再把引擎回执塞进历史交给模型转述。
+     *
+     * 为什么不让模型自己发 <<MUSIC>>：2B 级的模型经常不发指令、直接凭想象写「用了 music21 /
+     * numpy 切片 / 从电脑端 ACE Music 采样」，还会编出不存在的 wav 文件名，用户拿到的是假产物。
+     * 真跑放在提示词外面，模型就只能照实说，编不出花来。
+     */
+    private void musicPreRun() {
+        try {
+            if (!prefs.toolMusicOn()) return;
+            if (!MusicLocal.available(prefs)) return;          // 没真模型就别抢：交给模型走规则合成
+            String q = lastUserText();
+            if (q == null) return;
+            String s = q.trim();
+            if (s.length() == 0 || s.length() > 400) return;
+            // 问「怎么配 / 能不能用」这类咨询不预执行，只有真的要一段才跑
+            if (hit(s, "怎么", "如何", "为什么", "在哪", "配置", "设置里", "链接", "下载", "支持吗",
+                    "能不能装", "是什么", "有没有模型", "推荐")) return;
+            if (!hit(s, "音乐", "曲子", "配乐", "bgm", "BGM", "伴奏", "旋律", "唱")) return;
+            if (!hit(s, "生成", "来一段", "来一首", "做一首", "制作", "写一首", "合成", "编一段",
+                    "搞一段", "做个", "出一首")) return;
+
+            Listener l = listener;
+            if (l != null) l.onNote("🎵 先让本机音乐模型真跑一遍（这一步不走模型猜，直接出文件）…");
+            ToolCtx tc = new ToolCtx(ctx, ws, prefs, browser, runner, l);
+            String r = new ToolMusicGen().run(tc, s, null);
+            if (r == null || r.trim().length() == 0) return;
+            history.add(new Msg("tool", r));
+            history.add(new Msg("tool", "【本轮音乐已经真实生成过】上面那条是引擎回执，里面的文件名、"
+                    + "时长、体积、走的是哪条路（本地模型 / 规则合成）都是真的。你只需照实转述这些，"
+                    + "禁止再说用了 music21、numpy、采样、ACE Music 或回执里没出现的任何实现，"
+                    + "也禁止另外编一个 wav 文件名或大小。不要写 ```wav 代码块，也不要写「已保存」卡片行；"
+                    + "工作区里的产物文件由界面自己列，你只用文字说清文件名（照抄回执）、时长和走的哪条路。"));
+            App.append("debug_pipeline.txt", "[音乐直通] 已预执行 MUSIC，" + r.length() + " 字回执");
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[音乐直通失败] " + t);
+        }
+    }
+
+    /** 本轮最后一条用户消息是否命中其中任一说法（音乐直通等按关键词判意图用）。 */
+    private static boolean hit(String t, String... words) {
+        if (t == null) return false;
+        for (String w : words) {
+            if (t.contains(w)) return true;
+        }
+        return false;
     }
 
     private void loop() {
@@ -580,7 +801,10 @@ public class Agent {
         boolean forceAnswer = false;
         boolean echoed = false;
         boolean garbageRetry = false;
+        int emptyRetry = 0;
         boolean wrappingUp = false;
+        // 用户这轮要一段音乐、手机里也有真模型：先真跑，模型只负责如实转述
+        musicPreRun();
         // 多留一步收尾：步数用完时不是只提示一句就结束，而是逼模型把已有结果写成答案
         for (int i = 0; i <= steps; i++) {
             if (stopRequested) break;
@@ -595,6 +819,30 @@ public class Agent {
             }
             String answer = prefs.isLocal() ? runLocal() : runRemote();
             if (answer == null) {
+                // 空输出先自愈一次：小模型（尤其中文小参数量）偶尔第一轮直接吐停止符，
+                // 重试一次通常就有内容；不重试的话用户只会看到「没有产生输出」，白等一轮。
+                if (emptyRetry < 1 && !stopRequested) {
+                    emptyRetry++;
+                    Listener lr = listener;
+                    if (lr != null) lr.onNote("这轮模型没有产出内容，正在重试一次");
+                    App.append("debug_pipeline.txt", "[空输出] 第 " + emptyRetry + " 次重试");
+                    history.add(new Msg("tool", "【重试】上一步没有产出任何内容。请直接用中文回答上面那句话，"
+                            + "不要输出任何工具指令，也不要留空。"));
+                    continue;
+                }
+                // 收尾轮还交白卷：不能既没答案又没材料。把已经拿到的材料原样摆出来，
+                // 明确告诉用户「这是材料不是结论」，比空手退出有用。
+                if (wrappingUp) {
+                    String fb = wrapUpFallbackText();
+                    Listener lf = listener;
+                    if (lf != null) {
+                        lf.onAssistantDelta(fb);
+                        lf.onAssistantDone(fb);
+                    }
+                    addAssistantMsg(fb);
+                    return;
+                }
+
                 // 这一轮没拿到答案：绝不能静默退出（用户只会看到一条提问后面什么都没有，以为卡死了）。
                 // 把真实原因、模型状态、内存一起摆出来，并给这一轮流式收尾，界面才能解锁。
                 Listener lz = listener;
@@ -627,12 +875,29 @@ public class Agent {
             }
 
             List<Cmd> cmds = findCommands(answer);
+            // 闲聊轮：就算模型自己吐出工具指令也不执行，直接当答案交给用户。
+            // 否则小模型会在这里无限调工具，最后交白卷。
+            if (noToolsThisTurn && !cmds.isEmpty()) {
+                // 闲聊轮模型非要调工具：命令前面那段正常文字就是它想说的话，直接当答案收下。
+                // 以前整条丢掉再重试，结果模型每次都带一条命令，重试到步数用尽，用户什么也没看到。
+                String vis = stripCmds(answer, cmds);
+                if (vis.length() >= 2) {
+                    answer = vis;
+                    cmds = new ArrayList<Cmd>();
+                    App.append("debug_pipeline.txt", "[闲聊] 剥掉工具指令，保留正文 " + vis.length() + " 字");
+                } else {
+                    if (listener != null) listener.onAssistantDrop();
+                    history.add(new Msg("tool", "【本轮禁止工具】这是闲聊/短问，不要调用任何工具。"
+                            + "请直接用中文回答上面那句话。"));
+                    continue;
+                }
+            }
             // 小模型会把工具结果原样复述出来（"[工具结果 · RESEARCH …] 检索式：…"），
             // 这不是答案，展示出去只会让用户以为材料就是回答。
             if (!echoed && (answer.indexOf("[工具结果") >= 0 || answer.startsWith("检索式："))) {
                 echoed = true;
                 if (listener != null) listener.onAssistantDrop();
-                history.add(new Msg("assistant", "(复述材料)"));
+                addAssistantMsg("(复述材料)");
                 history.add(new Msg("tool", "【不要复述材料】上面的内容是检索结果原文，不是回答。"
                         + "现在请写正式答案：用自己的话总结，每条结论后写真实来源的数字编号，例如 [1]；"
                         + "不要照抄任何引用占位符，也不要抄「检索式」「工具结果」这些字样。"));
@@ -646,7 +911,7 @@ public class Agent {
                     && answer.length() < 120 && !answer.matches("(?s).*[。！？；].*")) {
                 garbageRetry = true;
                 if (listener != null) listener.onAssistantDrop();
-                history.add(new Msg("assistant", answer));
+                addAssistantMsg(answer);
                 history.add(new Msg("tool", "【不要输出指令】上面那串不是答案，也不是合法的工具调用。"
                         + "现在只用中文白话回答用户问的事，不要出现任何双尖括号指令，不要出现英文和代码。"));
                 Listener lg = listener;
@@ -657,7 +922,7 @@ public class Agent {
             if (cmds.isEmpty() && !forceAnswer && answer.indexOf("<<") >= 0
                     && answer.matches("(?s).*<<\\s*(RESEARCH|SEARCH|FETCH|RUN|READ|WRITE)[^>]{0,80}$")) {
                 if (listener != null) listener.onAssistantDrop();
-                history.add(new Msg("assistant", answer));
+                addAssistantMsg(answer);
                 history.add(new Msg("tool", "【命令被截断】刚才那条工具命令没有写完（缺少结尾的 >>，"
                         + "参数也不完整），没有执行。请只输出一条完整命令，例如 <<RESEARCH: llama.cpp android 编译步骤>>，"
                         + "参数至少写完整的 2 个词。"));
@@ -670,7 +935,7 @@ public class Agent {
                 if (!forceAnswer && !parroted && looksLikeToolParrot(answer)) {
                     parroted = true;
                     if (listener != null) listener.onAssistantDrop();
-                    history.add(new Msg("assistant", answer));
+                    addAssistantMsg(answer);
                     history.add(new Msg("tool", "【格式错误】刚才那句不是工具调用。调用工具必须严格写成："
                             + "<<SEARCH: 关键词>>、<<RESEARCH: 问题>>、<<FETCH: https://地址>>。"
                             + "现在请直接输出一条正确的工具调用。"));
@@ -679,15 +944,17 @@ public class Agent {
                     continue;
                 }
                 if (!cmds.isEmpty()) {
-                    // 已经要求它别再调工具了，那就把命令前的正常文字当作最终答案
-                    answer = answer.substring(0, cmds.get(0).start).trim();
+                    // 已经要求它别再调工具了：把命令本身删掉，命令前后的正文都留着。
+                    // 只留命令前那一段会把「见下面（<<RUN: x>>）的说明」这类回答直接砍掉半个句子，
+                    // 用户看到的就是「回答被截断」。
+                    answer = stripCmds(answer, cmds);
                 }
                 // 有检索证据却没标引用：让模型按“只用材料 + 标编号”重答一次
                 if (!repaired && !evidence.isEmpty() && answer.indexOf("```") < 0
                         && answer.length() > 120 && !Research.hasCitation(answer)) {
                     repaired = true;
                     if (listener != null) listener.onAssistantDrop();
-                    history.add(new Msg("assistant", answer));
+                    addAssistantMsg(answer);
                     history.add(new Msg("tool", "【引用校验未通过】上面的回答没有任何数字引用，无法核对。"
                             + "请只依据检索材料重新回答，每个结论后写 [1] 这种真实编号；材料没有的就写「资料中没有提到」。"));
                     Listener ln = listener;
@@ -702,7 +969,7 @@ public class Agent {
                         && answer.indexOf("```") < 0) {
                     factRetry = true;
                     if (listener != null) listener.onAssistantDrop();
-                    history.add(new Msg("assistant", answer));
+                    addAssistantMsg(answer);
                     history.add(new Msg("tool", "【必须联网核对】这个问题涉及具体版本、日期、最新动态或接口细节。"
                             + "请先输出一条 <<RESEARCH: 用短而具体的关键词>>，不要凭记忆作答；拿到编号材料后再回答。"));
                     Listener lf = listener;
@@ -718,7 +985,7 @@ public class Agent {
                         listener.onAssistantDrop();
                         listener.onNote("模型没有主动检索，App 代为联网核对一轮");
                     }
-                    history.add(new Msg("assistant", answer));
+                    addAssistantMsg(answer);
                     Cmd cr = new Cmd();
                     cr.name = "RESEARCH";
                     cr.arg = lastUserText();
@@ -736,7 +1003,7 @@ public class Agent {
                         listener.onAssistantDrop();
                         listener.onNote("日期/版本在材料里找不到，要求模型据实重答");
                     }
-                    history.add(new Msg("assistant", answer));
+                    addAssistantMsg(answer);
                     history.add(new Msg("tool", "【数字未证实】你回答里的日期或版本号在检索材料里找不到。"
                             + "请只用材料里出现过的日期与版本重答；材料没写就写「资料中没有明确日期」，"
                             + "不要用记忆补一个。"));
@@ -746,7 +1013,16 @@ public class Agent {
                 if (l != null) l.onAssistantDone(finalText);
                 // 历史必须写用户真正看到的那一版。以前写的是模型原始输出（histAnswer），
                 // 界面显示的却是校验/自动执行后的 finalText，重启后同一条回答内容会变。
-                history.add(new Msg("assistant", finalText.length() > 0 ? finalText : histAnswer));
+                // 临时提示（禁止工具/重试）只在这一轮有用：落最终答案前摘掉，历史才保持干净，
+                // 下一轮才能在这一轮的提示词原文后面纯追加。
+                dropTempNotes();
+                addAssistantMsg(finalText.length() > 0 ? finalText : histAnswer);
+                // 记下链接点：只要这一轮是一问一答、没走工具，下一轮就能在原文后面纯追加。
+                // 走工具、改过窗口、换过模型都会让条数/内容对不上，那时链自动作废，退回整段重渲染。
+                // 链接点已经在生成那一步记好了（见 runLocal 末尾），这里只把答案落地
+                if (chainPrompt == null || chainAnswer == null) {
+                    chainHistSize = -1;
+                }
                 // 每轮答完记一笔记忆：短期必记，用户交代长期偏好时同时升成长期
                 try {
                     Memory.rememberTurn(ctx, lastUserText(), finalText);
@@ -764,8 +1040,8 @@ public class Agent {
             for (Cmd c : cmds) names.append(c.name).append(" ");
             // 历史里必须写回“规范工具语法”，不能写中文占位短语：
             // 否则模型会把占位短语当成合法写法照抄，下一轮就只会输出“（调用工具 SEARCH）”。
-            history.add(new Msg("assistant", visible.length() > 0 ? visible
-                    : canonical(cmds)));
+            addAssistantMsg(visible.length() > 0 ? visible
+                    : canonical(cmds));
 
             StringBuilder keyB = new StringBuilder();
             for (Cmd c : cmds) keyB.append(c.name).append("|").append(c.arg).append(";");
@@ -881,6 +1157,20 @@ public class Agent {
         }
         // 文件在那儿但读不开，绝大多数不是「模型坏了」，而是重装/更新后系统把「访问所有文件」权限收回了。
         // 这时如果只说「无法加载模型文件」，用户会以为模型损坏，白折腾。直接说清楚是权限，并给出打开位置。
+        // 还有一类更常见：主模型槽位被音乐/出图/向量文件顶替了。这种文件能读、也不是坏的，
+        // 就是加载后不会说话，以前只丢一句「unknown model architecture」，用户根本不知道是谁占的位。
+        String lowName = new File(path).getName().toLowerCase(java.util.Locale.US);
+        String mediaSlot = Util.mediaSlotOf(lowName);
+        if (mediaSlot != null) {
+            Listener lm2 = listener;
+            String msg = "主模型槽位里放的是非对话模型：" + lowName + "\n"
+                    + "这种文件（" + Util.mediaSlotLabel(mediaSlot) + "）不能当对话模型用，加载后也不会说话。\n"
+                    + "去「设置 → 模型文件管理」，在对话模型那一行点「设为主模型」；这个文件点「🔧 绑定到…」绑到它自己的槽位。";
+            if (lm2 != null) lm2.onError(msg);
+            else setStatus("主模型不是对话模型");
+            App.append("debug_pipeline.txt", "[模型] 主模型槽位被非对话模型占用：" + lowName);
+            return false;
+        }
         File mf = new File(path);
         if (!mf.canRead()) {
             Listener lp = listener;
@@ -983,7 +1273,17 @@ public class Agent {
                 }
             }
             Listener li = listener;
-            if (li != null) li.onNote("模型结构：" + ModelProfile.desc());
+            if (li != null) {
+                String mdesc = ModelProfile.desc();
+                li.onNote("模型结构：" + mdesc);
+                // 说破：混合结构（线性/状态层）没法截断 KV，每轮只能全量重算提示词。
+                // 实测同一台模拟器：混合结构 2B 每轮 155-175 秒；全注意力 3B 打开前缀复用后 42-52 秒。
+                if (mdesc != null && mdesc.contains("线性")) {
+                    li.onNote("⚠ 这个模型是混合结构（含线性/状态层）：前缀缓存无法截断，每一轮都要把提示词"
+                            + "整段重算，同参数下会比全注意力模型慢好几倍。想要快，换纯 Transformer"
+                            + "（全注意力）模型，缓存能复用约 1600-2000 token，首词时间会掉一大半。");
+                }
+            }
 
             // 投影器不在加载模型时就挂：纯文字对话挂个 800MB 的 mmproj 纯属白吃内存。
             // 由 ensureProjector(这一轮实际带的媒体) 决定挂不挂，见下。
@@ -1133,13 +1433,22 @@ public class Agent {
                 mp = alt;
             }
         }
-        Listener lv2 = listener;
-        if (lv2 != null) {
-            lv2.onNote(ok ? "🧩 " + engine.visionInfo() : "⚠ 投影器加载失败：" + engine.getLastError());
+        if (ok) {
+            Listener lv2 = listener;
+            if (lv2 != null) lv2.onNote("🧩 " + engine.visionInfo());
         }
         App.append("debug_pipeline.txt", "[投影器] 按需 " + mp + " → "
                 + (ok ? engine.visionInfo() : "失败 " + engine.getLastError()));
-        if (!ok) engine.clearError();
+        if (!ok) {
+            // 挂不上就把这条绑定清掉。实测：4B 的 mmproj 配 2B 主模型，每轮都要先白加载
+            // 600MB 再报「架构不匹配」；留着它，下次启动还是同一个死循环。
+            String why = engine.getLastError();
+            if (needImg) prefs.setStr(Prefs.K_MMPROJ, "");
+            else if (needAud) prefs.setStr(Prefs.K_AUDIO_MMPROJ, "");
+            Listener lc = listener;
+            if (lc != null) lc.onNote("⚠ 这个投影器挂不上（" + why + "），已取消绑定；请选与主模型同族同规模的那份");
+            engine.clearError();
+        }
         return ok;
     }
 
@@ -1234,6 +1543,8 @@ public class Agent {
                 }
             }
             if (q == null || q.trim().length() == 0) return 0;
+            // 闲聊不查知识库：命中的多半是无关文档片段，只会把短回答带跑
+            if (isChitChat(q)) return 0;
             if (KnowledgeBase.count(ctx) == 0) return 0;
             // 条数完全按设置走：0 表示命中多少给多少，正数就是上限，不做二次夹取。
             // 但注入条数另有一道闸：自动带进来的最多 2 段，再多就让模型自己调 KB。
@@ -1265,8 +1576,11 @@ public class Agent {
             if (at < 0) return 0;
             String blk = KnowledgeBase.block(hits);
             blk = Util.truncate(blk, Math.max(120, room));
-            roles.add(at + 1, "tool");
-            contents.add(at + 1, blk);
+            // 以前把资料作为一条 "tool" 消息插在用户问题后面。chatml 模板对 tool 角色的
+            // 处理各家不一样（Qwen 系要求 tool_call_id 配对），实测 3B 模型会把整段落忽略、
+            // 直接回「资料中没有提到」。改成直接拼进用户这条消息里，位置在问题之后，
+            // 和事实预取块一个做法，模型一定会读到。
+            contents.set(at, contents.get(at) + "\n\n" + blk);
             StringBuilder src = new StringBuilder();
             for (KnowledgeBase.Chunk ch : hits) {
                 if (src.length() > 0) src.append("、");
@@ -1314,6 +1628,12 @@ public class Agent {
                 }
             }
             if (q == null || q.trim().length() == 0) return 0;
+            // 闲聊不要塞记忆：实测问「你好」，注进一条「用 python 写快速排序」的旧记忆后，
+            // 2B 直接开始讲快速排序，用户看到的就是答非所问。
+            if (isChitChat(q)) {
+                App.append("debug_pipeline.txt", "[记忆] 闲聊跳过注入");
+                return 0;
+            }
             int k = prefs.i("mem_top", 4);
             if (k <= 0) return 0;
             // 自动只带 1 条：记忆是跨会话事实，问题是「有没有可用的」，不是「全给我」。
@@ -1441,22 +1761,130 @@ public class Agent {
 
     /** 这一轮没发出去的真实原因（并发被拒、引擎忙等），上层收尾时优先用它，别拿空错误糊弄用户。 */
     private volatile String lastTurnRefusal = "";
+    /** 本轮属于哪个线程：工具执行完回到同一线程继续下一段时，不能把自己判成“另一路”。 */
+    private volatile Thread turnThread;
+
+    /**
+     * 只渲染「本轮问题」那一段（含模板给最后一条消息加的装饰）。
+     * 做法：拿 system + 本轮问题单独走一遍模板，再截掉 system 那段、只留最后一条 user 消息到末尾。
+     * 拿不到就返回 null，让上层退回整段重渲染。
+     */
+    private String renderUserTail(List<String> roles, List<String> contents) {
+        try {
+            int at = -1;
+            for (int i = contents.size() - 1; i >= 0; i--) {
+                if ("user".equals(roles.get(i))) {
+                    at = i;
+                    break;
+                }
+            }
+            if (at < 0) return null;
+            String q = contents.get(at);
+            String sys = contents.size() > 0 ? contents.get(0) : "";
+            String one = engine.formatChat(new String[]{"system", "user"},
+                    new String[]{sys, q}, prefs.noThink());
+            if (one == null || one.length() == 0) return null;
+            int u = one.lastIndexOf("<|im_start|>user\n");
+            if (u < 0) return null;
+            return one.substring(u);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     private String runLocal() {
         if (!ensureModel()) return null;
         // 界面、本机接口、探针是三个线程的入口，共用同一个上下文。
         // 引擎正在生成时再进来，两路会同时写同一个上下文；以前是引擎里静默丢掉第二路，
         // 用户那边只会看到「发出去了、一直没字」。现在提前拦下并说明白。
+        // 但工具执行完回到本线程接着跑下一段时，上一段往往还在收尾（取消已发出、原生侧还没退干净），
+        // 这时立刻判「另一路占用」会把整轮误杀：自己这一轮先等它退，等不到再强停，最后才谈占用。
         if (engine.isRunning()) {
-            lastTurnRefusal = "模型正被另一路占用（本机接口或上一轮还没结束），这一轮没有发出去，等它跑完再问";
+            Thread owner = turnThread;
+            boolean mine = (owner == Thread.currentThread());
+            if (mine) {
+                // 同一回合的上一段还在收尾（取消已发出、原生侧还没退干净）：等它退，等不到再强停。
+                long limit = 180000L;
+                long w0 = System.currentTimeMillis();
+                while (engine.isRunning() && System.currentTimeMillis() - w0 < limit) {
+                    try {
+                        Thread.sleep(120);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                }
+                if (engine.isRunning()) {
+                    engine.cancel();
+                    long w1 = System.currentTimeMillis();
+                    while (engine.isRunning() && System.currentTimeMillis() - w1 < 20000L) {
+                        try {
+                            Thread.sleep(100);
+                        } catch (InterruptedException e) {
+                            break;
+                        }
+                    }
+                    App.append("debug_pipeline.txt", "[并发] 本回合上一段收尾未完，已强停并接着跑本回合");
+                }
+            } else if (owner != null) {
+                // 另一轮真的活着：本地 2B 一次提示词预填在本机要几十秒，3 分钟内到不了答案很正常。
+                // 这里只排队等，绝不替对方 cancel —— 抢停会把别人那一轮打成一截半成品。
+                long limit = 180000L;
+                long w0 = System.currentTimeMillis();
+                while (engine.isRunning() && System.currentTimeMillis() - w0 < limit) {
+                    try {
+                        Thread.sleep(150);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                }
+            } else {
+                // 没有活着的回合却还在 running：上一轮异常收尾留下的僵尸状态。
+                // 这种情况强停 + 必要时重载，不然用户会一直得到「另一路占用」。
+                App.append("debug_pipeline.txt", "[并发] 没有活跃回合但引擎仍在 running，判为残留状态，强停自救");
+                try {
+                    engine.cancel();
+                } catch (Throwable ignored) {
+                }
+                long w2 = System.currentTimeMillis();
+                while (engine.isRunning() && System.currentTimeMillis() - w2 < 8000L) {
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                }
+                if (engine.isRunning()) {
+                    try {
+                        engine.unload();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Thread.sleep(400);
+                    } catch (InterruptedException ignored) {
+                    }
+                    if (!ensureModel()) {
+                        lastTurnRefusal = "模型被上一轮卡住，重新加载也没起来，去「设置 → 日志与自检」看加载诊断";
+                        App.append("debug_pipeline.txt", "[并发] " + lastTurnRefusal);
+                        return null;
+                    }
+                }
+            }
+        }
+        if (engine.isRunning()) {
+            lastTurnRefusal = "模型正被另一路占用（本机接口或另一轮还在生成），这一轮先排队，等它跑完再问";
             App.append("debug_pipeline.txt", "[并发] " + lastTurnRefusal);
             return null;
         }
+        turnThread = Thread.currentThread();
         lastTurnRefusal = "";
         factsInjected = false;
         long tStart = System.currentTimeMillis();
         List<String> roles = new ArrayList<>();
         List<String> contents = new ArrayList<>();
+        // 短句/闲聊轮不往提示词里塞「禁止工具」的说明。
+        // 实测小模型会把这段说明原样抄进回答（"这是短句/闲聊，请直接用中文回答…"），
+        // 而且它在提示词里多插一段，等于每轮都改动尾部，增量缓存也跟着废掉。
+        // 现在只靠 Java 侧拦截：模型真发了工具指令就直接忽略并按闲聊处理。
         String sys = systemPrompt();
         roles.add("system");
         contents.add(sys);
@@ -1464,7 +1892,7 @@ public class Agent {
         // 低频工具（网页渲染 / 改图 / 语音 / 子智能体 / WEB）不再常驻系统提示词：
         // 只有本轮问题真的指向它们，才把完整写法接在用户这条消息后面。
         // 这样系统提示词前缀保持稳定（利于 KV 复用），用到时参数又不会缺。
-        String toolExtra = Tools.forText(lastUserText());
+        String toolExtra = noToolsThisTurn ? "" : Tools.forText(lastUserText());
         if (toolExtra.length() > 0) {
             for (int i = contents.size() - 1; i >= 0; i--) {
                 if ("user".equals(roles.get(i))) {
@@ -1477,15 +1905,26 @@ public class Agent {
         // 它们以前是插在 appendHistory 之后、预算之外的：命中几段就硬塞几段，窗口紧的时候
         // 真的会把用户那句问题挤到边界外。现在统一从「上下文 − 输出 − 系统提示」这块余量里分：
         // 知识库自动带的那部分最多 400 字、记忆最多 120 字，再多由模型自己调 KB / MEM 工具去查。
-        int injectRoom = Math.max(0, 2600 - sys.length() - 200);
+        // 旧公式用固定 2600 字算余量，系统提示词一过 2280 字余量就归零，
+        // 结果 kbRoom < 120，知识库自动注入被静默跳过（真机上表现为「明明建了索引，
+        // 回答还是说资料里没有」）。改成按真实上下文算：中文约 1.6 字/token，
+        // 取一半给输入，另一半留给输出与工具结果。
+        int ctxChars = (int) (Math.max(512, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX)) * 1.6);
+        int usedChars = 0;
+        for (int i = 0; i < contents.size(); i++) usedChars += contents.get(i).length();
+        int injectRoom = Math.max(0, (int) (ctxChars * 0.5) - usedChars - 120);
         int kbRoom = Math.min(400, (int) (injectRoom * 0.75));
-        int usedKb = injectKnowledge(roles, contents, kbRoom);
-        injectMemory(roles, contents, Math.min(120, Math.max(0, injectRoom - usedKb)));
+        // 闲聊/短句轮不查知识库、不带记忆：这两块每轮内容都在变（记忆里还含上一轮回答原文），
+        // 既让模型把「上次怎么答的」抄进本轮，也把提示词尾部改得接不上缓存。
+        int usedKb = noToolsThisTurn ? 0 : injectKnowledge(roles, contents, kbRoom);
+        if (!noToolsThisTurn) {
+            injectMemory(roles, contents, Math.min(120, Math.max(0, injectRoom - usedKb)));
+        }
 
         // 事实类问题（日期 / 金价 / 汇率 / 天气）：先把真实数字取回来，模型只负责用中文说清楚。
         // 电脑版能答这类问题靠的就是这条路——主程序取数，模型不用会发任何指令。
         // 手机上以前让模型自己发 << >> 去查，4B 级模型经常把指令吐成半截乱码。
-        String factBlock = Facts.block(lastUserText());
+        String factBlock = noToolsThisTurn ? "" : Facts.block(lastUserText());
         if (factBlock.length() > 0) {
             for (int i = contents.size() - 1; i >= 0; i--) {
                 if ("user".equals(roles.get(i))) {
@@ -1655,18 +2094,182 @@ public class Agent {
             }
         }
 
-        String prompt = engine.formatChat(roles.toArray(new String[0]), contents.toArray(new String[0]),
-                prefs.noThink());
+        // 工作区清单挂在最后一条用户消息末尾：一写文件清单就变，放在系统提示里等于每写一次
+        // 就把缓存从那一处作废；挂到尾部则前面的前缀一字不动，缓存照常复用。
+        try {
+            String fl = ws.list();
+            String block = "工作区文件：\n" + (fl == null ? "" : fl) + "\n\n";
+            // 闲聊专用短指令，放在问题正文后面一行：2B 只看系统提示容易把「你好」当任务，
+            // 开始列工作区、写快速排序。一句话钉住回答方式，比塞更长的规则有效。
+            String hint = "";
+            try {
+                String q0 = null;
+                for (int k = history.size() - 1; k >= 0; k--) {
+                    if ("user".equals(history.get(k).role)) {
+                        q0 = history.get(k).text;
+                        break;
+                    }
+                }
+                if (isChitChat(q0)) hint = "\n（这句是闲聊：用一两句话直接回答，不要写代码、不要列文件、不要用工具）";
+            } catch (Throwable ignored) {
+            }
+            // 闲聊连工作区清单都不给：实测清单里的 quick_sort.py 会把「你好」带成一篇快速排序讲解。
+            // 清单是给任务轮用的，闲聊只需要一句回答。
+            if (hint.length() > 0) block = "";
+            for (int i = contents.size() - 1; i >= 0; i--) {
+                if (!"user".equals(roles.get(i))) continue;
+                String c0 = contents.get(i) == null ? "" : contents.get(i);
+                if (!c0.contains("工作区文件：") && !c0.contains("（这句是闲聊")) {
+                    contents.set(i, block + c0 + hint);
+                    // 同时写进这条用户消息的 prompt：续写路径读的是历史里的正文，不写它下一轮清单就丢了
+                    for (int k = history.size() - 1; k >= 0; k--) {
+                        if ("user".equals(history.get(k).role)) {
+                            String hb = history.get(k).prompt != null ? history.get(k).prompt : history.get(k).text;
+                            if (hb != null && !hb.contains("工作区文件：") && !hb.contains("（这句是闲聊")) {
+                                history.get(k).prompt = block + hb + hint;
+                            }
+                            break;
+                        }
+                    }
+                    App.append("debug_pipeline.txt", "[清单] 挂在本轮问题末尾，" + (fl == null ? 0 : fl.length()) + " 字");
+                }
+                break;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 模板会把「 /no_think」直接接在最后一条用户消息末尾，模型会把它当正文读进去
+        // （实测回答「收到！您输入了 /no_think」）。加一个换行把它顶到独立一行，就不会混进问题里。
+        if (prefs.noThink()) {
+            for (int i = contents.size() - 1; i >= 0; i--) {
+                if ("user".equals(roles.get(i))) {
+                    contents.set(i, contents.get(i) + "\n");
+                    break;
+                }
+            }
+        }
+
+        String prompt = null;
+        // 直拼快路径：上一轮的提示词原文 + 上一轮答案原文 + 本轮新问题。
+        // 为什么值得这么做：模板只给「最后一条用户消息」加装饰（/no_think、内容包装符），
+        // 让 Java 重新渲染整段历史时，那条老问题少几个 token，缓存就接不上（实测差 4~13 个）。
+        // 直接沿用上一轮那串原文，前缀天然逐字节一致，缓存才真正复用得上。
+        // 链接点之后可以有工具消息、也能有新问题：一律在原文后面按 chatml 逐条续写，
+        // 不再回头让模板重排整段。模板只给「最后一条用户消息」加装饰，重排必然和缓存分叉。
+        boolean chainOk = chainPrompt != null && chainAnswer != null && chainHistSize >= 0
+                && history.size() >= chainHistSize;
+        String chainTail = chainOk ? renderContinuation() : null;
+        if (chainTail != null) {
+            // 长度上限：链太长就把缓存优势换成窗口重排（不清链会顶爆上下文）
+            if (chainPrompt.length() + chainAnswer.length() + chainTail.length() > 6000) {
+                chainOk = false;
+                chainTail = null;
+                App.append("debug_pipeline.txt", "[拼接] 链太长，丢弃链接点改整段渲染");
+            }
+        }
+        if (chainTail != null) {
+            // 真正送进原生层的只有「结束符 + 续写」，上一轮答案那截已经在缓存里；
+            // prompt 这一串只给日志和落盘用（重分词会有损，不能当真喂）。
+            pendingSuffix = "<|im_end|>\n" + chainTail;
+            prompt = chainPrompt + chainAnswer + pendingSuffix;
+            App.append("debug_pipeline.txt", "[拼接] 接上一轮提示词（" + chainPrompt.length()
+                    + " 字）+ 答案（" + chainAnswer.length() + " 字）+ 续写（" + chainTail.length() + " 字）");
+        } else {
+            pendingSuffix = null;
+        }
+        if (prompt == null) {
+            prompt = engine.formatChat(roles.toArray(new String[0]), contents.toArray(new String[0]),
+                    prefs.noThink());
+        }
         if (prompt == null || prompt.trim().length() == 0) {
             prompt = chatml(roles, contents);
         }
+
+        // 把本轮真正送进模型的尾部（含注入块）写回历史。
+        // 不写回的话，下一轮重渲染同一条历史时少了这些块，提示词从这里分叉，
+        // token 级前缀缓存就永远接不上（实测差 178 token：正好是注入块的长度）。
+        // 还有一个坑：对话模板会把「 /no_think」直接拼在最后一条用户消息末尾，
+        // 下一轮这条消息不是最后一条了、模板不再拼，于是又差 13 个 token。
+        // 所以这里以模板真正吐出来的提示词为准，把模板补的那段也一起存进历史。
+        if (!promptSynced) {
+            promptSynced = true;
+            int lastUser = -1;
+            for (int i = contents.size() - 1; i >= 0; i--) {
+                if ("user".equals(roles.get(i))) {
+                    lastUser = i;
+                    break;
+                }
+            }
+            int hi = -1;
+            for (int i = history.size() - 1; i >= 0; i--) {
+                if ("user".equals(history.get(i).role)) {
+                    hi = i;
+                    break;
+                }
+            }
+            if (lastUser >= 0 && hi >= 0) {
+                // 以模板真正吐出来的那段为准：从提示词里把最后一条 user 消息的正文整段截出来存进历史。
+                // 光存我们自己的原文不够——模板会往里加「 /no_think」、内容包装符这类装饰，
+                // 这些装饰只加在最后一条上；下一轮这条不再是最后一条，装饰没了，token 就对不上。
+                String stored = contents.get(lastUser);
+                String usrMark = "<|im_start|>user\n";
+                int at = prompt.lastIndexOf(usrMark);
+                if (at >= 0) {
+                    int from = at + usrMark.length();
+                    int to = prompt.indexOf("<|im_end|>", from);
+                    if (to > from) {
+                        String body = prompt.substring(from, to);
+                        if (body.length() > 0 && body.length() < stored.length() + 200) stored = body;
+                    }
+                }
+                history.get(hi).prompt = stored;
+                for (int i = lastUser + 1; i < contents.size(); i++) {
+                    if ("tool".equals(roles.get(i))) {
+                        Msg mm = new Msg("tool", contents.get(i));
+                        mm.prompt = contents.get(i);
+                        history.add(mm);
+                    }
+                }
+                App.append("debug_pipeline.txt", "[提示词固化] 本轮尾部已写回历史，供下一轮逐字节复现");
+            }
+        }
+        lastLocalPrompt = prompt;
         // 把真正送进模型的提示词骨架记进日志：出了问题一眼能看出是模板拼错还是模型不行
         try {
-            String head = prompt.substring(0, Math.min(90, prompt.length())).replace("\n", "\\n");
-            String tail = prompt.length() > 60
+            String head = prompt.substring(0, Math.min(90, prompt.length())).replace("\n", "\\n");            String tail = prompt.length() > 60
                     ? prompt.substring(prompt.length() - 60).replace("\n", "\\n") : "";
             App.append("debug_pipeline.txt", "[提示词] " + prompt.length() + " 字 | 头：" + head + " | 尾：" + tail);
+            // 留一份上一轮提示词，方便逐字比对「哪一段变了」——增量追加接不上时全靠它定位
+            try {
+                java.io.File f = new java.io.File(ctx.getFilesDir(), "debug_prompt.txt");
+                if (f.exists() && f.length() > 0) {
+                    java.io.FileInputStream in = new java.io.FileInputStream(f);
+                    byte[] buf = new byte[(int) f.length()];
+                    int n = in.read(buf);
+                    in.close();
+                    if (n > 0) App.dump("debug_prompt_prev.txt", new String(buf, 0, n, "UTF-8"));
+                }
+            } catch (Throwable ignored) {
+            }
             App.dump("debug_prompt.txt", prompt);
+        } catch (Throwable ignored) {
+        }
+
+        // 记下模板插在 assistant 头后面的「空思考脚手架」：这段已经进 KV，
+        // 历史里必须带上它，否则下一轮重渲染少这几十个 token，增量追加永远接不上。
+        turnScaffold = "";
+        try {
+            String tailMark = "<|im_start|>assistant\n";
+            int at = prompt.lastIndexOf(tailMark);
+            if (at >= 0) {
+                String tail = prompt.substring(at + tailMark.length());
+                int close = tail.indexOf("</think>");
+                if (tail.startsWith("<think>") && close > 0 && close < 60) turnScaffold = tail;
+            }
+            if (turnScaffold.length() > 0) {
+                App.append("debug_pipeline.txt", "[脚手架] 本轮 assistant 头后带 "
+                        + turnScaffold.length() + " 字符：" + turnScaffold.replace("\n", "\\n"));
+            }
         } catch (Throwable ignored) {
         }
 
@@ -1694,14 +2297,24 @@ public class Agent {
                 engine.startTurn(prompt, null, pcm, maxTok, temp, topP, 20, rep, seed);
             }
         } else {
-            // 纯文本这一轮：若本轮提示词正好是「上一轮提示词 + 上一轮输出 + 一段新内容」，
-            // 就把那段新内容交给原生侧直接接在缓存后面，绝不重新分词历史。
+            // 纯文本这一轮：交给原生层按 token 判断「缓存是不是本轮提示词的前缀」。
+            // 是——只解码新增的尾巴，混合结构模型也能做到（它只是不能截断，能追加）；
+            // 不是——原生层原样返回 false，下面 start() 照旧整段重算，行为不变。
+            // 以前这里用字符串 startsWith 猜，猜错就永远退回全量，等于白白浪费。
             if (turnImage == null || turnImage.length() == 0) {
-                if (cacheBasePrompt.length() > 0 && lastRawOutput.length() > 0) {
-                    String base = cacheBasePrompt + lastRawOutput;
-                    if (prompt.startsWith(base) && prompt.length() > base.length()) {
-                        engine.append(prompt.substring(base.length()));
+                try {
+                    String sfx = pendingSuffix;
+                    pendingSuffix = null;
+                    if (engine.isLoaded() && sfx != null && sfx.length() > 0 && engine.pushSuffix(sfx)) {
+                        // 上一轮答案那截留在原生层，这一轮只喂了「结束符 + 新消息 + assistant 头」
+                        App.append("debug_pipeline.txt", "[增量] 纯追加成功：尾部 " + sfx.length() + " 字（答案复用缓存）");
+                    } else if (engine.isLoaded() && engine.tryExtend(prompt)) {
+                        App.append("debug_pipeline.txt", "[增量] 令牌级纯追加成功：" + prompt.length() + " 字");
+                    } else {
+                        App.append("debug_pipeline.txt", "[增量] 没有可用尾部（sfx="
+                                + (sfx == null ? "null" : sfx.length() + "字") + "），整段重喂");
                     }
+                } catch (Throwable ignored) {
                 }
             }
             engine.start(prompt, turnImage, maxTok, temp, topP, 20, rep, seed);
@@ -1776,10 +2389,39 @@ public class Agent {
         App.dump("debug_prompt.txt", prompt);
         App.dump("debug_raw.txt", out + "\n\n[stats] " + engine.stats() + "\n[len] " + out.length()
                 + "\n[lastSnap] " + shown);
+        App.append("debug_pipeline.txt", "[原始] 长度 " + out.length() + " 头40："
+                + (out.length() > 40 ? out.substring(0, 40) : out).replace("\n", "\\n"));
+        // 链接点就在「刚刚真正送进模型的那段提示词 + 这次吐出来的原文」上：
+        // 缓存里存的就是这两截，下一轮直接接在后面写，前缀天然一致。
+        // 必须在每次生成完都记，而不是只在最终答案那一步记——一轮里有工具回合时，
+        // 最终答案那一步的提示词早就不是缓存里那份了（实测差 131 token，整段重算）。
+        chainPrompt = prompt;
+        chainAnswer = out;
+        chainHistSize = history.size();
+        String lm = "<|im_start|>assistant\n";
+        int la = prompt.lastIndexOf(lm);
+        chainScaffold = la >= 0 ? prompt.substring(la + lm.length()) : "";
         // 速度/缓存复用情况显示在状态栏，方便你判断这台机器还能不能上更大的模型
         String st = engine.stats();
         long wall = System.currentTimeMillis() - tStart;
         setStatus("就绪 · " + (st.length() > 0 ? st : (wall + " ms")));
+        // 真被 max_tokens 掐断时当场说破：以前只能靠“感觉没写完”猜，用户会以为是程序在截断回答。
+        // 这里只发一条旁注，不改 out 本身——answer 要原样留着给下一轮续写（前缀缓存靠它）。
+        if (st.contains("输出触顶")) {
+            App.append("debug_pipeline.txt", "[触顶] 本轮输出到达 max_tokens，答案未写完：" + st);
+            // 提示必须出现在这条回答的下面：runLocal 返回后 UI 才把全文铺上去，
+            // 当场 note() 会被压在回答上方（用户得往上翻才看得到，等于没提示）。
+            // 这里延到 done 之后再贴，位置就在答案末尾。
+            final Listener lt = listener;
+            if (lt != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                    public void run() {
+                        lt.onNote("本轮输出撞到 max_tokens 上限（设置 → 模型与推理 里调），答案没写完："
+                                + "回一句「继续」让它接着写，或把上限调大再问一次");
+                    }
+                }, 1200);
+            }
+        }
         if (out.length() == 0) {
             Listener l3 = listener;
             if (l3 != null) l3.onError("模型没有产生输出。" + engine.getLastError());
@@ -1906,7 +2548,8 @@ public class Agent {
         String askText = null;
         int askCost = 0;
         if (askIdx >= 0) {
-            String t = history.get(askIdx).text == null ? "" : history.get(askIdx).text;
+            Msg am = history.get(askIdx);
+            String t = am.prompt != null ? am.prompt : (am.text == null ? "" : am.text);
             int askCap = Math.min(capPer, Math.max(400, (int) (budget * 0.45)));
             askText = Util.truncate(t, askCap);
             askCost = askText.length();
@@ -1915,32 +2558,63 @@ public class Agent {
         int used = askCost;
         boolean asked = false;
         List<String[]> keep = new ArrayList<>();
-        for (int i = history.size() - 1; i >= 0 && (keep.size() < maxMsgs || !asked); i--) {
-            Msg m = history.get(i);
-            if (i == askIdx) {
-                keep.add(0, new String[]{"user", askText});
-                asked = true;
-                continue;
+
+        // 窗口起点：会话内只往后挪，且整块跳（HIST_CHUNK 条一跳）。
+        // 每轮只丢一条的话，提示词整体错位，混合结构没法截断 KV，只能整段重算；
+        // 整块跳之后，同一块内的几轮前缀完全一样，增量追加就接得上。
+        int size = history.size();
+        if (histStart > size) histStart = 0;
+        int wantStart = Math.max(0, size - maxMsgs);
+        if (wantStart > histStart) {
+            int jump = wantStart - histStart;
+            int steps = (jump + HIST_CHUNK - 1) / HIST_CHUNK;
+            int ns = histStart + steps * HIST_CHUNK;
+            if (askIdx >= 0 && ns > askIdx) ns = Math.max(0, askIdx);
+            if (ns > size - 1) ns = Math.max(0, size - 1);
+            histStart = ns;
+            chainPrompt = null;
+            chainAnswer = null;
+            chainHistSize = -1;
+            App.append("debug_pipeline.txt", "[历史窗口] 整块前移 " + jump + " 条 → 起点 " + histStart + "/" + size);
+        }
+
+        // 预算不够也整块前移，而不是每轮少塞一条（那样每轮提示词都不一样）。
+        while (true) {
+            keep.clear();
+            used = askCost;
+            asked = false;
+            for (int i = size - 1; i >= histStart; i--) {
+                Msg m = history.get(i);
+                if (i == askIdx) {
+                    keep.add(0, new String[]{"user", askText});
+                    asked = true;
+                    continue;
+                }
+                String role;
+                String raw = m.prompt != null ? m.prompt : (m.text == null ? "" : m.text);
+                if ("assistant".equals(m.role)) {
+                    role = "assistant";
+                } else if ("tool".equals(m.role)) {
+                    role = "user";
+                } else {
+                    role = "user";
+                }
+                int room = budget - used;
+                if (room < 200) break;
+                int cap = Math.min(capPer, room);
+                if ("tool".equals(m.role)) cap = Math.min(tuning.toolOutputCap(), room);
+                String cut = Util.truncate(raw, cap);
+                // 记下真正送出去的版本：下一轮重渲染用同一份文本，提示词才能逐字节复现
+                m.prompt = cut;
+                String text = "tool".equals(m.role) ? "【工具结果】\n" + cut : cut;
+                used += text.length();
+                keep.add(0, new String[]{role, text});
             }
-            String role;
-            String text = m.text == null ? "" : m.text;
-            if ("assistant".equals(m.role)) {
-                role = "assistant";
-            } else if ("tool".equals(m.role)) {
-                role = "user";
-                text = "【工具结果】\n" + text;
-            } else {
-                role = "user";
-            }
-            int room = budget - used;
-            if (room < 200) continue;      // 预算用完了，但仍要继续往前找到那句问题
-            // 工具结果（尤其检索证据）单独给更宽的上限：按普通消息的 1/6 去截，
-            // 会把 4~14K 的证据砍到几千字，模型只能看到半套材料，于是答非所问或拒答。
-            int cap = Math.min(capPer, room);
-            if ("tool".equals(m.role)) cap = Math.min(tuning.toolOutputCap(), room);
-            text = Util.truncate(text, cap);
-            used += text.length();
-            keep.add(0, new String[]{role, text});
+            if (used <= budget || histStart >= size - 1) break;
+            int ns = Math.min(Math.max(0, size - 1), histStart + HIST_CHUNK);
+            if (ns == histStart) break;
+            histStart = ns;
+            App.append("debug_pipeline.txt", "[历史窗口] 预算" + budget + " 不够，整块前移到 " + histStart + "/" + size);
         }
         if (!asked && askText != null) {
             // 历史太长、问题没轮到时，也要把它放在最前面，至少让模型知道在问什么。
@@ -1959,6 +2633,34 @@ public class Agent {
                     .append(contents.get(i)).append("<|im_end|>\n");
         }
         sb.append("<|im_start|>assistant\n");
+        return sb.toString();
+    }
+
+    /**
+     * 链接点之后的续写：把这一轮新增的消息按 chatml 逐条拼出来，末尾补上 assistant 头和脚手架。
+     *
+     * 为什么不让模板重排：模板只给「最后一条用户消息」加「 /no_think」和内容包装符，
+     * 一旦某条消息不再是最后一条，那些装饰就消失，token 前缀从那里开始对不上，
+     * 混合结构模型又不能截断 KV，只能整段重算（实测 110 秒 vs 20 秒）。
+     */
+    private String renderContinuation() {
+        StringBuilder sb = new StringBuilder(1024);
+        for (int i = chainHistSize; i < history.size(); i++) {
+            Msg m = history.get(i);
+            String body = m.prompt != null ? m.prompt : (m.text == null ? "" : m.text);
+            if (body.length() == 0) continue;
+            String role = "user".equals(m.role) ? "user" : ("assistant".equals(m.role) ? "assistant" : "user");
+            if ("user".equals(role)) {
+                // 「 /no_think」必须单独占一行：模板是直接贴在正文后面的，实测 2B 会把它
+                // 当成问题的一部分（回答「/no_think 不是有效的相对路径」）。
+                if (prefs.noThink() && !body.contains("/no_think")) {
+                    if (!body.endsWith("\n")) body = body + "\n";
+                    body = body + " /no_think";
+                }
+            }
+            sb.append("<|im_start|>").append(role).append("\n").append(body).append("<|im_end|>\n");
+        }
+        sb.append("<|im_start|>assistant\n").append(chainScaffold == null ? "" : chainScaffold);
         return sb.toString();
     }
 
@@ -2500,7 +3202,6 @@ public class Agent {
      */
     private String autoRunIfAsked(String answer, String userText) {
         if (answer == null || userText == null) return null;
-        if (!prefs.allowWrite()) return null;
         String u = userText.toLowerCase(java.util.Locale.US);
         boolean wants = u.contains("运行") || u.contains("跑一下") || u.contains("执行")
                 || u.contains("测试") || u.contains("调试")
@@ -2508,6 +3209,17 @@ public class Agent {
         if (!wants) return null;
         int i = answer.indexOf("```");
         if (i < 0) return null;
+        if (!prefs.allowWrite()) {
+            // 2026-12-31 实测：这里以前直接 return null，界面一点痕迹都没有，模型下一句就凭空写
+            // 「好的，已运行 main_auto2.py，真实输出 1 2 3」——文件没写、代码没跑，用户完全看不出来。
+            // 现在返回一段明确的拦截说明，直接显示在回答下面；reply 里那句谎话由 MarkdownView 护栏再标一次。
+            Listener l0 = listener;
+            if (l0 != null) l0.onNote("⛔ 写文件权限关着，这段代码没落盘也没真跑");
+            return "⛔ **这一次没有真跑**：写文件权限关着（设置 → 生成与媒体 → 允许 AI 动文件）。\n"
+                    + "上面这段代码没有落盘、也没有执行。如果回答里写了「已运行 / 真实输出」，那是模型自己编的，"
+                    + "不是本机跑出来的。\n"
+                    + "要真跑，先把「允许 AI 动文件」打开，再问一次。";
+        }
         int lineEnd = answer.indexOf('\n', i);
         if (lineEnd < 0) return null;
         String head = answer.substring(i + 3, lineEnd).trim();       // 例如 "python hello.py" 或 "python"
@@ -2559,7 +3271,9 @@ public class Agent {
             // 只报一句状态，输出正文放在回答里的「实际执行」块中，避免同一结果在页面上出现两遍
             l.onNote((rr.ok ? "▶ 已真跑 " : "❌ 真跑失败 ") + name);
         }
-        return "⚙ 实际执行（不是模型猜的）\n```\n▶ " + name + "\n"
+        // 开头那个 \u2063 是不可见哨兵：只有本方法真跑完才会带上它。模型在正文里手写
+        // 「⚙ 实际执行」也复制不到这个字符，MarkdownView 靠它分辨真假回执。
+        return "\u2063⚙ 实际执行（不是模型猜的）\n```\n▶ " + name + "\n"
                 + (out.length() == 0 ? "（无输出）" : out) + "\n```";
     }
 

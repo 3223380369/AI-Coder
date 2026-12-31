@@ -110,7 +110,13 @@ public class SettingsAboutPage {
     private String runtimeText() {
         StringBuilder sb = new StringBuilder();
         sb.append("原生推理库：").append(LlmEngine.NATIVE_OK ? "已加载" : "未加载（CPU 架构不支持）").append("\n");
-        sb.append("可用内存上限：").append(Util.humanSize(Runtime.getRuntime().maxMemory())).append("\n");
+        // 以前这里写「可用内存上限：Runtime.maxMemory()」，读出来 576MB，跟下面「设备」里的
+        // 「可用 4198MB」打对台——其实 576MB 是 Java 堆上限，不是整机可用内存，标签错了。
+        // 现在两个数分开写清：整机可用内存（系统给的）走 DeviceProfile，堆上限单独标注它是什么。
+        DeviceProfile dp = new DeviceProfile(ctx);
+        sb.append("整机可用内存：").append(dp.availMb).append(" MB（物理 ").append(dp.totalMb).append(" MB）\n");
+        sb.append("本进程堆上限：").append(Util.humanSize(Runtime.getRuntime().maxMemory()))
+                .append("（JVM 堆，不是整机内存；模型权重走原生内存，不受这个数限制）\n");
         sb.append("CPU 核心：").append(Runtime.getRuntime().availableProcessors()).append("\n");
         sb.append("工作区：").append(new Workspace(ctx).dir().getAbsolutePath());
         return sb.toString();

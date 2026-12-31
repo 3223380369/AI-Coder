@@ -35,6 +35,22 @@ public class MarkdownView extends LinearLayout {
     private static final Pattern CODE = Pattern.compile("`([^`\\n]{1,300})`");
     /** 有序列表：原来在逐行循环里 new 这个 Pattern，长回答几千行就要编译几千次。 */
     private static final Pattern ORDERED = Pattern.compile("^(\\d{1,2})[.)]\\s+(.*)$");
+    /**
+     * 「我跑过了」类说法的识别式。2026-12-31 实测：写文件权限关着时，回答正文写
+     * 「好的，已运行 main_auto2.py 脚本。真实输出：1 2 3」，其实文件没落盘、代码没执行，
+     * 那三行是从上一轮 history 抄来的。这一层负责把这种没有回执的「已运行」当场标出来。
+     * 拆两条是为了不误伤：「运行结果」这种解释性说法不算，「已运行」必须同时点到具体脚本名才算。
+     */
+    private static final Pattern CLAIM_RAN = Pattern.compile("(已运行|已经运行|跑出来了|已执行)");
+    private static final Pattern CLAIM_OUT = Pattern.compile("(真实输出|实际输出)");
+    private static final Pattern CODE_FILE = Pattern.compile("[A-Za-z0-9_.-]+\\.(py|js|sh|mjs)");
+    /**
+     * 真回执的判据。不能用「⚙ 实际执行」这几个字本身当判据——2026-12-31 14:37 实测，
+     * 模型会照着上一轮 history 原样复述一遍「⚙ 实际执行（不是模型猜的）」，字面完全一样。
+     * 所以真回执由 Agent 带一个不可见哨兵 U+2063 打头，模型复制不到它。
+     */
+    private static final String RUN_SENTINEL = "\u2063";
+    private static final String RUN_TAG = "[工具结果 · RUN";
 
     private LinkHandler linkHandler;
 
@@ -50,6 +66,7 @@ public class MarkdownView extends LinearLayout {
     public void render(String md) {
         removeAllViews();
         if (md == null || md.trim().length() == 0) return;
+        md = guardRunClaims(md);
         String[] lines = md.replace("\r", "").split("\n", -1);
         StringBuilder para = new StringBuilder();
         int i = 0;
@@ -107,6 +124,31 @@ public class MarkdownView extends LinearLayout {
         tv.setText(inline(s));
         tv.setMovementMethod(LinkMovementMethod.getInstance());
         addView(tv);
+    }
+
+    /**
+     * 没有「⚙ 实际执行」回执时，正文里任何「已运行 / 真实输出」都不可信：给那一行后面补一条明示。
+     * 围栏代码块内部的文字不动（那是代码本身，不是话术）。有回执时整段不改，避免正常回答被糊上警告。
+     */
+    private static String guardRunClaims(String md) {
+        if (md.contains(RUN_SENTINEL) || md.contains(RUN_TAG)) return md;
+        String[] lines = md.replace("\r", "").split("\n", -1);
+        StringBuilder sb = new StringBuilder(md.length() + 256);
+        boolean fence = false;
+        for (String line : lines) {
+            String t = line.trim();
+            if (t.startsWith("```")) fence = !fence;
+            sb.append(line).append('\n');
+            if (fence || t.length() == 0) continue;
+            if (t.startsWith("⛔")) continue;
+            boolean claim = CLAIM_OUT.matcher(t).find()
+                    || (CLAIM_RAN.matcher(t).find() && CODE_FILE.matcher(t).find());
+            if (claim) {
+                sb.append("\n> ⚠️ 这一轮没有「⚙ 实际执行」回执，上面这句「已运行 / 真实输出」是模型自己写的，")
+                        .append("不是本机跑出来的。\n");
+            }
+        }
+        return sb.toString();
     }
 
     private TextView body() {
@@ -170,6 +212,30 @@ public class MarkdownView extends LinearLayout {
         int pad = Util.dp(getContext(), 10);
         box.setPadding(pad, Util.dp(getContext(), 6), pad, pad);
 
+        // 产物代码块（```wav / ```audio）：只认工作区里真有的文件。
+        // 小模型会自己拼一个文件名（体积、时长抄对了，名字却是编的），照它显示「已保存」
+        // 等于跟着它一起撒谎 —— 用户拿这个名字去找文件只会找不到。
+        if ("wav".equalsIgnoreCase(lang) || "audio".equalsIgnoreCase(lang)
+                || "mp3".equalsIgnoreCase(lang) || "flac".equalsIgnoreCase(lang)) {
+            String fn = audioNameIn(code);
+            if (fn != null && !artifactExists(fn)) {
+                TextView warn = new TextView(getContext());
+                warn.setText("⚠️ 模型写的音频文件名在工作区里不存在：" + fn
+                        + "\n真实产物在工作区文件列表里（本地音乐产物名以 music- 开头）。");
+                warn.setTextColor(getResources().getColor(R.color.sub));
+                warn.setTextSize(12f);
+                warn.setPadding(pad, Util.dp(getContext(), 4), pad, Util.dp(getContext(), 6));
+                box.addView(warn);
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                wlp.topMargin = Util.dp(getContext(), 4);
+                wlp.bottomMargin = Util.dp(getContext(), 10);
+                box.setLayoutParams(wlp);
+                addView(box);
+                return;
+            }
+        }
+
         LinearLayout head = new LinearLayout(getContext());
         head.setOrientation(HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -199,17 +265,20 @@ public class MarkdownView extends LinearLayout {
         head.addView(copy);
         box.addView(head);
 
-        HorizontalScrollView hs = new HorizontalScrollView(getContext());
-        hs.setHorizontalScrollBarEnabled(false);
+        // 代码块不横向滚动，超出宽度就自动折行。
+        // 以前用 HorizontalScrollView + setHorizontallyScrolling(true)：长行被推到屏幕外，
+        // 用户看到的是一句话断在半截（"回答被截断"），而且没有任何提示可以左右滑。
         TextView tv = new TextView(getContext());
         tv.setText(code);
         tv.setTextColor(getResources().getColor(R.color.text));
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextSize(12.5f);
         tv.setTextIsSelectable(true);
-        tv.setHorizontallyScrolling(true);
-        hs.addView(tv);
-        box.addView(hs);
+        tv.setHorizontallyScrolling(false);
+        tv.setSingleLine(false);
+        tv.setBreakStrategy(android.os.Build.VERSION.SDK_INT >= 23
+                ? android.text.Layout.BREAK_STRATEGY_SIMPLE : 0);
+        box.addView(tv);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -217,6 +286,53 @@ public class MarkdownView extends LinearLayout {
         lp.bottomMargin = Util.dp(getContext(), 10);
         box.setLayoutParams(lp);
         addView(box);
+    }
+
+    /** 从产物卡片正文里抠出文件名（"xxx.wav (1.7 MB) - 已保存" → "xxx.wav"）。 */
+    private static String audioNameIn(String code) {
+        if (code == null) return null;
+        String s = code.trim();
+        String low = s.toLowerCase(java.util.Locale.US);
+        for (String ext : new String[]{".wav", ".mp3", ".flac", ".ogg"}) {
+            int i = low.indexOf(ext);
+            if (i < 0) continue;
+            int start = i;
+            while (start > 0) {
+                char ch = s.charAt(start - 1);
+                if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t'
+                        || ch == '"' || ch == '`' || ch == '(' || ch == '（') break;
+                start--;
+            }
+            int end = i + ext.length();
+            if (end > start) return s.substring(start, end);
+        }
+        return null;
+    }
+
+    /** 这个文件名在 App 工作区里是否真的存在（会往下找几层，同名不同目录也算存在）。 */
+    private static boolean artifactExists(String name) {
+        try {
+            Context c = App.ctx();
+            if (c == null || name == null || name.length() == 0) return false;
+            return findFile(new java.io.File(c.getFilesDir(), "workspace"), name, 0) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static java.io.File findFile(java.io.File dir, String name, int depth) {
+        if (dir == null || depth > 3) return null;
+        java.io.File f = new java.io.File(dir, name);
+        if (f.isFile() && f.length() > 0) return f;
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null) return null;
+        for (java.io.File sub : fs) {
+            if (sub.isDirectory()) {
+                java.io.File hit = findFile(sub, name, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
     }
 
     public SpannableStringBuilder inline(String text) {

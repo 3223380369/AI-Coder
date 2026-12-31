@@ -56,6 +56,83 @@ public final class Util {
         return String.format(java.util.Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
 
+    /** 下载目录下的「AI码匠」子目录：出图/出音乐除了留在工作区，也在这里放一份，文件管理器和相册能直接看到。 */
+    public static File publicOutDir() {
+        File base = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS);
+        File dir = new File(base, "AI码匠");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    /** 把工作区里的产物复制一份到 Download/AI码匠/，返回落地路径；失败返回空串，不能影响主流程。 */
+    public static String exportPublic(File src) {
+        if (src == null || !src.isFile()) return "";
+        try {
+            File dir = publicOutDir();
+            if (!dir.isDirectory()) return "";
+            File dst = new File(dir, src.getName());
+            InputStream in = new FileInputStream(src);
+            OutputStream out = new FileOutputStream(dst);
+            try {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+            } finally {
+                try { in.close(); } catch (Throwable ignored) { }
+                try { out.close(); } catch (Throwable ignored) { }
+            }
+            // 只把文件拷过去还不够：相册 / 音乐播放器认的是 MediaStore，不扫描就看不见。
+            // 这里主动通知系统扫一遍，产物立刻出现在相册和播放器里，不用等重启或手动刷新。
+            try {
+                android.media.MediaScannerConnection.scanFile(App.ctx(),
+                        new String[]{dst.getAbsolutePath()}, null, null);
+            } catch (Throwable ignored) {
+            }
+            return dst.getAbsolutePath();
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[导出失败] " + src.getName() + " → Download/AI码匠：" + t);
+            return "";
+        }
+    }
+
+    /**
+     * 按文件名判断这是不是「不属于对话」的模型：音乐 / 出图 / 语音 / 向量。
+     * 是就回它该去的槽位键，真对话模型回 null。能力卡、设为主模型、真正加载前都用这一份判断，
+     * 免得三处规则各写一套、口径不一致。
+     */
+    public static String mediaSlotOf(String pathOrName) {
+        String lower = (pathOrName == null ? "" : pathOrName).toLowerCase(java.util.Locale.ROOT);
+        if (lower.isEmpty()) return null;
+        if (lower.contains("stable-audio") || lower.contains("stable_audio") || lower.contains("musicgen")
+                || lower.contains("ace-step") || lower.startsWith("music-")) {
+            return "music_local_model";
+        }
+        if (lower.contains("stable-diffusion") || lower.startsWith("sd-") || lower.contains("sdxl")
+                || lower.contains("flux") || lower.contains("z-image") || lower.contains("zimage")
+                || lower.contains("vae") || lower.contains("ae.safetensors")) {
+            return "image_local_model";
+        }
+        if (lower.contains("whisper") || (lower.contains("ggml-") && lower.contains("turbo"))) {
+            return Prefs.K_ASR_MODEL;
+        }
+        if (lower.contains("bge-") || lower.contains("embedding") || lower.contains("reranker")
+                || lower.contains("embed")) {
+            return Prefs.K_EMBED_MODEL;
+        }
+        return null;
+    }
+
+    /** 槽位的中文名，用于提示文案。 */
+    public static String mediaSlotLabel(String key) {
+        if ("music_local_model".equals(key)) return "音乐模型";
+        if ("image_local_model".equals(key)) return "出图模型";
+        if (Prefs.K_ASR_MODEL.equals(key)) return "语音转写模型";
+        if (Prefs.K_EMBED_MODEL.equals(key)) return "向量模型";
+        return "槽位模型";
+    }
+
     public static String truncate(String s, int max) {
         if (s == null) return "";
         if (s.length() <= max) return s;
