@@ -263,20 +263,36 @@ public class SettingsModelMgrPage {
                         String raw = et.getText().toString().trim();
                         java.util.List<String> ok = new ArrayList<String>();
                         java.util.List<String> bad = new ArrayList<String>();
+                        StringBuilder why = new StringBuilder();
                         for (String one : raw.split(";")) {
                             String p = one == null ? "" : one.trim();
                             if (p.length() == 0) continue;
-                            if (new File(p).isDirectory()) ok.add(p);
-                            else bad.add(p);
+                            File dir = new File(p);
+                            boolean real = dir.isDirectory();
+                            // 把判定依据落到日志：登记失败时能立刻看出是路径不存在、还是权限读不到，
+                            // 不靠猜（用户已经吃过「说是加了其实没加」的亏）。
+                            App.append("debug_models.txt", "[加扫描目录] " + p
+                                    + " isDirectory=" + real + " exists=" + dir.exists()
+                                    + " readable=" + dir.canRead());
+                            if (real) {
+                                ok.add(p);
+                            } else {
+                                bad.add(p);
+                                why.append(p).append('：');
+                                if (!dir.exists()) why.append("这个路径不存在");
+                                else if (!dir.canRead()) why.append("存在但读不到（缺文件访问权限或不是可读目录）");
+                                else why.append("不是文件夹");
+                                why.append('\n');
+                            }
                         }
                         StringBuilder sb = new StringBuilder();
                         for (String p : ok) sb.append(p).append(';');
                         prefs.setStr(Prefs.K_SCAN_DIRS, sb.toString());
-                        refreshScanReport(false);
+                        refreshScanReport(true);
                         rebuildModelList();
                         String msg = ok.isEmpty() ? "一个都没登记" : "已登记 " + ok.size() + " 个目录";
-                        if (!bad.isEmpty()) msg += "；这些路径不存在，没登记：" + bad;
-                        Toast.makeText(ctx, msg + "（扫描器会递归进去找 gguf）", Toast.LENGTH_LONG).show();
+                        if (why.length() > 0) msg += "\n没登记的原因：\n" + why;
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
                     }
                 })
                 .setNegativeButton("取消", null)

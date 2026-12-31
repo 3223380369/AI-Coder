@@ -332,12 +332,35 @@ public final class ModelPlan {
     }
 
     /** 去重键：真实路径（解析符号链接/别名），拿不到就用绝对路径。 */
+    /**
+     * 同一个文件的判定键：规范化路径 + 长度，并且统一小写。
+     *
+     * <p>手机内部存储多数是大小写不敏感的文件系统（实测模拟器上 /sdcard/LLM 与 /sdcard/llm
+     * 是同一个目录，canonicalPath 却给出两个不同字符串），只按 canonicalPath 去重会把
+     * 同一份模型算两遍——扫描报告里会出现两条一模一样的目录、总数比实际多，
+     * 用户看着就像检测乱了。统一小写后同一处只算一次。</p>
+     */
     private static String realKey(File f) {
+        String p;
         try {
-            return f.getCanonicalPath();
+            p = f.getCanonicalPath();
         } catch (Throwable t) {
-            return f.getAbsolutePath();
+            p = f.getAbsolutePath();
         }
+        if (p == null) p = "";
+        return (p + "|" + (f == null ? 0 : f.length())).toLowerCase(java.util.Locale.US);
+    }
+
+    /** 目录去重键：只按规范化路径小写，避免 /sdcard 与 /storage/emulated/0 各扫一遍。 */
+    private static String dirKey(File d) {
+        String p;
+        try {
+            p = d.getCanonicalPath();
+        } catch (Throwable t) {
+            p = d.getAbsolutePath();
+        }
+        if (p == null) p = "";
+        return p.toLowerCase(java.util.Locale.US);
     }
 
     private static void walk(File dir, java.util.List<File> out, int depth) {
@@ -501,7 +524,7 @@ public final class ModelPlan {
      */
     public static File[] searchDirs(Context ctx) {
         java.util.LinkedHashMap<String, File> m = new java.util.LinkedHashMap<String, File>();
-        for (File d : ModelDir.all(ctx)) if (d != null) m.put(d.getAbsolutePath(), d);
+        for (File d : ModelDir.all(ctx)) addDir(m, d);
         try {
             File ext = android.os.Environment.getExternalStorageDirectory();
             if (ext != null) {
@@ -528,14 +551,17 @@ public final class ModelPlan {
         }
         if (m.isEmpty() && ctx != null) {
             File d = ModelDir.dir(ctx);
-            m.put(d.getAbsolutePath(), d);
+            addDir(m, d);
         }
         return m.values().toArray(new File[0]);
     }
 
     private static void addDir(java.util.Map<String, File> m, File d) {
         if (d == null || !d.isDirectory()) return;
-        m.put(d.getAbsolutePath(), d);
+        // 键用规范化路径的小写：/sdcard/LLM 与 /sdcard/llm 是同一处，别当两个目录各扫一遍。
+        // 已存在就不覆盖：保留第一次加进来的那个名字（用户建的是 LLM，报告里就该写 LLM）。
+        String k = dirKey(d);
+        if (!m.containsKey(k)) m.put(k, d);
     }
 
     /** 手机上用户自己新建的「放模型」文件夹，常见叫法。只加真存在的。 */
