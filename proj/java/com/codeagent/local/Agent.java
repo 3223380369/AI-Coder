@@ -760,6 +760,10 @@ public class Agent {
      */
     private void musicPreRun() {
         try {
+            // 写盘闸门：音乐直通会往 Music/AI码匠 落 wav，和出图直通必须是同一道闸门。
+            // 以前这里只查「音乐工具开关」，用户把「允许 AI 动文件」关掉后，一句「生成一段音乐」
+            // 照样会写文件出去——出图那边拦住了、音乐这边没拦，两条直通成了一个开关两种行为。
+            if (!prefs.toolWriteOn()) return;
             if (!prefs.toolMusicOn()) return;
             if (!MusicLocal.available(prefs)) return;          // 没真模型就别抢：交给模型走规则合成
             String q = lastUserText();
