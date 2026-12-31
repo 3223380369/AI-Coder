@@ -488,7 +488,7 @@ public class SettingsView extends LinearLayout {
                     "环境 沙箱 linux node gcc 底座 网络 诊断"},
             {"环境与运维", "📜", "日志与自检", "流水线 / 检索 / 证据 / 崩溃等日志 + 一键自检", "5",
                     "日志 自检 崩溃 排障"},
-            {"环境与运维", "📦", "运行资源补齐", "首启自动下载的大件清单、进度、重试与体积账", "14",
+            {"环境与运维", "📦", "运行资源补齐", "可下载大件清单、体积账、逐项进度与重试", "14",
                     "资源 下载 补齐 模型 大件 安装 首次 联网 体积"},
             {"数据与关于", "💾", "备份与恢复", "配置 + 会话 + 模型清单，一键导出/导入", "11",
                     "备份 恢复 导出 导入"},
@@ -912,7 +912,7 @@ public class SettingsView extends LinearLayout {
      */
     private LinearLayout buildPackPage() {
         LinearLayout body = ui.newBody();
-        body.addView(ui.groupLabel("装完第一次联网会自动下什么"));
+        body.addView(ui.groupLabel("哪些是「可下载、不随包」的（你点了才会下）"));
 
         ModelPlan.Plan plan = ModelPlan.build(ctx);
         long total = 0;
@@ -947,8 +947,9 @@ public class SettingsView extends LinearLayout {
                 + "必需待下载 " + missing + " 项 · 约 " + Util.humanSize(total) + "\n"
                 + "可选大件 " + optMissing + " 项 · 约 " + Util.humanSize(optTotal)
                 + "（音乐 / 子模型；计费网络下自动跳过，连 Wi-Fi 再下）\n"
-                + "这些是模型权重，几百 MB 到几个 GB，放进安装包会让包体翻几倍，所以改成首次联网自动下，"
-                + "带断点续传，下完写标记，以后不再打扰。"));
+                + "这些是模型权重，几百 MB 到几个 GB，放进安装包会让包体翻几倍。"
+                + "默认不自动下载：你点下面的按钮才下，带断点续传；也可以不下，"
+                + "自己把 GGUF 拷进模型目录，一样能选上。"));
 
         body.addView(ui.groupLabel("随安装包进、不下载的东西（缺一个就没法起）"));
         body.addView(ui.hint("• 推理引擎：libllama / libggml-cpu-*（15 档微架构）/ libggml-opencl / "
@@ -985,7 +986,7 @@ public class SettingsView extends LinearLayout {
             }
         }));
         body.addView(ui.hint("下载在后台线程跑，界面可关；断网会停在「等待网络」，来网自动续传。"
-                + "全部成功才会写首次启动完成标记。"));
+                + "全部成功才会记一次完成状态，缺哪项随时回这页看。"));
         return body;
     }
 

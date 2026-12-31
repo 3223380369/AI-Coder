@@ -24,7 +24,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 首次启动的资源补齐：大体积、可下载的东西一律**不进安装包**，装完第一次联网时弹窗自动下载。
+ * 资源补齐（**按需下载，不首启自动跑**）：大体积、可下载的东西一律**不进安装包**。
+ *
+ * <p>下载只在用户主动去「设置 → 运行资源补齐」点「立即检查并补齐」时开始。
+ * 2026-12-31 起去掉了首启强制下载：装完第一次联网就自动下几 GB，等于替用户定了流量，
+ * 也挡住了「自己把 GGUF 拷进模型目录」这条更省事的路。首启现在只刷能力面板，缺什么当场说清。</p>
  *
  * <p>分界口径（这条是硬规矩，别改）：</p>
  * <ul>
@@ -37,10 +41,10 @@ import java.util.Map;
  * </ul>
  *
  * <p>清单不是写死的：直接从 {@link ModelPlan#build(Context)} 拿这台机器的处方
- * （按可用内存分档），所以 4G 手机和 16G 手机自动下不同档位，不会硬塞 9B 进去。</p>
+ * （按可用内存分档），所以 4G 手机和 16G 手机取的是不同档位的文件，不会硬塞 9B 进去。</p>
  *
  * <p>下载行为：进对话框就自动开始，不点也下；断网就停在「等待网络」，恢复后自动续传
- * （.part + Range），单文件失败重试 3 次，全部完成后写 firstrun 标记，之后不再打扰。</p>
+ * （.part + Range），单文件失败重试 3 次，全部完成后写一次完成标记，页面显示已就绪。</p>
  */
 public final class FirstRunSetup {
 
@@ -63,14 +67,13 @@ public final class FirstRunSetup {
         return RUNNING;
     }
 
-    /** 首次启动入口：没补过就弹，补过就什么都不做。 */
+    /**
+     * 首启入口：**不再自动下载**。以前这里没补过就弹窗自动开下，等于替用户决定了几 GB 流量；
+     * 现在首启什么都不做，只在用户自己去「设置 → 运行资源补齐」点按钮时才下载（{@link #run}）。
+     * 方法保留是为了调用方语义清楚：任何地方调它都不会触发下载。
+     */
     public static void maybeRun(final Activity a, final Runnable after) {
-        if (a == null || a.isFinishing()) return;
-        if (done(a) || RUNNING) {
-            if (after != null) after.run();
-            return;
-        }
-        run(a, after);
+        if (after != null) after.run();
     }
 
     /** 设置页「补齐运行资源」也走这里，可重复执行（只补缺的）。 */
@@ -89,7 +92,7 @@ public final class FirstRunSetup {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(a);
-        title.setText("首次启动 · 自动补齐运行资源");
+        title.setText("补齐运行资源（你自己点的，才会下）");
         title.setTextColor(a.getResources().getColor(R.color.text));
         title.setTextSize(17f);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
@@ -100,8 +103,9 @@ public final class FirstRunSetup {
         TextView lead = new TextView(a);
         lead.setText("按这台手机的内存档位（" + ModelPlan.build(a).tier + "）算出来要 " + items.size()
                 + " 项、共 " + Util.humanSize(totalBytes) + "。\n"
-                + "这些是权重文件，不放进安装包（放进去包体得翻几倍），装完第一次联网就自动下，"
-                + "现在已经开始，不用你点。断网会停在「等待网络」，来网自动续传。\n"
+                + "这些是权重文件，不放进安装包（放进去包体得翻几倍）。"
+                + "以前是装完第一次联网就自动下，现在改成你自己点了才下——也可以不在这里下，"
+                + "直接把 GGUF 拷进模型目录一样能用。\n"
                 + (unmeteredNow(a) ? "当前是 Wi-Fi，可选大件（音乐 / 子模型）一起下。\n"
                 : "当前是计费网络，只下必需的；音乐 / 子模型等连上 Wi-Fi 再下。\n")
                 + "推理引擎、两套 ABI、界面这些不能下载的，已经全在包里了。");
@@ -160,13 +164,13 @@ public final class FirstRunSetup {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         final Button bg = new Button(a);
-        bg.setText("后台继续（不会停）");
+        bg.setText("关闭（后台继续下，随时可停）");
         bg.setAllCaps(false);
         root.addView(bg);
 
         final AlertDialog dlg = new AlertDialog.Builder(a)
                 .setView(root)
-                .setCancelable(false)
+                .setCancelable(true)
                 .create();
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
@@ -181,6 +185,13 @@ public final class FirstRunSetup {
             public void onClick(View v) {
                 // 只关界面，下载线程继续跑；跑完再弹一次汇总。
                 dlg.dismiss();
+            }
+        });
+        // 返回键/点外面也能关：这是用户自己点开的页面，不该锁死。
+        dlg.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            @Override
+            public void onCancel(android.content.DialogInterface d) {
+                if (after != null) after.run();
             }
         });
 

@@ -480,18 +480,14 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         handleShareIntent(getIntent());
         handleWidgetIntent(getIntent());
 
-        // 首次启动：大体积可下载资源（模型权重）不进安装包，装完第一次联网就弹窗自动下。
-        // 原生库/ABI/界面这些不能下载的已经在包里，这里只管权重，补完刷新首屏面板。
+        // 首次启动不再弹「自动下载模型」：模型从哪来、下不下、用哪个档位，都由用户自己决定
+        // （自己把 GGUF 拷进模型目录，或去 设置 → 运行资源补齐 按需下载）。
+        // 这里只把能力面板刷一遍，缺什么当场说清楚，不替用户决定流量。
         content.postDelayed(new Runnable() {
             @Override
             public void run() {
-                FirstRunSetup.maybeRun(MainActivity.this, new Runnable() {
-                    @Override
-                    public void run() {
-                        showCapabilityPanel();
-                        updateStatus();
-                    }
-                });
+                showCapabilityPanel();
+                updateStatus();
             }
         }, 600);
     }
