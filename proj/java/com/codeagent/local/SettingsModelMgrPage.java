@@ -276,12 +276,37 @@ public class SettingsModelMgrPage {
                 final java.util.Map<String, Integer> hasFinal = has;
                 final java.util.Map<String, String> notesFinal = notes;
                 final List<ModelPlan.Need> missingFinal = missing;
+                // 处方之外、用户自己放进来的模型：以前清单只认处方文件名，这些文件在「补齐」页里
+                // 一个字都不出现，用户会觉得「明明在手机上，检测不到」。这里单独列出来（识别在后台算好）。
+                final List<String> extraLines = new ArrayList<String>();
+                try {
+                    java.util.Set<String> planned = new java.util.HashSet<String>();
+                    for (ModelPlan.Capability c : p.caps) {
+                        for (ModelPlan.Need n : c.needs) planned.add(n.file);
+                    }
+                    List<java.io.File> extras = new ArrayList<java.io.File>();
+                    for (java.io.File f : ModelPlan.scan(ctx)) {
+                        if (planned.contains(f.getName())) continue;
+                        extras.add(f);
+                    }
+                    java.util.Collections.sort(extras, new java.util.Comparator<java.io.File>() {
+                        public int compare(java.io.File a, java.io.File b) {
+                            return Long.compare(b.length(), a.length());
+                        }
+                    });
+                    for (java.io.File f : extras) {
+                        ModelDetect.Info di = ModelDetect.identify(f);
+                        extraLines.add(f.getName() + "  " + Util.humanSize(f.length())
+                                + " · 识别为" + di.label);
+                    }
+                } catch (Throwable ignored) {
+                }
                 box.post(new Runnable() {
                     @Override
                     public void run() {
                         if (box != planBox) return;
                         planMissing = missingFinal;
-                        renderPlan(p, hasFinal, notesFinal, missingFinal);
+                        renderPlan(p, hasFinal, notesFinal, missingFinal, extraLines);
                     }
                 });
             }
@@ -290,7 +315,8 @@ public class SettingsModelMgrPage {
 
     private void renderPlan(ModelPlan.Plan p, java.util.Map<String, Integer> has,
                             java.util.Map<String, String> notes,
-                            List<ModelPlan.Need> missing) {
+                            List<ModelPlan.Need> missing,
+                            List<String> extraLines) {
         LinearLayout box = planBox;
         if (box == null) return;
         box.removeAllViews();
@@ -367,6 +393,30 @@ public class SettingsModelMgrPage {
         // 这张卡只管「文件在不在」，不管「挂到哪个角色」——不然用户补完发现子智能体还是空的
         box.addView(ui.hint("注意：这张卡只看文件在不在。子模型下完后，还要去「设置 → 子智能体」把它挂到"
                 + "reader / coder / vision / planner 上才会生效（那一页有「一键挂载」按钮）。"));
+
+        // 自己放进来的模型（不在处方里）单独列：这是「已经存在的模型检查不出来」最容易踩的一格
+        if (extraLines != null && !extraLines.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("本机还有 ").append(extraLines.size())
+                    .append(" 个模型不在上面的处方里（你自己拷/下进来的，一样能用）：\n");
+            int shown = 0;
+            for (String line : extraLines) {
+                if (shown >= 12) {
+                    sb.append("…另外 ").append(extraLines.size() - 12).append(" 个，去「模型文件」看全部\n");
+                    break;
+                }
+                sb.append("· ").append(line).append('\n');
+                shown++;
+            }
+            sb.append("去下面「模型文件」把它们设成主模型，或用「🔧 绑定到…」挂到对应槽位，不用重新下载。");
+            TextView tvExtra = new TextView(ctx);
+            tvExtra.setTextSize(12.5f);
+            tvExtra.setTextColor(ctx.getResources().getColor(R.color.text));
+            tvExtra.setLineSpacing(Util.dp(ctx, 2), 1f);
+            tvExtra.setPadding(0, Util.dp(ctx, 8), 0, 0);
+            tvExtra.setText(sb.toString());
+            box.addView(tvExtra);
+        }
     }
 
     /** 本机实际用哪份文件顶：让「已就位」可核对，而不是只说一句存在。 */
@@ -472,9 +522,11 @@ public class SettingsModelMgrPage {
             }
         }));
 
-        body.addView(ui.groupLabel("模型文件（" + ModelDir.dir(ctx).getAbsolutePath() + "）"));
-        body.addView(ui.hint("这里能看到每个 gguf/bin 的体积和它当前的用途。设为主模型只改配置，不会立刻加载；"
-                + "删除会先校验是否还被角色占用，被占用会同步解绑。"));
+        body.addView(ui.groupLabel("模型文件（本机全部候选目录）"));
+        body.addView(ui.hint("每个文件都会当场识别：这是对话模型、视觉投影器、转写、向量、出图还是音乐——"
+                + "依据是文件名 + gguf 头（arch / 池化方式 / 对话模板）+ 体积，跟「是不是 App 自己下过的」无关。"
+                + "自己从电脑拷进来、网盘/微信存下来的 gguf 一样能被认出来。"
+                + "设为主模型只改配置，不会立刻加载；删除会先校验是否还被角色占用，被占用会同步解绑。"));
         LinearLayout mgrRow = new LinearLayout(ctx);
         mgrRow.setOrientation(LinearLayout.HORIZONTAL);
         mgrRow.addView(ui.button("📂 导入 gguf", new OnClickListener() {
@@ -557,30 +609,54 @@ public class SettingsModelMgrPage {
         if (modelListBox == null) return;
         final int gen = ++modelListGen;
         modelListBox.removeAllViews();
-        modelListBox.addView(ui.hint("正在后台读取模型目录…列表马上出来，不会卡住设置页。"));
-        final File dir = ModelDir.dir(ctx);
+        modelListBox.addView(ui.hint("正在后台读取本机全部模型目录…列表马上出来，不会卡住设置页。"));
+        final File[] dirs = ModelPlan.searchDirs(ctx);
         new Thread(new Runnable() {
             @Override
             public void run() {
                 java.util.List<File> files = new java.util.ArrayList<File>();
                 final int[] total = new int[]{0};
-                // 以前只扫 models 顶层：放在 models/sd、models/video 里的文件永远看不到、也删不掉。
-                // 现在递归扫（最多 6 层），并记录真实总数，界面上如实写“显示了多少 / 一共多少”。
-                for (File d : ModelDir.all(ctx)) scanModels(d, files, 0, total);
+                // 以前只扫「生效目录 + 另一个官方目录」：用户把 gguf 丢在 Download 根、Documents、
+                // 外部 models 目录时，界面上永远看不到，会被当成「没这个模型」。
+                // 现在把 ModelPlan.searchDirs（App 目录 + 下载/文档/外部 models）全扫一遍，并逐个目录报数。
+                final StringBuilder scope = new StringBuilder();
+                // 同一个文件会被多个目录扫到（Download 根递归下去就是 Download/gguf；
+                // /sdcard 与 /storage/emulated/0 是同一处的两个名字），不按真实路径去重，
+                // 列表里每个模型都会重复一张卡，按体积算的合计也跟着翻倍。
+                final java.util.HashSet<String> seen = new java.util.HashSet<String>();
+                for (File d : dirs) {
+                    if (d == null) continue;
+                    java.util.List<File> one = new java.util.ArrayList<File>();
+                    int[] t2 = new int[]{0};
+                    scanModels(d, one, 0, t2);
+                    int added = 0;
+                    for (File f : one) {
+                        String rp;
+                        try {
+                            rp = f.getCanonicalPath();
+                        } catch (Throwable ignored) {
+                            rp = f.getAbsolutePath();
+                        }
+                        if (!seen.add(rp)) continue;
+                        files.add(f);
+                        added++;
+                    }
+                    scope.append("· ").append(d.getAbsolutePath())
+                            .append(" → 新增 ").append(added).append(" 个\n");
+                }
                 java.util.Collections.sort(files, new java.util.Comparator<File>() {
                     public int compare(File a, File b) {
                         return Long.compare(b.length(), a.length());
                     }
                 });
                 // 目录异常大时也不至于把界面拖死：先按体积全量排序，再留最大的前 500 个。
-                // 以前只留 100 个，第 101 个之后的模型在界面上看不到、也就删不掉。
-                // 原来是边读边截断，拿到的是目录顺序的前 100 个，最大的模型可能压根没进列表。
-                final int all = total[0];
+                final int all = seen.size();
                 if (files.size() > 500) {
                     files = new java.util.ArrayList<File>(files.subList(0, 500));
                 }
                 final java.util.List<File> found = files;
                 final int totalCount = all;
+                final String scopeTxt = scope.toString();
                 // 列表要跟能力卡说同一套话：把引擎自己认出来的出图/音乐模型先解析一次
                 try { autoImage = ImageLocal.model(prefs); } catch (Throwable ignored) { autoImage = null; }
                 try { autoMusic = MusicLocal.model(prefs); } catch (Throwable ignored) { autoMusic = null; }
@@ -591,15 +667,18 @@ public class SettingsModelMgrPage {
                         if (gen != modelListGen || modelListBox == null) return;
                         modelListBox.removeAllViews();
                         if (found.isEmpty()) {
-                            modelListBox.addView(ui.hint("这两个目录里都还没有模型：\n"
-                                    + ModelDir.dir(ctx).getAbsolutePath() + "\n"
-                                    + "去「模型与推理」点连接下载，或用上面的「导入 gguf」挑一个。"));
+                            modelListBox.addView(ui.hint("本机候选目录里一个模型都没有。扫过的位置：\n"
+                                    + scopeTxt
+                                    + "把 gguf 拷到 Download 或 Download/gguf 下，或用上面的「导入 gguf」挑一个，"
+                                    + "下次刷新就会出现在这里。"));
                             return;
                         }
                         if (totalCount > found.size()) {
-                            modelListBox.addView(ui.hint("目录里一共 " + totalCount + " 个模型文件，这里按体积显示最大的 "
+                            modelListBox.addView(ui.hint("一共 " + totalCount + " 个模型文件，这里按体积显示最大的 "
                                     + found.size() + " 个；其余不在列表里，需要清理时按路径自己删。"));
                         }
+                        modelListBox.addView(ui.hint("检测范围（不挑来源：App 下的、自己拷的、网盘/微信存下来的都算）：\n"
+                                + scopeTxt));
                         renderModelCards(found);
                     }
                 });
@@ -607,9 +686,14 @@ public class SettingsModelMgrPage {
         }, "model-list-scan").start();
     }
 
-    /** 递归收集模型文件：子目录（sd/video/tts…）里的模型以前在列表里根本看不到。 */
+    /** 模型本体才算模型：日志、截图、apk、json 不进这个列表（扩到 Download 根以后尤其必要）。 */
+    private static final String[] MODEL_EXT = {
+            ".gguf", ".bin", ".safetensors", ".ckpt", ".pth", ".onnx"
+    };
+
+    /** 递归收集模型文件：子目录里的也算，只认模型本体、且体积过 4MB（占位文件不是模型）。 */
     private static void scanModels(File dir, java.util.List<File> out, int depth, int[] total) {
-        if (dir == null || depth > 6) return;
+        if (dir == null || depth > 4) return;
         File[] fs = dir.listFiles();
         if (fs == null) return;
         for (File f : fs) {
@@ -619,9 +703,10 @@ public class SettingsModelMgrPage {
                 continue;
             }
             String n = f.getName().toLowerCase(java.util.Locale.US);
-            // 只收模型本体，不要把日志/缓存/半截下载文件混进“模型管理”
-            if (n.endsWith(".part") || n.endsWith(".tmp") || n.endsWith(".download")
-                    || n.endsWith(".log") || n.endsWith(".json")) continue;
+            boolean isModel = false;
+            for (String e : MODEL_EXT) { if (n.endsWith(e)) { isModel = true; break; } }
+            if (!isModel) continue;
+            if (f.length() < 4L * 1024 * 1024) continue;
             out.add(f);
             total[0]++;
         }
@@ -647,26 +732,51 @@ public class SettingsModelMgrPage {
             card.addView(name);
 
             String role = roleOf(f.getAbsolutePath());
+            // 识别结果：这个文件本身是什么（名字 + gguf 头 + 体积三条证据），跟「我们有没有下过它」无关。
+            final ModelDetect.Info di = ModelDetect.identify(f);
             TextView meta = new TextView(ctx);
             meta.setText(Util.humanSize(f.length()) + (role.length() > 0 ? " · " + role : " · 未绑定"));
             meta.setTextSize(11f);
             meta.setTextColor(role.length() > 0 ? 0xFF9CC4FF : ctx.getResources().getColor(R.color.sub));
-            meta.setPadding(0, Util.dp(ctx, 3), 0, Util.dp(ctx, 6));
+            meta.setPadding(0, Util.dp(ctx, 3), 0, Util.dp(ctx, 2));
             card.addView(meta);
+
+            TextView ident = new TextView(ctx);
+            ident.setText("识别：" + di.text());
+            ident.setTextSize(11f);
+            ident.setTextColor(di.chat ? 0xFF7BD88F : 0xFFE0B060);
+            ident.setPadding(0, 0, 0, Util.dp(ctx, 6));
+            card.addView(ident);
 
             LinearLayout btns = new LinearLayout(ctx);
             btns.setOrientation(LinearLayout.HORIZONTAL);
-            btns.addView(ui.button("设为主模型", new OnClickListener() {
+            // 按钮文字跟着识别结果走：一个 mmproj 上写着「设为主模型」，用户点了才发现是投影器，
+            // 这种自相矛盾的界面以前就有——现在写成它自己的角色名，点下去也进它自己的槽位。
+            String mainBtn;
+            switch (di.slot) {
+                case ModelDetect.VISION: mainBtn = "设为视觉投影器"; break;
+                case ModelDetect.AUDIO_PROJ: mainBtn = "设为音频投影器"; break;
+                case ModelDetect.ASR: mainBtn = "设为转写模型"; break;
+                case ModelDetect.EMB: mainBtn = "设为向量模型"; break;
+                case ModelDetect.SD: mainBtn = "设为出图模型"; break;
+                case ModelDetect.MUSIC: mainBtn = "设为音乐模型"; break;
+                default: mainBtn = "设为主模型";
+            }
+            btns.addView(ui.button(mainBtn, new OnClickListener() {
                 public void onClick(View v) {
                     String lower = f.getName().toLowerCase(java.util.Locale.US);
-                    // 音乐 / 出图 / 语音 / 向量这些文件不是对话模型。以前点「设为主模型」会把主模型换成它们，
-                    // 对话页直接加载失败，而自检也看不出来是谁干的。现在按文件名认出来，自动绑到它自己的槽位。
-                    String slotKey = mediaSlotOf(lower);
+                    // 先按真实识别结果路由：投影器 / whisper / 向量 / 出图 / 音乐一律绑到它自己的槽位，
+                    // 只有真被认成对话模型的才动主模型。
+                    // 以前只按文件名里几个关键词判，自己拷进来的文件（名字里没有这些词）会被当成对话模型
+                    // 顶到主模型槽位上，对话页直接加载失败，而自检还看不出来是谁干的。
+                    String slotKey = slotKeyOfSlot(di.slot);
+                    if (slotKey == null) slotKey = mediaSlotOf(lower);
                     if (slotKey != null) {
                         prefs.setStr(slotKey, f.getAbsolutePath());
                         if (Prefs.K_EMBED_MODEL.equals(slotKey)) com.codeagent.local.Embed.release();
                         if (Prefs.K_ASR_MODEL.equals(slotKey)) prefs.setB(Prefs.K_ASR_ON, true);
-                        Toast.makeText(ctx, "这是" + slotName(slotKey) + "，已绑到它自己的槽位，没有顶替主模型："
+                        if (Prefs.K_AUDIO_MMPROJ.equals(slotKey)) prefs.setB(Prefs.K_AUDIO_NATIVE, true);
+                        Toast.makeText(ctx, "识别为" + di.label + "，已绑到它自己的槽位，没有顶替主模型："
                                 + f.getName(), Toast.LENGTH_LONG).show();
                         rebuildModelList();
                         refreshModelCheck();
@@ -712,7 +822,8 @@ public class SettingsModelMgrPage {
                     if (host != null) host.unloadModel();
                 }
             }));
-            btns.addView(ui.button("设为向量", new OnClickListener() {
+            // 已经认出是向量模型的，上面那颗按钮就叫「设为向量模型」了，不再重复摆一颗一样的
+            if (di.slot != ModelDetect.EMB) btns.addView(ui.button("设为向量", new OnClickListener() {
                 public void onClick(View v) {
                     String lower = f.getName().toLowerCase(java.util.Locale.US);
                     if (lower.startsWith("mmproj") || lower.endsWith(".bin")) {
@@ -762,6 +873,19 @@ public class SettingsModelMgrPage {
     /** 按文件名判断这是不是「不属于对话」的模型，是就回它该去的槽位键；真对话模型回 null。 */
     private String mediaSlotOf(String lower) {
         return Util.mediaSlotOf(lower);
+    }
+
+    /** 识别出的槽位 → 设置键。对话模型返回 null（那个走主模型分支，不能在这里绑）。 */
+    private static String slotKeyOfSlot(int slot) {
+        switch (slot) {
+            case ModelDetect.VISION: return Prefs.K_MMPROJ;
+            case ModelDetect.AUDIO_PROJ: return Prefs.K_AUDIO_MMPROJ;
+            case ModelDetect.ASR: return Prefs.K_ASR_MODEL;
+            case ModelDetect.EMB: return Prefs.K_EMBED_MODEL;
+            case ModelDetect.SD: return "image_local_model";
+            case ModelDetect.MUSIC: return "music_local_model";
+            default: return null;
+        }
     }
 
     private String slotName(String key) {

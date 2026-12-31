@@ -276,9 +276,10 @@ public final class ModelCheck {
     /** 同目录里挑一个比当前分数更高、且按 8192 上下文装得下的模型。 */
     private static String betterThan(Context ctx, long availMb, Cand cur) {
         // 以前只看 filesDir/models 一层、最多 8 个候选，模型放在子目录或超过 8 个就永远「没有更合适的」。
-        // 现在递归扫（和模型管理页一致），候选不写死个数，只给一个读头部的时间预算，避免卡界面。
+        // 现在用 ModelPlan.searchDirs（App 目录 + Download / Download/gguf / Documents / 外部 models），
+        // 自己拷进来的模型也算候选——「同目录里更合适的」这句话不能只对 App 自己下过的文件成立。
         List<File> all = new ArrayList<File>();
-        for (File d : ModelDir.all(ctx)) collectModels(d, 0, all);
+        for (File d : ModelPlan.searchDirs(ctx)) collectModels(d, 0, all);
         List<Cand> list = new ArrayList<Cand>();
         List<File> pre = new ArrayList<File>();
         for (File f : all) {
@@ -344,7 +345,7 @@ public final class ModelCheck {
 
     /** 递归收集 models 目录下的候选权重（跳过投影器 / 向量 / whisper），深度与模型管理页一致。 */
     private static void collectModels(File dir, int depth, List<File> out) {
-        if (dir == null || depth > 6) return;
+        if (dir == null || depth > 4) return;
         File[] fs = dir.listFiles();
         if (fs == null) return;
         for (File f : fs) {
@@ -354,9 +355,12 @@ public final class ModelCheck {
             }
             String low = f.getName().toLowerCase(java.util.Locale.US);
             if (!low.endsWith(".gguf")) continue;
-            if (low.startsWith("mmproj") || low.contains("mmproj")) continue;
+            if (low.contains("mmproj")) continue;
             if (low.contains("embed") || low.contains("bge") || low.contains("gte")
                     || low.contains("m3e") || low.contains("text2vec") || low.contains("whisper")) continue;
+            if (f.length() < 8L * 1024 * 1024) continue;
+            // 名字过关还要真被识别成对话模型：别把出图/音乐/转写的 gguf 混进「更合适的模型」候选
+            if (!ModelDetect.canChat(f)) continue;
             out.add(f);
         }
     }

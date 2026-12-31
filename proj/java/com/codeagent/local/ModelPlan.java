@@ -304,17 +304,35 @@ public final class ModelPlan {
         return f == null ? -1 : f.length();
     }
 
-    /** 两处目录里全部模型文件（递归 6 层，跳过 .part/.tmp/.bak/.json）。 */
+    /** 全部候选目录里的模型文件（递归 4 层，跳过 .part/.tmp/.bak/.json）。同一文件只出现一次。 */
     public static java.util.List<File> scan(Context ctx) {
         java.util.List<File> out = new java.util.ArrayList<File>();
+        // 候选目录彼此重叠：Download 根递归下去就包含 Download/gguf，/sdcard 与
+        // /storage/emulated/0 又是同一处的两个名字。按真实路径去重，否则「检测到 N 个模型」
+        // 会把同一份文件数两遍，列表里也会出现两张一样的卡。
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
         for (File dir : searchDirs(ctx)) {
-            if (dir != null) walk(dir, out, 0);
+            if (dir == null) continue;
+            java.util.List<File> one = new java.util.ArrayList<File>();
+            walk(dir, one, 0);
+            for (File f : one) {
+                if (seen.add(realKey(f))) out.add(f);
+            }
         }
         return out;
     }
 
+    /** 去重键：真实路径（解析符号链接/别名），拿不到就用绝对路径。 */
+    private static String realKey(File f) {
+        try {
+            return f.getCanonicalPath();
+        } catch (Throwable t) {
+            return f.getAbsolutePath();
+        }
+    }
+
     private static void walk(File dir, java.util.List<File> out, int depth) {
-        if (dir == null || depth > 6) return;
+        if (dir == null || depth > 4) return;
         File[] fs = dir.listFiles();
         if (fs == null) return;
         for (File f : fs) {
@@ -326,7 +344,10 @@ public final class ModelPlan {
             String n = f.getName().toLowerCase(java.util.Locale.US);
             if (n.endsWith(".part") || n.endsWith(".tmp") || n.endsWith(".bak")
                     || n.endsWith(".json") || n.endsWith(".log")) continue;
-            if (n.endsWith(".gguf") || n.endsWith(".bin")) out.add(f);
+            if (!(n.endsWith(".gguf") || n.endsWith(".bin"))) continue;
+            // 4MB 以下的是占位/配置/半截文件，不是模型；不收进来，免得「检测」被这些东西搅乱
+            if (f.length() < 4L * 1024 * 1024) continue;
+            out.add(f);
         }
     }
 
@@ -347,29 +368,31 @@ public final class ModelPlan {
     private static boolean sameSlot(File f, Need n) {
         String nm = f.getName().toLowerCase(java.util.Locale.US);
         double gb = f.length() / (1024.0 * 1024.0 * 1024.0);
-        if (kindOf(nm) != n.kind) return false;
+        int slot = ModelDetect.slotOf(f);
+        boolean namedOmni = nm.contains("lfm") || nm.contains("omni");
         switch (n.kind) {
             case K_VISION:
-                return gb >= 0.30 && gb <= 1.60;
-            case K_AUDIO:
-                // 项目里音频本来就走两套：LFM3 系自带音频塔；Qwen2.5-Omni 配套（名字带 omni）。
-                // 这里以前只认 lfm，把 Omni 那套判成永远缺件 —— 跟 Prefs.audioMmprojAuto()
-                // （注释就写着「Omni 的 mmproj」）和 Agent 的「图音同轮」提示自相矛盾，等于把
-                // 项目自己支持的路线写窄了。现在两套都认。
-                return (nm.contains("lfm") || nm.contains("omni")) && gb >= 0.50 && gb <= 3.00;
+                return slot == ModelDetect.VISION && gb >= 0.10 && gb <= 2.00;
             case K_AUDIO_PROJ:
-                return (nm.contains("lfm") || nm.contains("omni")) && gb >= 0.20 && gb <= 3.00;
+                return slot == ModelDetect.AUDIO_PROJ && gb >= 0.10 && gb <= 3.00;
+            case K_AUDIO:
+                // 音频这条线只认自带音频塔的家族（LFM3 / Qwen-Omni），别的对话模型不会听音频
+                return namedOmni;
             case K_ASR:
-                return gb >= 0.10 && gb <= 4.00;
+                return slot == ModelDetect.ASR && gb >= 0.05 && gb <= 4.00;
             case K_EMB:
-                return gb <= 1.50;
+                return slot == ModelDetect.EMB && gb <= 4.00;
             case K_SD:
-                return gb >= 0.60 && gb <= 8.00;
+                return slot == ModelDetect.SD && gb >= 0.30 && gb <= 12.00;
+            case K_MUSIC:
+                return slot == ModelDetect.MUSIC && gb >= 0.20 && gb <= 8.00;
             case K_SUB:
-                return gb >= 0.40 && gb <= 3.50;
+                return slot == ModelDetect.MAIN && gb >= 0.30 && gb <= 4.00;
             default:
-                // 主模型：要和处方标称体积同量级，免得把 0.5G 的小模型当成 4B 顶上
-                return gb >= n.gb * 0.6 && gb <= n.gb * 2.2;
+                // 主模型：只要真被识别成对话模型、且不是几十兆的玩具文件，就算「这台机器上能用」。
+                // 以前卡死「体积必须落在处方 ±量级」：用户自己拷进来的 2.3B / 1B / 4B-abliterated
+                // 一律判成「没有」，界面就一直写缺主模型，明明文件就在手机里。
+                return slot == ModelDetect.MAIN && gb >= 0.25;
         }
     }
 
@@ -386,7 +409,11 @@ public final class ModelPlan {
         return match(ctx, n) != null ? ST_OK : ST_NONE;
     }
 
-    /** 本机拿哪份文件顶上，给界面显示用；没有返回空串。 */
+    /**
+     * 本机拿哪份文件顶上，给界面显示用；没有返回空串。
+     * 2026-12-31：说清「这个文件被识别成了什么」，否则用户看到自己拷进来的文件被当成别的角色，
+     * 只会更糊涂（"明明有这个文件，为什么说缺"）。
+     */
     public static String note(Context ctx, Need n) {
         File ex = exact(ctx, n.file);
         if (ex != null) {
@@ -394,13 +421,15 @@ public final class ModelPlan {
         }
         File alt = match(ctx, n);
         if (alt != null) {
+            ModelDetect.Info di = ModelDetect.identify(alt);
+            String tag = " · 识别为" + di.label;
             // 以前这里一律写「本机已有 X」，别的家族的模型被当成同款顶上时，
             // 看上去就像这份处方本身已经在手机里了 —— 说清是顶替，别让人误判。
             String tail = "（不是同一款，功能相近，可先用）";
             if (sameFamily(alt.getName(), n.file)) {
-                return "本机同族文件 " + alt.getName() + " " + Util.humanSize(alt.length()) + "，顶上";
+                return "本机同族文件 " + alt.getName() + " " + Util.humanSize(alt.length()) + "，顶上" + tag;
             }
-            return "本机用 " + alt.getName() + " " + Util.humanSize(alt.length()) + tail;
+            return "本机用 " + alt.getName() + " " + Util.humanSize(alt.length()) + tail + tag;
         }
         return "";
     }
@@ -439,11 +468,41 @@ public final class ModelPlan {
         return null;
     }
 
-    /** 应用自己的 models 目录，外加手机 Download/gguf（手动塞进来的模型通常在这）。 */
+    /**
+     * 全部要扫的目录：App 自己的模型目录 + 手机上下载/文档里那些「用户自己塞进来的模型」常驻的地方。
+     *
+     * <p>2026-12-31：以前只扫 Download/gguf 与私有 models。用户把 gguf 直接丢在 Download 根、
+     * Documents、或 SD 卡 models 目录时，界面上一直写「缺主模型 / 待下载」，其实文件就在手机上——
+     * 模型检测只认自己下载清单里的东西，这是最典型的「检查不出来」。</p>
+     */
     public static File[] searchDirs(Context ctx) {
-        java.util.List<File> ds = ModelDir.all(ctx);
-        if (ds.isEmpty()) ds.add(ModelDir.dir(ctx));
-        return ds.toArray(new File[0]);
+        java.util.LinkedHashMap<String, File> m = new java.util.LinkedHashMap<String, File>();
+        for (File d : ModelDir.all(ctx)) if (d != null) m.put(d.getAbsolutePath(), d);
+        try {
+            File ext = android.os.Environment.getExternalStorageDirectory();
+            if (ext != null) {
+                addDir(m, new File(ext, "Download"));
+                addDir(m, new File(new File(ext, "Download"), "AI码匠"));
+                addDir(m, new File(ext, "Documents"));
+                addDir(m, new File(ext, "models"));
+            }
+            if (ctx != null) {
+                File ef = ctx.getExternalFilesDir(null);
+                if (ef != null) addDir(m, new File(ef, "models"));
+                addDir(m, new File(ctx.getFilesDir(), "models"));
+            }
+        } catch (Throwable ignored) {
+        }
+        if (m.isEmpty() && ctx != null) {
+            File d = ModelDir.dir(ctx);
+            m.put(d.getAbsolutePath(), d);
+        }
+        return m.values().toArray(new File[0]);
+    }
+
+    private static void addDir(java.util.Map<String, File> m, File d) {
+        if (d == null || !d.isDirectory()) return;
+        m.put(d.getAbsolutePath(), d);
     }
 
     public static String fmtGb(long mb) {

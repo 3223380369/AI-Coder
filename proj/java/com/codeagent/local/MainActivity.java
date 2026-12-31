@@ -663,14 +663,44 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                     } else {
                         // 音乐/出图/语音/向量模型被误设成主模型时，能力卡必须当场说破，
                         // 不能只写「已就绪 · 文件名」——那样用户看不出对话其实跑不起来。
-                        String mpBad = mpOk ? Util.mediaSlotOf(mp) : null;
+                        // 判定走 ModelDetect（名字 + gguf 头 + 体积），不再只看文件名里几个关键词。
+                        String mpBad = null;
+                        if (mpOk) {
+                            ModelDetect.Info mpi = ModelDetect.identify(new java.io.File(mp));
+                            if (!mpi.chat) mpBad = mpi.label;
+                        }
+                        String chatTxt;
+                        int chatOk = 1;
+                        if (mpBad != null) {
+                            chatTxt = "主模型槽位被「" + mpBad + "」占了（" + new java.io.File(mp).getName()
+                                    + "）· 它不是对话模型，点进去重设主模型";
+                            chatOk = 0;
+                        } else if (mpOk) {
+                            chatTxt = "已就绪 · " + new java.io.File(mp).getName();
+                        } else {
+                            // 主模型没设，但手机里可能早就躺着能用的对话模型（自己拷进来、网盘/微信存的都算）。
+                            // 以前这里只写「缺主模型」，文件明明在手机上，检测等于白做。
+                            int n = 0;
+                            long maxB = 0;
+                            String bestName = "";
+                            for (java.io.File f : chatCandidates()) {
+                                n++;
+                                if (f.length() > maxB) {
+                                    maxB = f.length();
+                                    bestName = f.getName();
+                                }
+                            }
+                            if (n > 0) {
+                                chatTxt = "检测到 " + n + " 个可用对话模型（最大 " + bestName + " · "
+                                        + Util.humanSize(maxB) + "）· 点进来选一个就能用";
+                                chatOk = 1;
+                            } else {
+                                chatTxt = "缺主模型 · 点进来选一个 GGUF";
+                                chatOk = 0;
+                            }
+                        }
                         rows.add(new String[]{"🧠", "对话 / 写代码 / 改文件",
-                                mpBad != null
-                                        ? "主模型槽位被「" + Util.mediaSlotLabel(mpBad) + "」占了（" + new java.io.File(mp).getName()
-                                        + "）· 它不是对话模型，点进去重设主模型"
-                                        : (mpOk ? "已就绪 · " + new java.io.File(mp).getName()
-                                        : "缺主模型 · 点进来选一个 GGUF"),
-                                (!mpOk || mpBad != null) ? "0" : "1"});
+                                chatTxt, String.valueOf(chatOk)});
                     }
                     acts.add(page(1));
 
@@ -685,7 +715,15 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                     if (!prefs.visionOn()) {
                         mmTxt = "视觉理解关着 · 到设置里勾上「视觉理解」再选 mmproj";
                     } else if (!mmFile) {
-                        mmTxt = "缺配套 mmproj · 主模型 " + (mpOk ? new java.io.File(mp).getName() : "未选")
+                        // 没绑投影器，但目录里可能早就躺着（自己拷进来的一样算），别一上来就写「缺」
+                        java.io.File mmFound = null;
+                        for (java.io.File f : scanAll()) {
+                            if (ModelDetect.slotOf(f) != ModelDetect.VISION) continue;
+                            if (mmFound == null || f.length() > mmFound.length()) mmFound = f;
+                        }
+                        mmTxt = mmFound != null
+                                ? "检测到视觉投影器（" + mmFound.getName() + "）· 点进来绑定后就能看图"
+                                : "缺配套 mmproj · 主模型 " + (mpOk ? new java.io.File(mp).getName() : "未选")
                                 + "，要放同族同规模的视觉投影器";
                     } else if (mmLive) {
                         mmTxt = "已挂载实测 · " + new java.io.File(mm).getName();
@@ -726,9 +764,28 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
 
                     String asr = prefs.str(Prefs.K_ASR_MODEL, "");
                     boolean asrOk = exists(asr);
+                    String asrTxt;
+                    if (asrOk) {
+                        asrTxt = "已就绪 · " + new java.io.File(asr).getName();
+                    } else {
+                        // 没绑不代表没有：手机里已经躺着 whisper（.bin / ggml-*），要点出来，
+                        // 以前这行只认 prefs 里那条路径，目录里有 whisper 也照样写「缺 whisper 模型」。
+                        java.io.File asrFound = null;
+                        for (java.io.File f : scanAll()) {
+                            int slot = ModelDetect.slotOf(f);
+                            if (slot != ModelDetect.ASR) continue;
+                            if (asrFound == null || f.length() > asrFound.length()) asrFound = f;
+                        }
+                        if (asrFound != null) {
+                            asrOk = true;
+                            asrTxt = "检测到 whisper（" + asrFound.getName() + " · "
+                                    + Util.humanSize(asrFound.length()) + "）· 点进来绑定就能转写";
+                        } else {
+                            asrTxt = "缺 whisper 模型 · 录音只能存不能转写";
+                        }
+                    }
                     rows.add(new String[]{"🎧", "语音转写",
-                            asrOk ? "已就绪 · whisper" : "缺 whisper 模型 · 录音只能存不能转写",
-                            asrOk ? "1" : "0"});
+                            asrTxt, asrOk ? "1" : "0"});
                     acts.add(page(3));
 
                     // 向量模型同理：prefs 没填不代表没有——Embed 会自动在 models 目录里按家族名找。
@@ -789,9 +846,53 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
         showCapabilityPanel();
     }
 
+    /** 本次扫描到的「能当对话模型」的文件（30 秒内复用，避免每刷一次能力卡就全盘扫一遍）。 */
+    private static java.util.List<java.io.File> chatCandCache = null;
+    private static long chatCandAt = 0;
+    /** 全盘模型扫描结果缓存（同样 30 秒）。能力卡里好几行都要用，别扫五六遍。 */
+    private static java.util.List<java.io.File> scanCache = null;
+    private static long scanAt = 0;
+
+    /** 扫本机全部候选目录（App 目录 + Download / Download/gguf / Documents / 外部 models）里所有模型。 */
+    private java.util.List<java.io.File> scanAll() {
+        long now = System.currentTimeMillis();
+        if (scanCache != null && now - scanAt < 30000) return scanCache;
+        java.util.List<java.io.File> out = new java.util.ArrayList<java.io.File>();
+        try {
+            out.addAll(ModelPlan.scan(this));
+        } catch (Throwable ignored) {
+        }
+        scanCache = out;
+        scanAt = now;
+        return out;
+    }
+
+    /**
+     * 扫描本机全部候选目录，挑出真能对话的模型。判定不看文件名有没有出现在下载清单里，
+     * 只看文件本身识别出来是不是对话模型。
+     */
+    private java.util.List<java.io.File> chatCandidates() {
+        long now = System.currentTimeMillis();
+        if (chatCandCache != null && now - chatCandAt < 30000) return chatCandCache;
+        java.util.List<java.io.File> out = new java.util.ArrayList<java.io.File>();
+        for (java.io.File f : scanAll()) {
+            try {
+                if (ModelDetect.canChat(f)) out.add(f);
+            } catch (Throwable ignored) {
+            }
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<java.io.File>() {
+            public int compare(java.io.File a, java.io.File b) {
+                return Long.compare(b.length(), a.length());
+            }
+        });
+        chatCandCache = out;
+        chatCandAt = now;
+        return out;
+    }
+
     /** 轻量判断：默认模型目录里有没有向量模型（Embed 的家族名规则），不加载模型。 */
-    private boolean hasEmbedModel() {
-        String[] marks = {"embed", "bge", "gte", "m3e", "text2vec", "e5", "nomic", "mxbai", "jina"};
+    private boolean hasEmbedModel() {        String[] marks = {"embed", "bge", "gte", "m3e", "text2vec", "e5", "nomic", "mxbai", "jina"};
         java.util.List<java.io.File> dirs = new java.util.ArrayList<java.io.File>();
         dirs.add(new java.io.File(getFilesDir(), "models"));
         java.io.File ext = getExternalFilesDir(null);
