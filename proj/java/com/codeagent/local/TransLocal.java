@@ -23,7 +23,30 @@ public final class TransLocal {
 
     private static LlmEngine eng;
     private static String loadedPath = "";
-    private static final Object LOCK = new Object();
+    /**
+     * 临时加载大权重的互斥锁（翻译、OCR 共用）。
+     * 这几个槽位都是「装进来 → 跑一次 → 立刻释放」，同时进来会互相抢内存，
+     * 还会把 {@link ModelProfile} 的结构快照互相覆盖，所以排队执行。
+     */
+    static final Object LOCK = new Object();
+
+    /** 当前挂着的那份结构快照（{@link #snapshotSave()} 存，{@link #snapshotRestore()} 还）。 */
+    private static Snap pendingSnap;
+
+    /**
+     * 存一份当前 {@link ModelProfile}：临时加载别的模型之前调用。
+     * 给 {@link OcrLocal} 这类「借用引擎跑一次就走」的槽位共用，免得每个类各抄一份。
+     */
+    static void snapshotSave() {
+        pendingSnap = Snap.take();
+    }
+
+    /** 把 {@link #snapshotSave()} 存下的结构原样还回去（没存过就什么都不做）。 */
+    static void snapshotRestore() {
+        Snap s = pendingSnap;
+        pendingSnap = null;
+        if (s != null) s.restore();
+    }
 
     private TransLocal() {
     }

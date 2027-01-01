@@ -16,6 +16,9 @@ package com.codeagent.local;
  *   ⑥ 本地出图                   → 扩散模型单文件（stable-diffusion.cpp）
  *   ⑦ 子模型分工（代码 / 结构化） → 独立子模型槽
  *   ⑧ 本地做音乐                 → Stable Audio 3 GGUF（audio.cpp 引擎，44.1kHz 立体声）
+ *   ⑨ 文字识别（OCR）            → PaddleOCR-VL 1.6 GGUF + 它自己的投影器
+ *                                 （llama.cpp 的 paddleocr 架构，不吃对话模板，提示词是固定前缀、温度 0；
+ *                                  绑到设置里的「识别模型（OCR）」独立槽位，不占主模型槽）
  *   不需要任何模型文件的功能：朗读（系统 TTS 引擎）、文档解析（内置解析器）、
  *   图片裁剪/格式转换、离线文本处理工具、内置规则合成音乐（没装 ⑧ 时的兜底）。
  *
@@ -243,6 +246,21 @@ public final class ModelCatalog {
                     "mmproj-Ministral-3-3B-F16.gguf"
             },
 
+            // ==================== ⑨ 文字识别（OCR，独立槽位：arch=paddleocr，不吃对话模板）====================
+            // 这一族和 ①~③ 的差别：它不聊天，提示词是固定前缀（OCR: / Table Recognition: …），温度 0。
+            // 引擎（llama.cpp 1.2.0）里 paddleocr 架构和对应投影器都编进了 libmtmd，
+            // 所以绑到「识别模型（OCR）」槽就能真跑，不用占主模型槽。
+            {
+                    "⑨识别·推荐 PaddleOCR-VL 1.6 GGUF（892M，专用 OCR 架构，中文/表格/公式/印章最对口；必须配下一条投影器）",
+                    MIRROR + "PaddlePaddle/PaddleOCR-VL-1.6-GGUF/resolve/main/PaddleOCR-VL-1.6-GGUF.gguf",
+                    "PaddleOCR-VL-1.6-GGUF.gguf"
+            },
+            {
+                    "⑨识别·配套投影器 PaddleOCR-VL 1.6 mmproj（841M，和上一条成对；拿主模型的 mmproj 顶不了）",
+                    MIRROR + "PaddlePaddle/PaddleOCR-VL-1.6-GGUF/resolve/main/PaddleOCR-VL-1.6-GGUF-mmproj.gguf",
+                    "PaddleOCR-VL-1.6-GGUF-mmproj.gguf"
+            },
+
             // ==================== 跨厂商备选：Gemma 4（多语种强，投影器带视觉+音频塔）====================
             {
                     "备选·多语 Gemma 4 E2B Q4_0（2.65G，2.3B 有效参数，能看图也能听音频）",
@@ -318,12 +336,17 @@ public final class ModelCatalog {
     public static String evidenceNote() {
         return "口径说明：括号里的体积是 2026-12-28 对每条下载地址实测的字节数（Range 请求读 Content-Range，"
                 + "MiB 按 1024 进制），当时 48 条全部 206 通过，没有一条是照抄仓库页面；"
-                + "现在 47 条——去掉了一条与 ① 完全重复的 Spark 子模型项（同 URL、同 3543441312 字节，"
-                + "换个文件名再下一次只白占 3.30G），要用它做子模型把槽指向 ① 那份即可。"
-                + "①②③④⑤⑥⑦⑧ 对应功能：①主模型（对话/代码）②视觉投影器与口袋多模态（看图/视频抽帧）"
+                + "现在 49 条——去掉了一条与 ① 完全重复的 Spark 子模型项（同 URL、同 3543441312 字节，"
+                + "换个文件名再下一次只白占 3.30G），要用它做子模型把槽指向 ① 那份即可；"
+                + "另加了 ⑨ 的两条（PaddleOCR-VL 1.6 权重 935769056 字节 + 它的投影器 881770560 字节，"
+                + "合计 1817545616 字节＝1.69 GiB，2027-01-01 现测 Range 206），"
+                + "这两条不聊天、只识别，绑到「识别模型（OCR）」槽位。"
+                + "①②③④⑤⑥⑦⑧⑨ 对应功能：①主模型（对话/代码）②视觉投影器与口袋多模态（看图/视频抽帧）"
                 + "（②里 MiniCPM-V 4.6 是 OpenBMB 官方端侧版：Q4_K_M 505M + mmproj 1057M，成对才可用，"
                 + "官方宣称 iOS/Android/HarmonyOS 三端可跑，需支持 SigLIP2 的新版 mtmd）"
-                + "③全能模型（听音频）④whisper 转写 ⑤向量检索 ⑥本地出图 ⑦子模型 ⑧本地音乐。"
+                + "③全能模型（听音频）④whisper 转写 ⑤向量检索 ⑥本地出图 ⑦子模型 ⑧本地音乐 ⑨文字识别（OCR）。"
+                + "⑨ 的识别链路是「专用权重 + 它自己的投影器」，跑起来和主模型互斥不加："
+                + "识别时加载、跑完立刻释放，主模型槽不受影响；投影器不能跨族混用。"
                 + "⑧ 的三条都是 audio.cpp 引擎能直接加载的 GGUF：Small Music q8_0 在本机（16G 骁龙）真跑过——"
                 + "8 秒曲 28 秒、30 秒曲 35 秒、60 秒曲 80 秒，输出 44.1kHz 立体声；"
                 + "Medium 要 24G 以上或放电脑侧，16G 手机会被系统杀掉，别硬上。"

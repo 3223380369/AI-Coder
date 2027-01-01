@@ -851,7 +851,45 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                             (trF != null || mpOk) ? "1" : "0"});
                     acts.add(page(1));
 
-                    // 向量模型同理：prefs 没填不代表没有——Embed 会自动在 models 目录里按家族名找。
+                    // 文字识别（OCR）：这一类权重是「只会认字、不会聊天」的专用模型，
+                    // 以前卡片上根本没有这一项，于是「9/9 就绪」把「还不会认字」也说成齐了。
+                    // 现在按真实绑定 + 真实扫描现算，缺权重/缺投影器分开说，别混成一句「缺识别模型」。
+                    java.io.File ocrM = OcrLocal.model(prefs);
+                    java.io.File ocrJ = OcrLocal.mmproj(prefs);
+                    boolean ocrOk = OcrLocal.available(prefs);
+                    String ocrTxt;
+                    if (ocrOk) {
+                        ocrTxt = "已就绪 · " + ocrM.getName() + " + 投影器 " + ocrJ.getName()
+                                + "（" + Util.humanSize(ocrM.length() + ocrJ.length())
+                                + "）· 识别时加载、跑完即释放，不占主模型槽";
+                    } else if (ocrM != null && ocrJ == null) {
+                        ocrTxt = "缺 OCR 投影器 · 权重 " + ocrM.getName()
+                                + " 已在，投影器必须和它同仓库成对（拿主模型的 mmproj 顶不了）";
+                    } else if (ocrM == null && ocrJ != null) {
+                        ocrTxt = "缺 OCR 权重 · 投影器 " + ocrJ.getName() + " 已在，还差权重本体";
+                    } else if (!prefs.b(Prefs.K_OCR_ON, true)) {
+                        ocrTxt = "识别槽位已关 · 想用专用认字模型就点进来打开";
+                    } else {
+                        java.io.File fM = null;
+                        java.io.File fJ = null;
+                        for (java.io.File f : scanAll()) {
+                            int slot = ModelDetect.slotOf(f);
+                            if (slot == ModelDetect.OCR) {
+                                if (fM == null || f.length() > fM.length()) fM = f;
+                            } else if (slot == ModelDetect.OCR_PROJ) {
+                                if (fJ == null || f.length() > fJ.length()) fJ = f;
+                            }
+                        }
+                        if (fM != null && fJ != null) {
+                            ocrTxt = "检测到 OCR 权重（" + fM.getName() + "）+ 投影器（" + fJ.getName()
+                                    + "）· 点进来绑定就能认字";
+                        } else {
+                            ocrTxt = "缺识别模型 · 「下载推荐」拉到 ⑨ 两条（权重 892M + 投影器 841M，合计 1.69G）；"
+                                    + "不装也不影响对话和看图";
+                        }
+                    }
+                    rows.add(new String[]{"📄", "文字识别（OCR，专用模型）", ocrTxt, ocrOk ? "1" : "0"});
+                    acts.add(page(1));
                     String em = prefs.str(Prefs.K_EMBED_MODEL, "");
                     java.io.File emFound = exists(em) ? new java.io.File(em) : embedModelFound();
                     boolean emOk = emFound != null;
@@ -916,6 +954,10 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                 // 翻译槽位也在签名里：绑了/换了翻译模型，回到对话页必须重算，
                 // 否则卡片还写着「未单独绑定 · 借用主模型」，和设置页里刚绑的状态自相矛盾。
                 + "|" + prefs.str(Prefs.K_TRANSLATE_MODEL, "")
+                // 识别槽位也在签名里：绑了/换了 OCR 权重或投影器，卡片必须重算，
+                // 否则还写着「缺识别模型」，和设置页里刚绑好的状态自相矛盾。
+                + "|" + prefs.str(Prefs.K_OCR_MODEL, "") + "|" + prefs.str(Prefs.K_OCR_MMPROJ, "")
+                + "|" + prefs.b(Prefs.K_OCR_ON, true)
                 + "|" + prefs.isLocal()
                 + "|" + new java.io.File(getFilesDir(), "linux/rootfs/usr/bin/python3").isFile();
         if (sig.equals(capSig)) return;

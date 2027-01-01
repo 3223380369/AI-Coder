@@ -207,6 +207,11 @@ public final class Util {
     public static String mediaSlotOf(String pathOrName) {
         String lower = (pathOrName == null ? "" : pathOrName).toLowerCase(java.util.Locale.ROOT);
         if (lower.isEmpty()) return null;
+        // OCR 要排在音乐/出图之前：PaddleOCR-VL 这类名字里同时带 ocr 和别的词，
+        // 先让专用族名抢到，免得被后面的宽词误吞。
+        if (ModelDetect.looksOcr(lower)) {
+            return lower.contains("mmproj") ? Prefs.K_OCR_MMPROJ : Prefs.K_OCR_MODEL;
+        }
         if (lower.contains("stable-audio") || lower.contains("stable_audio") || lower.contains("musicgen")
                 || lower.contains("ace-step") || lower.contains("acestep")
                 || lower.contains("yue2") || lower.contains("music3")
@@ -235,6 +240,8 @@ public final class Util {
         if ("image_local_model".equals(key)) return "出图模型";
         if (Prefs.K_ASR_MODEL.equals(key)) return "语音转写模型";
         if (Prefs.K_EMBED_MODEL.equals(key)) return "向量模型";
+        if (Prefs.K_OCR_MODEL.equals(key)) return "识别模型（OCR）";
+        if (Prefs.K_OCR_MMPROJ.equals(key)) return "OCR 投影器";
         return "槽位模型";
     }
 

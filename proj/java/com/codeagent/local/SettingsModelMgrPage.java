@@ -1103,6 +1103,8 @@ public class SettingsModelMgrPage {
             case ModelDetect.EMB: return Prefs.K_EMBED_MODEL;
             case ModelDetect.SD: return "image_local_model";
             case ModelDetect.MUSIC: return "music_local_model";
+            case ModelDetect.OCR: return Prefs.K_OCR_MODEL;
+            case ModelDetect.OCR_PROJ: return Prefs.K_OCR_MMPROJ;
             default: return null;
         }
     }
@@ -1124,6 +1126,8 @@ public class SettingsModelMgrPage {
                 "出图文本编码器（Z-Image 用 Qwen3-4B）",
                 "出图 VAE（Z-Image 的 ae.safetensors）",
                 "音乐模型（Stable Audio 3 / MusicGen / ACE-Step / YuE2 / MiniMax-Music3 / HeartMuLa）",
+                "识别模型 OCR（PaddleOCR-VL 这一族，不聊天、只认字）",
+                "OCR 投影器 mmproj（必须和上一项同仓库成对，不能拿主模型的顶）",
                 "子模型 · 读页 reader",
                 "子模型 · 写码 coder",
                 "子模型 · 看图 vision",
@@ -1133,6 +1137,7 @@ public class SettingsModelMgrPage {
                 Prefs.K_MODEL_PATH, Prefs.K_TRANSLATE_MODEL, Prefs.K_MMPROJ, Prefs.K_AUDIO_MMPROJ,
                 Prefs.K_ASR_MODEL, Prefs.K_EMBED_MODEL, "image_local_model", "image_local_llm",
                 "image_local_vae", "music_local_model",
+                Prefs.K_OCR_MODEL, Prefs.K_OCR_MMPROJ,
                 "sub_reader_path", "sub_coder_path", "sub_vision_path", "sub_planner_path"
         };
         new android.app.AlertDialog.Builder(ctx)
@@ -1145,6 +1150,9 @@ public class SettingsModelMgrPage {
                         if (Prefs.K_MMPROJ.equals(key)) prefs.setB(Prefs.K_VISION, true);
                         if (Prefs.K_AUDIO_MMPROJ.equals(key)) prefs.setB(Prefs.K_AUDIO_NATIVE, true);
                         if (Prefs.K_ASR_MODEL.equals(key)) prefs.setB(Prefs.K_ASR_ON, true);
+                        if (Prefs.K_OCR_MODEL.equals(key) || Prefs.K_OCR_MMPROJ.equals(key)) {
+                            prefs.setB(Prefs.K_OCR_ON, true);
+                        }
                         if (Prefs.K_EMBED_MODEL.equals(key)) com.codeagent.local.Embed.release();
                         Toast.makeText(ctx, "已绑到「" + labels[which] + "」：" + f.getName(),
                                 Toast.LENGTH_LONG).show();
@@ -1179,7 +1187,8 @@ public class SettingsModelMgrPage {
         if (absPath.equals(prefs.asrModel())) prefs.setStr(Prefs.K_ASR_MODEL, "");
         if (absPath.equals(prefs.embedModel())) prefs.setStr(Prefs.K_EMBED_MODEL, "");
         if (absPath.equals(prefs.translateModel())) prefs.setStr(Prefs.K_TRANSLATE_MODEL, "");
-        String[] media = {"image_local_model", "image_local_llm", "image_local_vae", "music_local_model"};
+        String[] media = {"image_local_model", "image_local_llm", "image_local_vae", "music_local_model",
+                Prefs.K_OCR_MODEL, Prefs.K_OCR_MMPROJ};
         for (String k : media) {
             if (absPath.equals(prefs.str(k, ""))) prefs.setStr(k, "");
         }

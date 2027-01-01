@@ -362,6 +362,20 @@ public final class LlmEngine {
      * 返回 true 表示真的能用图片；false 时 lastError 里有原因。
      */
     public synchronized boolean loadMmproj(String path, int threads) {
+        return loadMmproj(path, threads, -1);
+    }
+
+    /**
+     * 挂投影器，并显式指定「一张图最多编多少视觉 token」。
+     *
+     * <p>为什么要这个重载：默认档 384 是给「看界面/照片」这种粗粒度理解定的，认字不够用——
+     * 一整页文档压到 384 个视觉 token，字早就糊成一片了。OCR 槽位要按自己的精度给
+     * （官方 README 里 Spotting 甚至要求把 image_max_pixels 调到 1605632），
+     * 但又不该改全局设置去影响主模型的看图速度。</p>
+     *
+     * @param visionTokens &gt;0 用这个值；&lt;=0 退回全局设置（{@link Prefs#K_VISION_TOKENS}，默认 384）
+     */
+    public synchronized boolean loadMmproj(String path, int threads, int visionTokens) {
         visionOk = false;
         audioOk = false;
         marker = "";
@@ -372,14 +386,18 @@ public final class LlmEngine {
         }
         if (path == null || path.length() == 0) return false;
         try {
-            // 一张图最多编多少视觉 token：默认 384。实测模拟器 CPU 上按模型自带默认值，
-            // 一张 1080p 截图要 576 秒才出第一个字；限到 384 后视觉 token 少一半以上，
-            // 描述界面/照片这类内容仍然够用。
+            // 一张图最多编多少视觉 token：不指定就用全局设置（默认 384）。实测模拟器 CPU 上按模型
+            // 自带默认值，一张 1080p 截图要 576 秒才出第一个字；限到 384 后视觉 token 少一半以上，
+            // 描述界面/照片这类内容仍然够用。需要认字的槽位自己传更大的值。
             try {
                 int vt = 384;
-                try {
-                    vt = new Prefs(App.ctx()).i(Prefs.K_VISION_TOKENS, 384);
-                } catch (Throwable ignored) {
+                if (visionTokens > 0) {
+                    vt = visionTokens;
+                } else {
+                    try {
+                        vt = new Prefs(App.ctx()).i(Prefs.K_VISION_TOKENS, 384);
+                    } catch (Throwable ignored) {
+                    }
                 }
                 nSetVisionMaxTokens(vt);
             } catch (Throwable ignored) {

@@ -73,6 +73,9 @@ public class SettingsModelPage {
     /** 翻译槽位：状态一行 + 本机候选（可以点一行直接绑，不用再翻文件管理器）。 */
     private TextView transView;
     private LinearLayout transCandBox;
+    /** OCR 槽位：状态一行（权重 / 投影器各缺哪一半都写清楚） */
+    private TextView ocrView;
+    private CheckBox ocrOnCb;
 
     public SettingsModelPage(Context ctx, UiKit ui, Prefs prefs, Host host) {
         this.ctx = ctx;
@@ -138,6 +141,8 @@ public class SettingsModelPage {
         // 保存后按当前真实状态重算翻译那一格与候选（模型可能刚被拷进来，条目不能还是上次的）
         refreshTrans();
         refreshTransCandidates();
+        if (ocrOnCb != null) prefs.setB(Prefs.K_OCR_ON, ocrOnCb.isChecked());
+        refreshOcr();
     }
 
     /** 按设备推荐值回填三个框，不覆盖用户已保存的其它项。 */
@@ -162,6 +167,8 @@ public class SettingsModelPage {
         refreshMmproj();
         refreshIntegrity();
         refreshTrans();
+        if (ocrOnCb != null) ocrOnCb.setChecked(prefs.b(Prefs.K_OCR_ON, true));
+        refreshOcr();
     }
 
     /** 翻译槽位那行状态：按绑定与文件是否真在现算，不写死。 */
@@ -752,6 +759,53 @@ public class SettingsModelPage {
                 + "384 大约快 3 倍，看界面/照片/图表够用。真机 GPU 后端可用时不需要调这里。"
                 + "mmproj 必须和主模型同架构同规模（Qwen3.5-2B 主模型要配 mmproj-Qwen3.5-2B-*）。"));
 
+        // ---- 文字识别（OCR）：独立槽位 ----
+        // 以前这一类权重（PaddleOCR-VL 等）只能绑到主模型槽，绑上去对话能力就没了，
+        // 用户被迫在「能聊天」和「能识字」之间二选一。现在给它自己的位置，两者并存。
+        body.addView(ui.groupLabel("文字识别 OCR（独立槽位）"));
+        body.addView(ui.hint("专用识别模型（PaddleOCR-VL 这一族，gguf 头 arch=paddleocr）单独一个槽："
+                + "它不聊天——提示词是固定前缀（OCR: / Table Recognition: …）、温度 0，所以不能拿主模型顶，"
+                + "绑了它也不影响主模型对话。必须「权重 + 它自己的投影器」成对（投影器不能跨族混用）。"
+                + "识别时才加载、跑完立刻释放，不常驻内存。"));
+        ocrOnCb = ui.check("启用文字识别槽位", prefs.b(Prefs.K_OCR_ON, true));
+        body.addView(ocrOnCb);
+        ocrView = ui.hint("");
+        body.addView(ocrView);
+        LinearLayout ocrRow = new LinearLayout(ctx);
+        ocrRow.setOrientation(LinearLayout.HORIZONTAL);
+        ocrRow.addView(ui.button("选识别权重", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickOcrFile(false);
+            }
+        }));
+        ocrRow.addView(ui.button("选 OCR 投影器", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickOcrFile(true);
+            }
+        }));
+        ocrRow.addView(ui.button("试识别", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                tryOcr();
+            }
+        }));
+        body.addView(ocrRow);
+        LinearLayout ocrRow2 = new LinearLayout(ctx);
+        ocrRow2.setOrientation(LinearLayout.HORIZONTAL);
+        ocrRow2.addView(ui.button("清空 OCR 槽位", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.setStr(Prefs.K_OCR_MODEL, "");
+                prefs.setStr(Prefs.K_OCR_MMPROJ, "");
+                refreshOcr();
+                Toast.makeText(ctx, "已清空 OCR 槽位（权重与投影器都解绑）", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        body.addView(ocrRow2);
+        refreshOcr();
+
         body.addView(ui.groupLabel("视频理解（本地）"));
         body.addView(ui.hint("流程：读时长/分辨率 → 按时间轴抽帧 → 视觉模型逐帧描述 + 音轨 → whisper 转写。"
                 + "全程不依赖 ffmpeg，不用联网。它吃的是上面这套视觉能力，所以放在这一页。"));
@@ -850,5 +904,202 @@ public class SettingsModelPage {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    // ---------------------------------------------------------------- 文字识别（OCR）槽位
+
+    /** OCR 那一行状态：按真实文件、真实体积、真实开关现算，缺哪一半就说缺哪一半。 */
+    private void refreshOcr() {
+        if (ocrView == null) return;
+        ocrView.setText("识别槽位：" + OcrLocal.status(prefs));
+    }
+
+    /**
+     * 给 OCR 槽位挑文件：扫本机所有模型目录，按「名字像不像 OCR 族」分两组列出来。
+     * 一组是权重、一组是投影器，点一行就绑上，不用再去文件管理器翻。
+     * 按族名过滤不出东西时不硬凑，直接把话说清（缺哪份、去哪下）。
+     */
+    private void pickOcrFile(final boolean wantProj) {
+        final java.util.List<File> named = new java.util.ArrayList<File>();
+        final java.util.List<File> other = new java.util.ArrayList<File>();
+        try {
+            for (File f : ModelPlan.scan(ctx)) {
+                String n = f.getName().toLowerCase(java.util.Locale.US);
+                if (!n.endsWith(".gguf")) continue;
+                boolean isProj = n.contains("mmproj");
+                if (isProj != wantProj) continue;
+                if (ModelDetect.looksOcr(n)) named.add(f);
+                else other.add(f);
+            }
+        } catch (Throwable ignored) {
+        }
+        final java.util.List<File> list = named.isEmpty() ? other : named;
+        if (list.isEmpty()) {
+            new AlertDialog.Builder(ctx)
+                    .setTitle(wantProj ? "本机没有可以当 OCR 投影器的文件" : "本机没有 GGUF 权重")
+                    .setMessage("设置 →「下载推荐」往下拉到 ⑨ 那两条，先下 PaddleOCR-VL 1.6 的权重和投影器；\n"
+                            + "或者自己把 gguf 放进 Download/gguf，回来再点这个按钮。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        String[] items = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            File f = list.get(i);
+            // 名字后面标上识别判定，用户能一眼看出「它是不是真的像 OCR」
+            String tag = ModelDetect.looksOcr(f.getName().toLowerCase(java.util.Locale.US))
+                    ? "" : "（名字里没有 OCR 族名，绑之前确认一下）";
+            items[i] = f.getName() + " · " + Util.humanSize(f.length()) + tag;
+        }
+        new AlertDialog.Builder(ctx)
+                .setTitle(wantProj ? "选 OCR 投影器（*mmproj*.gguf）" : "选 OCR 识别权重")
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        File f = list.get(which);
+                        prefs.setStr(wantProj ? Prefs.K_OCR_MMPROJ : Prefs.K_OCR_MODEL, f.getAbsolutePath());
+                        // 绑了就把开关打开：否则路径有了、功能还是关的，用户会以为没生效
+                        prefs.setB(Prefs.K_OCR_ON, true);
+                        if (ocrOnCb != null) ocrOnCb.setChecked(true);
+                        refreshOcr();
+                        Toast.makeText(ctx, "已绑" + (wantProj ? " OCR 投影器：" : "识别权重：") + f.getName(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /**
+     * 试识别：先挑图（本机常见图片目录，按修改时间新的在前），再挑元素级提示，然后真跑一次。
+     * 结果原样弹出来，可以复制；跑失败就照实说原因（缺权重 / 缺投影器 / 超时 / 引擎报错）。
+     */
+    private void tryOcr() {
+        if (!OcrLocal.available(prefs)) {
+            new AlertDialog.Builder(ctx)
+                    .setTitle("识别槽位还没配好")
+                    .setMessage("现在状态：\n" + OcrLocal.status(prefs)
+                            + "\n\n需要「识别权重 + 它自己的投影器」两份都真在。"
+                            + "去「下载推荐」拉到底下 ⑨ 两条，或用本页「选识别权重 / 选 OCR 投影器」绑上已有文件。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        final java.util.List<File> imgs = ocrImages();
+        if (imgs.isEmpty()) {
+            Toast.makeText(ctx, "本机没找到图片：把 png/jpg 放到 Download 或 Pictures 再来", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[imgs.size()];
+        for (int i = 0; i < imgs.size(); i++) {
+            File f = imgs.get(i);
+            names[i] = f.getName() + " · " + Util.humanSize(f.length());
+        }
+        new AlertDialog.Builder(ctx)
+                .setTitle("选一张图做识别（最多列 20 张，新的在前）")
+                .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        final File img = imgs.get(which);
+                        // 再问一句「按哪种元素识别」：不同前缀等于不同任务，官方就是这么分的
+                        new AlertDialog.Builder(ctx)
+                                .setTitle("按哪种内容识别")
+                                .setItems(OcrLocal.PROMPT_NAMES, new android.content.DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(android.content.DialogInterface d2, int k) {
+                                        runOcrOnce(img, k);
+                                    }
+                                })
+                                .setNegativeButton("取消", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 跑一次识别：后台线程，跑完把结果（或真实失败原因）弹出来。 */
+    private void runOcrOnce(final File img, final int kind) {
+        Toast.makeText(ctx, "识别中：首次要加载 "
+                + Util.humanSize((OcrLocal.model(prefs) == null ? 0 : OcrLocal.model(prefs).length())
+                + (OcrLocal.mmproj(prefs) == null ? 0 : OcrLocal.mmproj(prefs).length()))
+                + " 权重，慢的话要一两分钟", Toast.LENGTH_LONG).show();
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final long t0 = System.currentTimeMillis();
+                final String out = OcrLocal.recognize(ctx, prefs, img.getAbsolutePath(), kind);
+                final String err = OcrLocal.lastError();
+                final long ms = System.currentTimeMillis() - t0;
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (ctx instanceof android.app.Activity
+                                && ((android.app.Activity) ctx).isFinishing()) return;
+                        String title = out.length() > 0
+                                ? "识别结果 · " + OcrLocal.PROMPT_NAMES[kind] + " · " + (ms / 1000) + "." + ((ms % 1000) / 100)
+                                + " 秒"
+                                : "识别没成功";
+                        String body = out.length() > 0 ? out
+                                : ("原因：" + (err.length() > 0 ? err : "模型没有输出")
+                                + "\n\n配置：" + OcrLocal.status(prefs));
+                        new AlertDialog.Builder(ctx)
+                                .setTitle(title)
+                                .setMessage(body + (out.length() > 0
+                                        ? "\n\n（" + img.getName() + " · " + ms + "ms · 已同时写进 debug_pipeline.txt）" : ""))
+                                .setPositiveButton("复制结果", new android.content.DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(android.content.DialogInterface d, int w) {
+                                        if (out.length() == 0) return;
+                                        try {
+                                            android.content.ClipboardManager cm =
+                                                    (android.content.ClipboardManager) ctx.getSystemService(
+                                                            Context.CLIPBOARD_SERVICE);
+                                            cm.setPrimaryClip(android.content.ClipData.newPlainText("OCR", out));
+                                            Toast.makeText(ctx, "已复制 " + out.length() + " 字", Toast.LENGTH_SHORT).show();
+                                        } catch (Throwable ignored) {
+                                        }
+                                    }
+                                })
+                                .setNegativeButton("关闭", null)
+                                .show();
+                    }
+                });
+            }
+        }, "ocr-test").start();
+    }
+
+    /** 本机常见目录里的图片，新的在前，最多 20 张（够用又不至于把弹窗撑爆）。 */
+    private java.util.List<File> ocrImages() {
+        java.util.List<File> out = new java.util.ArrayList<File>();
+        String[] dirs = {
+                "/storage/emulated/0/Pictures/Screenshots",
+                "/storage/emulated/0/Pictures",
+                "/storage/emulated/0/DCIM/Camera",
+                "/storage/emulated/0/DCIM/Screenshots",
+                "/storage/emulated/0/Download",
+                "/storage/emulated/0/Download/gguf",
+                "/storage/emulated/0/Documents"
+        };
+        for (String d : dirs) {
+            File dir = new File(d);
+            File[] fs = dir.listFiles();
+            if (fs == null) continue;
+            for (File f : fs) {
+                if (!f.isFile()) continue;
+                String n = f.getName().toLowerCase(java.util.Locale.US);
+                if (!(n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".bmp"))) continue;
+                if (f.length() > 30L * 1024 * 1024) continue;   // 30M 以上的大图先不列，解码会吃满内存
+                if (!out.contains(f)) out.add(f);
+            }
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<File>() {
+            public int compare(File a, File b) {
+                return Long.compare(b.lastModified(), a.lastModified());
+            }
+        });
+        if (out.size() > 20) return new java.util.ArrayList<File>(out.subList(0, 20));
+        return out;
     }
 }

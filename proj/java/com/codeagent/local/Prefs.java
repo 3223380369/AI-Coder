@@ -406,6 +406,43 @@ public class Prefs {
     /** 本地音乐生成的固定种子：-1 = 按描述自动（同描述同秒数得到同一首）。 */
     public static final String K_MUSIC_SEED = "music_seed";
 
+    // ------------------------------------------------ 文字识别（OCR，独立槽位）
+    /**
+     * OCR 主权重路径（PaddleOCR-VL 这一族，gguf 头 arch=paddleocr）。
+     * 留空 = 不启用识别槽位，走原来的「主模型 + 视觉投影器」看图链路。
+     *
+     * <p>为什么要单独一个槽位：OCR 权重是「专用识别模型」，它和对话模型的用法不一样——
+     * 不吃对话模板、提示词是一个固定前缀（{@code OCR:}），温度必须是 0。
+     * 以前这类权重只能当「对话模型」被绑到主模型槽，一加载就抢掉对话能力，
+     * 用户要在「能聊天」和「能识字」之间二选一。现在它有自己的位置，两者可以并存。</p>
+     */
+    public static final String K_OCR_MODEL = "ocr_model_path";
+    /** OCR 投影器路径（同一个仓库里的 *-mmproj.gguf，必须和上面那份成对，不能拿别的 mmproj 顶）。 */
+    public static final String K_OCR_MMPROJ = "ocr_mmproj_path";
+    /** 识别功能开关：关掉后识别按钮不出现、也不加载 OCR 权重。 */
+    public static final String K_OCR_ON = "ocr_on";
+    /** 单张图最多出多少 token：表格/公式比正文长，给得太小会被截在半句上。 */
+    public static final String K_OCR_MAXTOK = "ocr_max_tokens";
+
+    /** OCR 权重：绑定且文件真在才返回路径，否则空串。 */
+    public String ocrModel() {
+        return validFile(K_OCR_MODEL);
+    }
+
+    /** OCR 投影器：同样只认真实存在的文件。 */
+    public String ocrMmproj() {
+        return validFile(K_OCR_MMPROJ);
+    }
+
+    /** 路径型配置的通用校验：非空、去空白、文件真在。 */
+    private String validFile(String key) {
+        String p = str(key, "");
+        if (p == null) return "";
+        p = p.trim();
+        if (p.length() == 0) return "";
+        return new java.io.File(p).isFile() ? p : "";
+    }
+
     /**
      * 翻译专用模型路径：留空 = 翻译借用主模型（省内存、不用再装一份）。
      * 填了就只在「输入框点译」这条链路上用它，和主模型互不顶替 ——

@@ -26,9 +26,18 @@ public final class ModelDetect {
     public static final int EMB = 4;         // 向量 / 重排
     public static final int SD = 5;          // 出图扩散
     public static final int MUSIC = 6;       // 音乐生成
+    /**
+     * 专用 OCR 识别模型（PaddleOCR-VL 这一族：arch=paddleocr，没有对话模板，
+     * 提示词是固定前缀 {@code OCR:}，温度 0）。
+     * 以前这类权重只能落进 MAIN，绑上去就把对话能力换成识别能力；现在它有自己的槽。
+     */
+    public static final int OCR = 7;
+    /** OCR 专用投影器（同一个仓库的 *-mmproj.gguf，不能和主模型的视觉投影器混用）。 */
+    public static final int OCR_PROJ = 8;
 
     public static final String[] LABEL = {
-            "对话模型", "视觉投影器", "音频投影器", "语音转写", "向量模型", "出图模型", "音乐模型"
+            "对话模型", "视觉投影器", "音频投影器", "语音转写", "向量模型", "出图模型", "音乐模型",
+            "识别模型（OCR）", "OCR 投影器"
     };
 
     /** 识别结果：槽位 + 中文名 + 判定依据（给界面写人话用）。 */
@@ -93,13 +102,21 @@ public final class ModelDetect {
         int byName = -1;
         String whyName = "";
         if (n.contains("mmproj")) {
-            if (n.contains("omni") || n.contains("audio")) {
+            if (looksOcr(n)) {
+                // OCR 的投影器和主模型的视觉投影器长得一样（都叫 mmproj-*.gguf、arch 都是 clip 系），
+                // 靠文件名里的族名分开：PaddleOCR 的投影器挂到主模型上是不工作的。
+                byName = OCR_PROJ;
+                whyName = "名字带 mmproj + OCR 族名，是 OCR 专用投影器";
+            } else if (n.contains("omni") || n.contains("audio")) {
                 byName = AUDIO_PROJ;
                 whyName = "名字带 mmproj + audio/omni，是音频投影器";
             } else {
                 byName = VISION;
                 whyName = "名字带 mmproj，是视觉投影器";
             }
+        } else if (looksOcr(n)) {
+            byName = OCR;
+            whyName = "名字是专用 OCR 识别模型（PaddleOCR-VL / DotsOCR / LightOnOCR 一族）";
         } else if (has(n, "stable-audio", "stable_audio", "musicgen", "ace-step", "acestep", "yue2",
                 "music3", "minimax-music", "minimax_music", "heartmula") || n.startsWith("music-")) {
             byName = MUSIC;
@@ -130,7 +147,13 @@ public final class ModelDetect {
         String whyHead = "";
         if (hd != null && hd.read) {
             String a = arch.toLowerCase(Locale.US);
-            if (a.contains("whisper")) {
+            if (a.contains("paddleocr") || a.contains("dotsocr") || a.contains("dots_ocr")
+                    || a.contains("deepseek2ocr") || a.contains("lightonocr")) {
+                // 这条比文件名硬：OCR 权重的 arch 就叫 paddleocr，改不了名。
+                // 用户把它重命名成 xxx-q4.gguf 也一样认得出来。
+                byHead = OCR;
+                whyHead = "gguf 头 arch=" + arch + "（专用 OCR 识别模型）";
+            } else if (a.contains("whisper")) {
                 byHead = ASR;
                 whyHead = "gguf 头 arch=" + arch + "（转写模型）";
             } else if (a.contains("clip") || a.contains("siglip")) {
@@ -152,8 +175,8 @@ public final class ModelDetect {
 
         // ---- ③ 合成结论：头 > 名字 > 默认 ----
         if (byHead >= 0) {
-            // mmproj 这一类别名很明确，头判成别的也不会是对话模型，按名字纠正
-            if (byName == VISION || byName == AUDIO_PROJ) {
+            // mmproj / OCR 投影器这一类别名很明确，头判成别的也不会是对话模型，按名字纠正
+            if (byName == VISION || byName == AUDIO_PROJ || byName == OCR_PROJ) {
                 return new Info(byName, whyName, tpl, arch);
             }
             return new Info(byHead, whyHead, tpl, arch);
@@ -178,6 +201,25 @@ public final class ModelDetect {
     /** 这个文件能不能设成对话主模型（投影器/转写/出图/音乐/向量都不行）。 */
     public static boolean canChat(File f) {
         return identify(f).chat;
+    }
+
+    /**
+     * 文件名里有没有 OCR 族名：PaddleOCR-VL / PaddleOCR / PP-OCR / DotsOCR / LightOnOCR / DeepSeek-OCR。
+     * 只看名字，不碰文件；给槽位绑定和「本机有哪些文件能当识别模型」两处共用一份词表。
+     */
+    static boolean looksOcr(String n) {
+        if (n == null) return false;
+        String s = n.toLowerCase(Locale.US);
+        return s.contains("paddleocr") || s.contains("paddle-ocr") || s.contains("paddle_ocr")
+                || s.contains("ppocr") || s.contains("pp-ocr")
+                || s.contains("dots.ocr") || s.contains("dots-ocr") || s.contains("dots_ocr")
+                || s.contains("dotsocr")
+                || s.contains("lighton") || s.contains("deepseek2ocr") || s.contains("deepseek-ocr");
+    }
+
+    /** 这个槽位属不属于 OCR 系（识别模型本体或它的投影器）。 */
+    public static boolean isOcrSlot(int slot) {
+        return slot == OCR || slot == OCR_PROJ;
     }
 
     /**
