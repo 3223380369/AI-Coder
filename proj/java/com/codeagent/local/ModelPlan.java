@@ -66,7 +66,10 @@ public final class ModelPlan {
         if (n.endsWith(".bin")) return K_ASR;
         if (n.contains("bge") || n.contains("embedding") || n.contains("embed")) return K_EMB;
         if (n.contains("stable-diffusion") || n.contains("sdxl") || n.startsWith("sd-")) return K_SD;
-        if (n.contains("stable-audio") || n.contains("musicgen")) return K_MUSIC;
+        if (n.contains("stable-audio") || n.contains("stable_audio") || n.contains("musicgen")
+                || n.contains("acestep") || n.contains("ace-step")
+                || n.contains("yue2") || n.contains("music3")
+                || n.contains("minimax-music") || n.contains("heartmula")) return K_MUSIC;
         if (n.contains("minicpm") || n.contains("qwen3.5-2b")) return K_SUB;
         return K_MAIN;
     }

@@ -138,7 +138,7 @@ public class SettingsImagePage {
         body.addView(ui.hint(boundMusic != null
                 ? ("本机已经找到音乐模型 " + boundMusic.getName() + "（" + (boundMusic.length() / (1024 * 1024))
                    + " MB）：勾上下面这个开关后，一句「生成一段音乐」会优先让它真跑（按文件名认家族，"
-                   + "stable-audio 走扩散、musicgen 走自回归），产出 wav 落进 Music/AI码匠；"
+                   + "认不出就交给引擎读 GGUF 内嵌 spec），产出 wav 落进 Music/AI码匠；"
                    + "只有模型加载失败或显存不够时才退回规则合成兜底。")
                 : "本机目前没有可用的音乐模型：这条路不联网、不下模型、不占显存，"
                    + "按描述里的情绪、曲风、快慢选调式与和弦走向，现场合成 wav 存进工作区，任何机型都能跑。"
@@ -156,22 +156,24 @@ public class SettingsImagePage {
         musicTestOut = ui.hint("还没试过。点上面的按钮会真的合成一段 8 秒音乐并存进工作区。");
         body.addView(musicTestOut);
 
-        body.addView(ui.groupLabel("音乐（手机本地真模型 · MusicGen / Stable Audio 3）"));
+        body.addView(ui.groupLabel("音乐（手机本地真模型 · Stable Audio 3 / ACE-Step / YuE2 / MiniMax-Music3）"));
         body.addView(ui.hint("装了模型就用真模型作曲，不联网、不要电脑：\n"
-                + "· MusicGen Small（0.4B）：32kHz 单声道，单段最长 30 秒；\n"
-                + "· Stable Audio 3 Small Music（0.45B 扩散）：44.1kHz 立体声，单段最长 120 秒。\n"
-                + "引擎自己按文件名认家族（名字带 stable-audio 就走扩散，否则当 musicgen）。"
-                + "路径留空时：要 30 秒以内挑 musicgen（快），超过 30 秒自动换 stable-audio（够长）。"
+                + "· Stable Audio 3 Small Music（0.45B 扩散）：44.1kHz 立体声，单段最长 120 秒，本机实测 8 秒曲约 28 秒出；\n"
+                + "· MusicGen Small（0.4B 自回归）：32kHz 单声道，单段最长 30 秒；\n"
+                + "· ACE-Step 1.5 / YuE2 / MiniMax-Music3 / HeartMuLa：引擎同样带这四族后端，"
+                + "但手机内存跑不动完整权重（最小也要 5.7G 起），实际能不能用看机型。\n"
+                + "家族是按文件名认的，认不出来就交给引擎读 GGUF 里内嵌的 model spec，不再硬当 MusicGen 去加载。"
+                + "路径留空时：要 30 秒以内挑 MusicGen（快），超过 30 秒挑其余能跑长曲的家族。"
                 + "没装模型时才退回上面的规则合成。引擎随安装包进（libaudiocppcli.so），"
                 + "把 .gguf 放进下面提示的目录，或直接填绝对路径。"));
-        musicLocalModelEt = ui.fieldGroup(body, "模型文件绝对路径（.gguf；留空则自动在 models/music 里找 musicgen / stable-audio）",
+        musicLocalModelEt = ui.fieldGroup(body, "模型文件绝对路径（.gguf；留空则自动在 models/music 里找音乐模型）",
                 prefs.str(Prefs.K_MUSIC_LOCAL_MODEL, ""),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         musicLocalThreadsEt = ui.fieldGroup(body, "线程数（0＝由引擎按机器自己定）",
                 String.valueOf(prefs.i(Prefs.K_MUSIC_LOCAL_THREADS, 0)), InputType.TYPE_CLASS_NUMBER);
         musicLocalBackendEt = ui.fieldGroup(body, "后端（默认 cpu；填 cpu 最稳）",
                 prefs.str(Prefs.K_MUSIC_LOCAL_BACKEND, "cpu"), InputType.TYPE_CLASS_TEXT);
-        musicLocalStepsEt = ui.fieldGroup(body, "扩散步数（只对 Stable Audio 生效；越小越快，默认 8）",
+        musicLocalStepsEt = ui.fieldGroup(body, "扩散步数（只对 Stable Audio 3 与 ACE-Step 生效；越小越快，默认 8）",
                 String.valueOf(prefs.i(Prefs.K_MUSIC_LOCAL_STEPS, 8)), InputType.TYPE_CLASS_NUMBER);
         musicLocalTimeoutEt = ui.fieldGroup(body, "单段超时秒数（0＝不限，按机器慢慢跑）",
                 String.valueOf(prefs.i(Prefs.K_MUSIC_LOCAL_TIMEOUT, 0)), InputType.TYPE_CLASS_NUMBER);

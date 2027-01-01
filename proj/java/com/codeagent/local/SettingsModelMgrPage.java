@@ -1123,7 +1123,7 @@ public class SettingsModelMgrPage {
                 "出图模型（stable-diffusion / SDXL / Z-Image 主干）",
                 "出图文本编码器（Z-Image 用 Qwen3-4B）",
                 "出图 VAE（Z-Image 的 ae.safetensors）",
-                "音乐模型（stable-audio / musicgen）",
+                "音乐模型（Stable Audio 3 / MusicGen / ACE-Step / YuE2 / MiniMax-Music3 / HeartMuLa）",
                 "子模型 · 读页 reader",
                 "子模型 · 写码 coder",
                 "子模型 · 看图 vision",

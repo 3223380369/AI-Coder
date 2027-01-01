@@ -55,16 +55,74 @@ public class MusicLocal {
         }
     }
 
-    /** 按文件名认家族：musicgen 走自回归 LM；stable-audio-3 走 8 步扩散。 */
+    // ---- 引擎里注册的家族名（这些字符串是从 libaudiocppcli.so 里搜出来的，不是编的）----
+    public static final String FAM_STABLE_AUDIO = "stable_audio";
+    public static final String FAM_MUSICGEN     = "musicgen";
+    public static final String FAM_ACESTEP      = "acestep";
+    public static final String FAM_YUE2         = "yue2";
+    public static final String FAM_MUSIC3       = "music3";
+    public static final String FAM_HEARTMULA    = "heartmula";
+    /** 认不出属于哪一族。这种不传 --family，改传 --model-spec-override embedded 让引擎自己认。 */
+    public static final String FAM_AUTO         = "auto";
+
+    /**
+     * 按文件名认家族。
+     *
+     * <p>以前这里只有两个分支：名字里带 stable-audio 就 stable_audio，其余一律 musicgen。
+     * 后果是把 ACE-Step / YuE2 / MiniMax-Music3 / HeartMuLa 的权重全当 MusicGen 去加载，
+     * 引擎必然报错，用户于是只能一直用同一个模型——「音乐换不了」的病根在这，不在模型本身。
+     * 现在按引擎真正注册的家族分，认不出来就明确标 auto，绝不硬塞一个名字。</p>
+     */
     public static String familyOf(File f) {
         String n = f == null ? "" : f.getName().toLowerCase(Locale.US);
-        if (n.contains("stable-audio") || n.contains("stable_audio") || n.startsWith("sa3")) return "stable_audio";
-        return "musicgen";
+        if (n.contains("stable-audio") || n.contains("stable_audio") || n.startsWith("sa3")) return FAM_STABLE_AUDIO;
+        if (n.contains("musicgen")) return FAM_MUSICGEN;
+        if (n.contains("acestep") || n.contains("ace-step") || n.contains("ace_step")
+                || n.contains("ace-music") || n.contains("ace_music")) return FAM_ACESTEP;
+        if (n.contains("yue2") || n.contains("yue-2") || n.contains("yue_2")) return FAM_YUE2;
+        if (n.contains("music3") || n.contains("minimax-music") || n.contains("minimax_music")) return FAM_MUSIC3;
+        if (n.contains("heartmula") || n.contains("heart-mula")) return FAM_HEARTMULA;
+        return FAM_AUTO;
     }
 
-    /** 这个家族的单段上限。 */
+    /** 这个名字像不像音乐权重（自动挑模型用，和 familyOf 用同一套词表，避免两处判定不一致）。 */
+    public static boolean isMusicName(String name) {
+        String n = name == null ? "" : name.toLowerCase(Locale.US);
+        if (!n.endsWith(".gguf")) return false;
+        return n.contains("stable-audio") || n.contains("stable_audio") || n.startsWith("sa3")
+                || n.contains("musicgen")
+                || n.contains("acestep") || n.contains("ace-step") || n.contains("ace_step")
+                || n.contains("ace-music") || n.contains("ace_music")
+                || n.contains("yue2") || n.contains("yue-2") || n.contains("yue_2")
+                || n.contains("music3") || n.contains("minimax-music") || n.contains("minimax_music")
+                || n.contains("heartmula") || n.contains("heart-mula");
+    }
+
+    /** 回执里写真实引擎名，别笼统写一句 audio.cpp 糊过去。 */
+    public static String engineName(String family) {
+        if (FAM_STABLE_AUDIO.equals(family)) return "stable-audio-3";
+        if (FAM_MUSICGEN.equals(family)) return "musicgen";
+        if (FAM_ACESTEP.equals(family)) return "ACE-Step 1.5";
+        if (FAM_YUE2.equals(family)) return "YuE2";
+        if (FAM_MUSIC3.equals(family)) return "MiniMax-Music3";
+        if (FAM_HEARTMULA.equals(family)) return "HeartMuLa";
+        return "引擎按 GGUF 内嵌 spec 自识别";
+    }
+
+    /** 走扩散、吃 --num-inference-steps 的家族；自回归那几族传这个参数没有意义。 */
+    public static boolean isDiffusion(String family) {
+        return FAM_STABLE_AUDIO.equals(family) || FAM_ACESTEP.equals(family);
+    }
+
+    /**
+     * 这个家族的单段上限（秒）。
+     * musicgen 受 EnCodec 50fps 限制是 30 秒硬上限；其余按实现给 120 秒。
+     * auto 也按 120 放行——引擎自己会按模型能力裁，回执里的秒数是按 wav 头算的真实值，
+     * 所以放宽不会变成说假话（真被裁短了，回执写的就是裁短后的长度）。
+     */
     public static int maxSeconds(String family) {
-        return "stable_audio".equals(family) ? MAX_SECONDS_SA3 : MAX_SECONDS;
+        if (FAM_MUSICGEN.equals(family)) return MAX_SECONDS;
+        return MAX_SECONDS_SA3;
     }
 
     public static File binary() {
@@ -101,7 +159,7 @@ public class MusicLocal {
             for (File f : listModels(d)) {
                 if (anyHit == null) anyHit = f;
                 String fam = familyOf(f);
-                boolean longOk = "stable_audio".equals(fam);
+                boolean longOk = !FAM_MUSICGEN.equals(fam);
                 if (wantSeconds > MAX_SECONDS ? longOk : !longOk) {
                     if (want == null || f.length() < want.length()) want = f;
                 }
@@ -121,11 +179,7 @@ public class MusicLocal {
                 out.addAll(listModels(f));
                 continue;
             }
-            String n = f.getName().toLowerCase(Locale.US);
-            if (!n.endsWith(".gguf")) continue;
-            boolean music = n.contains("musicgen") || n.contains("stable-audio") || n.contains("stable_audio")
-                    || n.startsWith("sa3");
-            if (music) out.add(f);
+            if (isMusicName(f.getName())) out.add(f);
         }
         return out;
     }
@@ -141,11 +195,7 @@ public class MusicLocal {
                 if (sub != null) return sub;
                 continue;
             }
-            String n = f.getName().toLowerCase(Locale.US);
-            if (!n.endsWith(".gguf")) continue;
-            boolean music = n.contains("musicgen") || n.contains("stable-audio") || n.contains("stable_audio")
-                    || n.startsWith("sa3");
-            if (!music) continue;
+            if (!isMusicName(f.getName())) continue;
             if (best == null || f.length() > best.length()) best = f;
         }
         return best;
@@ -164,8 +214,8 @@ public class MusicLocal {
         if (model(p) == null) {
             String miss = pathMiss(p);
             if (miss.length() > 0) return miss;
-            return "还没有音乐模型文件：把 musicgen 或 stable-audio-3 的 .gguf 放进手机 models/music 目录，"
-                    + "或在设置里填绝对路径";
+            return "还没有音乐模型文件：把 stable-audio-3 / ACE-Step / YuE2 / MiniMax-Music3 / HeartMuLa "
+                    + "其中任意一份 .gguf 放进手机 models/music 目录，或在设置里填绝对路径";
         }
         return "";
     }
@@ -197,7 +247,7 @@ public class MusicLocal {
             return r;
         }
         String fam = familyOf(m);
-        r.engine = "audio.cpp · " + ("stable_audio".equals(fam) ? "stable-audio-3" : "musicgen");
+        r.engine = "audio.cpp · " + engineName(fam);
         int maxSec = maxSeconds(fam);
         int sec = seconds <= 0 ? 10 : Math.min(maxSec, Math.max(1, seconds));
         int threads = Math.max(0, p.i(Prefs.K_MUSIC_LOCAL_THREADS, 0));
@@ -216,8 +266,16 @@ public class MusicLocal {
         cmd.add(bin.getAbsolutePath());
         cmd.add("--task");
         cmd.add("gen");
-        cmd.add("--family");
-        cmd.add(fam);
+        // 认得出家族就显式告诉引擎；认不出就不猜，改让引擎读 GGUF 里内嵌的 model spec。
+        // 以前不管什么模型都塞一个 --family musicgen，等于硬把 ACE-Step / YuE2 的权重当 MusicGen 读，
+        // 引擎报错后用户只会看到「生成失败」，还以为是没有别的音乐模型可用。
+        if (FAM_AUTO.equals(fam)) {
+            cmd.add("--model-spec-override");
+            cmd.add("embedded");
+        } else {
+            cmd.add("--family");
+            cmd.add(fam);
+        }
         cmd.add("--model");
         cmd.add(m.getAbsolutePath());
         cmd.add("--backend");
@@ -226,7 +284,7 @@ public class MusicLocal {
             cmd.add("--threads");
             cmd.add(String.valueOf(threads));
         }
-        if ("stable_audio".equals(fam)) {
+        if (isDiffusion(fam)) {
             int steps = p.i(Prefs.K_MUSIC_LOCAL_STEPS, 8);
             if (steps < 1) steps = 8;
             cmd.add("--num-inference-steps");

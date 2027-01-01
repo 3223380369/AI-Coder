@@ -208,7 +208,10 @@ public final class Util {
         String lower = (pathOrName == null ? "" : pathOrName).toLowerCase(java.util.Locale.ROOT);
         if (lower.isEmpty()) return null;
         if (lower.contains("stable-audio") || lower.contains("stable_audio") || lower.contains("musicgen")
-                || lower.contains("ace-step") || lower.startsWith("music-")) {
+                || lower.contains("ace-step") || lower.contains("acestep")
+                || lower.contains("yue2") || lower.contains("music3")
+                || lower.contains("minimax-music") || lower.contains("minimax_music")
+                || lower.contains("heartmula") || lower.startsWith("music-")) {
             return "music_local_model";
         }
         if (lower.contains("stable-diffusion") || lower.startsWith("sd-") || lower.contains("sdxl")

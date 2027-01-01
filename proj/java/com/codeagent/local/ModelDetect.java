@@ -100,7 +100,8 @@ public final class ModelDetect {
                 byName = VISION;
                 whyName = "名字带 mmproj，是视觉投影器";
             }
-        } else if (has(n, "stable-audio", "stable_audio", "musicgen", "ace-step") || n.startsWith("music-")) {
+        } else if (has(n, "stable-audio", "stable_audio", "musicgen", "ace-step", "acestep", "yue2",
+                "music3", "minimax-music", "minimax_music", "heartmula") || n.startsWith("music-")) {
             byName = MUSIC;
             whyName = "名字是音乐生成模型";
         } else if (has(n, "stable-diffusion", "sdxl", "flux", "z-image", "zimage", "vae")
