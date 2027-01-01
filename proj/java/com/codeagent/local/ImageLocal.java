@@ -186,12 +186,16 @@ public class ImageLocal {
                 {"汽车", "car"}, {"摩托车", "motorcycle"}, {"火车", "train"}, {"飞机", "airplane"},
                 {"咖啡杯", "coffee cup"}, {"一本书", "a book"}, {"花束", "bouquet"},
                 {"苹果", "apple"}, {"红苹果", "red apple"}, {"蛋糕", "cake"}, {"面包", "bread"},
-                {"生成", ""}, {"帮我", ""}, {"给我", ""}, {"画一只", ""}, {"画一", ""}, {"画个", ""},
+                {"生成", ""}, {"帮我", ""}, {"给我", ""}, {"画一只", ""}, {"画一张", ""},
+                {"画一幅", ""}, {"画一", ""}, {"画个", ""}, {"生成一张", ""}, {"生成图片", ""},
                 {"绘制", ""}, {"一张", ""}, {"一幅", ""}, {"一个", ""}, {"一只", ""}, {"图片", ""},
                 {"照片", ""}, {"图像", ""}, {"的", " "}, {"请", ""}, {"想要", ""}, {"来", ""},
                 {"看看", ""}, {"在", " "}, {"上", " "}, {"里", " "}, {"着", " "}, {"了", " "},
                 // 单字兜底：留着会变成丢词提示里那些莫名其妙的「只」「坐」
-                {"只", " "}, {"坐", "sitting"}, {"站", "standing"}, {"躺", "lying"}
+                {"只", " "}, {"坐", "sitting"}, {"站", "standing"}, {"躺", "lying"},
+                // 量词：2027-01-01「画一张图片：海边落日，一只小船」实测，「一」被「画一」吃掉后
+                // 剩个「张」，丢词提示就报「张」没英文对照，纯属噪声。量词没有画面含义，直接吃掉。
+                {"张", " "}, {"幅", " "}, {"条", " "}, {"件", " "}, {"座", " "}, {"片", " "}
         };
         String low = s.toLowerCase(Locale.US);
         // 分两遍：先把两字以上的词换掉，再换单字。
@@ -323,8 +327,37 @@ public class ImageLocal {
         return (long) totalRamGbExact();
     }
 
+    /**
+     * 当前正在跑的扩散进程。
+     *
+     * <p>为什么要留一个静态引用：出图是提示词外面直通的（不走模型那套取消机制），
+     * 2027-01-01 实测点界面上的「停止」之后，libsdcli.so 还在满 CPU 跑，
+     * 用户干等十几分钟没法中断。停止必须真的能把这个子进程杀掉。</p>
+     */
+    private static volatile Process current;
+
+    /** 上一轮是不是被用户点「停止」掐掉的。用来说明回执，别把它报成引擎故障。 */
+    private static volatile boolean cancelled;
+
+    /** 现在有没有在跑扩散（界面判断要不要提示「已停止」用）。 */
+    public static boolean isRunning() {
+        return current != null;
+    }
+
+    /** 停掉正在跑的出图进程（没有在跑就什么都不做）。 */
+    public static void cancel() {
+        Process p = current;
+        if (p == null) return;
+        cancelled = true;
+        try {
+            p.destroyForcibly();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static ImageGen.Result generate(Workspace ws, Prefs p, String prompt) {
         ImageGen.Result r = new ImageGen.Result();
+        cancelled = false;
         r.via = "local";
         File bin = binary();
         if (bin == null) {
@@ -448,6 +481,7 @@ public class ImageLocal {
             pb.environment().put("LD_LIBRARY_PATH",
                     new File(bin.getAbsolutePath()).getParent());
             proc = pb.start();
+            current = proc;
             try {
                 proc.getOutputStream().close();
             } catch (Throwable ignored) {
@@ -495,7 +529,11 @@ public class ImageLocal {
             }
             if (code != 0) {
                 out.delete();
-                r.error = "本地引擎退出码 " + code + "。输出：\n" + lastLines(tail, 12);
+                // 被用户点「停止」杀掉时退出码是 137（SIGKILL），不是引擎自己崩了：
+                // 这两种情况要分开说，否则回执会写成「本地引擎退出码 137」，让人以为出图坏了。
+                r.error = cancelled
+                        ? "已按你的要求停止：扩散引擎被终止，这一轮没有产出图片（点一次重新发送就会重新跑）。"
+                        : "本地引擎退出码 " + code + "。输出：\n" + lastLines(tail, 12);
                 return r;
             }
             if (!out.isFile() || out.length() < 1024) {
@@ -524,6 +562,10 @@ public class ImageLocal {
             out.delete();
             r.error = "本地出图失败：" + e;
             return r;
+        } finally {
+            // 正常结束、超时被杀、或用户点了停止，都要把引用放掉：
+            // 留着旧句柄，下一次「停止」就会去杀一个已经不在的进程。
+            current = null;
         }
     }
 

@@ -33,6 +33,19 @@ public class Agent {
         /** 这一条真正送到模型里的文本（含本轮注入、已按预算截断）。下一轮重渲染时优先用它，
          *  这样提示词逐字节可复现，token 级前缀缓存才有得接。 */
         public String prompt;
+        /**
+         * 这条是程序写给模型的内部指令（不是给用户看的内容）。
+         *
+         * <p>为什么要单独标出来：2027-01-01 实测，出图/音乐/写文件这类「直通」会把两条消息塞进历史，
+         * 一条是真回执，一条是「【本轮音乐已经真实生成过】…不要另外编」这种指令。到了下一轮，
+         * 0.8B 模型把那条指令当成正文原样复读，界面上出现「已生成音乐：music-xxx.wav … 说明：这是真的
+         * 生成了文件，文件名和体积照抄即可，不要另外编」——用户看到的是写给我们自己的话。</p>
+         *
+         * <p>规则：内部指令只在它属于的那一轮里有效，跨轮拼提示词时一律剔除；落盘也不写。</p>
+         */
+        public boolean internal;
+        /** 这条内部指令属于第几轮（第 1 轮就是 1）。跨轮判据用这个，不靠内容猜。 */
+        public int turn;
 
         public Msg(String role, String text) {
             this.role = role;
@@ -121,6 +134,21 @@ public class Agent {
      * 所以材料先存下来：模型没引用、或答成否定/没检索到时，把原文直接摆给用户，不让它把答案搞没。
      */
     private String kbQuote = "";
+
+    /**
+     * 当前是第几轮（第一轮 = 1，每发一条用户消息加一）。
+     * 只用来判断「内部指令是不是这一轮注入的」：同一轮里工具循环要看得到它，
+     * 跨轮就必须丢掉，否则小模型会把上一轮的指令当成正文复读给用户（2027-01-01 实测）。
+     */
+    private int turnNo = 0;
+
+    /** 记一条只给模型看的内部指令：带轮次，跨轮自动失效，不落盘。 */
+    private void addInternal(String text) {
+        Msg m = new Msg("tool", text);
+        m.internal = true;
+        m.turn = turnNo;
+        history.add(m);
+    }
 
     private volatile Listener listener;
     private volatile boolean busy = false;
@@ -284,6 +312,9 @@ public class Agent {
             // 旧版本会话文件里可能还留着系统注入的拦截/回执块，载入时一并净化，
             // 否则重启后模型又会照着这些字眼编。
             if ("assistant".equals(role)) txt = stripSystemBlocks(txt);
+            // 旧会话里存过「【本轮…已经真实生成过】…不要另外编」这类内部指令（新版本已经不落盘）。
+            // 直接丢掉：它只对当年那一轮有意义，留下来只会被小模型当正文复读。
+            if ("tool".equals(role) && isInternalText(txt)) continue;
             history.add(new Msg(role, txt));
             Msg added = history.get(history.size() - 1);
             added.ts = o.optLong("ts", 0);
@@ -293,6 +324,8 @@ public class Agent {
     public JSONArray dump() {
         JSONArray arr = new JSONArray();
         for (Msg m : history) {
+            // 内部指令是写给模型看的，落盘只会让下次启动又读回来当正文，直接不写。
+            if (m.internal) continue;
             JSONObject o = new JSONObject();
             try {
                 o.put("role", m.role);
@@ -308,6 +341,10 @@ public class Agent {
 
     public void stop() {
         stopRequested = true;
+        // 出图是提示词外面直通的，它压根不走 engine.cancel()：2027-01-01 实测点「停止」之后
+        // libsdcli.so 还满 CPU 跑着，用户没法中断。这里把扩散子进程一起杀掉。
+        ImageLocal.cancel();
+        MusicLocal.cancel();
         try {
             engine.cancel();
         } catch (Throwable ignored) {
@@ -342,6 +379,7 @@ public class Agent {
         // 短句/闲聊判定：这一轮禁止调工具。小模型最容易在这类句子上犯病——
         // 把「再说一句」「继续」当成联网研究任务，工具循环跑满六步后既没答案也没输出。
         noToolsThisTurn = isChitChat(userText);
+        turnNo++;
         kbQuote = "";
         runDoneThisTurn = false;
         runReceipt = "";
@@ -692,8 +730,8 @@ public class Agent {
         // 上一轮的材料编号到这轮已经失效：不清理的话模型会拿旧编号当新证据继续引用，
         // 答出的是上一轮（甚至过期的）结论。
         if (!evidence.isEmpty()) {
-            history.add(new Msg("tool", "【材料已过期】上一条检索材料属于上一轮问题，编号一律作废，不要引用；"
-                    + "本轮若需要事实，请重新 <<RESEARCH: 新的问题>>。"));
+            addInternal("【材料已过期】上一条检索材料属于上一轮问题，编号一律作废，不要引用；"
+                    + "本轮若需要事实，请重新 <<RESEARCH: 新的问题>>。");
         }
         evidence.clear();
         // 注意：lastResearch* 故意不清空——同一问题跨轮再问时直接复用同一批材料，
@@ -816,12 +854,12 @@ public class Agent {
             String r = new ToolMusicGen().run(tc, s, null);
             if (r == null || r.trim().length() == 0) return;
             history.add(new Msg("tool", r));
-            history.add(new Msg("tool", "【本轮音乐已经真实生成过】上面那条是引擎回执，里面的文件名、"
+            addInternal("【本轮音乐已经真实生成过】上面那条是引擎回执，里面的文件名、"
                     + "时长、体积、另存路径、走的是哪条路（本地模型 / 规则合成）都是真的。你只需照实转述这些，"
                     + "并且必须明确写出「已另存到 …」那一行里的路径（例如 Music/AI码匠/xxx.wav），"
                     + "让用户知道去手机哪个文件夹找。禁止再说用了 music21、numpy、采样、ACE Music 或回执里没出现的任何实现，"
                     + "也禁止另外编一个 wav 文件名或大小。不要写 ```wav 代码块，也不要写「已保存」卡片行；"
-                    + "工作区里的产物文件由界面自己列，你只用文字说清文件名（照抄回执）、时长和走的哪条路。"));
+                    + "工作区里的产物文件由界面自己列，你只用文字说清文件名（照抄回执）、时长和走的哪条路。");
             App.append("debug_pipeline.txt", "[音乐直通] 已预执行 MUSIC，" + r.length() + " 字回执");
             preRan.add("MUSIC");
             rememberArtifact(r);
@@ -860,12 +898,12 @@ public class Agent {
             String r = new ToolImageGen().run(tc, s, null);
             if (r == null || r.trim().length() == 0) return;
             history.add(new Msg("tool", r));
-            history.add(new Msg("tool", "【本轮图片已经真实生成过】上面那条是引擎回执：文件名、体积、"
+            addInternal("【本轮图片已经真实生成过】上面那条是引擎回执：文件名、体积、"
                     + "走的是本地扩散还是在线通道、另存到相册的路径，全都是真的。"
                     + "你只需照实转述这些，并且必须把「另存到相册/文件管理器可见的位置」那一行里的路径写出来"
                     + "（例如 Pictures/AI码匠/xxx.png），让人知道去哪里找；"
                     + "禁止说「我来为您生成」这种还没做的话，"
-                    + "禁止编造回执里没有的文件名、尺寸或实现方式，也不要再调用一次生成工具。"));
+                    + "禁止编造回执里没有的文件名、尺寸或实现方式，也不要再调用一次生成工具。");
             App.append("debug_pipeline.txt", "[出图直通] 已预执行 IMAGE，" + r.length() + " 字回执");
             preRan.add("IMAGE");
             rememberArtifact(r);
@@ -924,10 +962,10 @@ public class Agent {
             if (l != null) l.onNote("📄 已真写进工作区：" + finalName + "（" + body.length() + " 字符）");
             history.add(new Msg("tool", "[工具结果 · WRITE " + finalName + "]\n已保存成功，共 "
                     + body.length() + " 字符，文件在工作区根目录。"));
-            history.add(new Msg("tool", "【本轮文件已经真实写过】上面那条是写盘回执，文件名和字符数都是真的。"
+            addInternal("【本轮文件已经真实写过】上面那条是写盘回执，文件名和字符数都是真的。"
                     + "你只需照实转述：写进了哪个文件、多少字、内容是什么。"
                     + "禁止再说「我来写」「确认文件已存在」这种还没做/没意义的流程话，"
-                    + "禁止另外编一个文件名，也不要再发一次 WRITE。"));
+                    + "禁止另外编一个文件名，也不要再发一次 WRITE。");
             App.append("debug_pipeline.txt", "[写文件直通] 已预写 " + finalName + "，" + body.length() + " 字符");
         } catch (Throwable t) {
             App.append("debug_pipeline.txt", "[写文件直通失败] " + t);
@@ -960,8 +998,8 @@ public class Agent {
             if (!prefs.allowWrite()) {
                 Listener l0 = listener;
                 if (l0 != null) l0.onNote("⛔ 允许动文件关着，代码没法真跑");
-                history.add(new Msg("tool", "【本轮没有真跑】允许 AI 动文件 这个开关是关的，代码没执行。"
-                        + "照实告诉用户去设置里打开它再试，不许说已经跑过、也不许编输出。"));
+                addInternal("【本轮没有真跑】允许 AI 动文件 这个开关是关的，代码没执行。"
+                        + "照实告诉用户去设置里打开它再试，不许说已经跑过、也不许编输出。");
                 return;
             }
             StringBuilder out = new StringBuilder();
@@ -978,9 +1016,9 @@ public class Agent {
             // 回执块由程序追加进最终答案（带哨兵），这样护栏认它是真回执，不再误标成模型编的
             runReceipt = "\u2063⚙ 实际执行（不是模型猜的）\n```\n" + out.toString().trim() + "\n```";
             history.add(new Msg("tool", "[工具结果 · RUN " + names + "]\n" + out.toString().trim()));
-            history.add(new Msg("tool", "【本轮代码已经真实运行过】上面那条是真跑回执，输出是机器给的。"
+            addInternal("【本轮代码已经真实运行过】上面那条是真跑回执，输出是机器给的。"
                     + "只照实转述：跑了哪个文件、成功还是失败、真实输出是什么。"
-                    + "禁止再说「我来运行」，也不要自己编输出数字。"));
+                    + "禁止再说「我来运行」，也不要自己编输出数字。");
             App.append("debug_pipeline.txt", "[运行直通] 已真跑 " + names + "\n" + out);
         } catch (Throwable t) {
             App.append("debug_pipeline.txt", "[运行直通失败] " + t);
@@ -1021,6 +1059,25 @@ public class Agent {
      * 答案开头是一整段「回答要求：先说结论…禁止自己重算：不要写「×汇率÷31.1」…金价必须说清…」。
      * 这些字只该出现在提示词里，落在答案里等于把内部脚手架摊给用户看，整段删掉。
      */
+    /** 程序注入给模型看的内部指令前缀（这些段落永远不该出现在用户看到的答案里）。 */
+    private static final String[] INTERNAL_MARKS = {
+            "【本轮音乐已经真实生成过】", "【本轮图片已经真实生成过】", "【本轮文件已经真实写过】",
+            "【本轮代码已经真实运行过】", "【本轮没有真跑】", "【本轮禁止工具】", "【材料已过期】",
+            "【步数用尽】", "【重试】", "【不要复述材料】", "【不要输出指令】", "【命令被截断】",
+            "【格式错误】", "【引用校验未通过】", "【必须联网核对】", "【回答太短】",
+            "【数字未证实】", "【强制收尾】", "【重复提问】"};
+
+    /** 这段文本是不是程序写给模型的内部指令（旧会话兼容与答案清洗共用）。 */
+    private static boolean isInternalText(String text) {
+        if (text == null) return false;
+        String s = text.trim();
+        if (s.length() == 0) return false;
+        for (String m : INTERNAL_MARKS) {
+            if (s.startsWith(m)) return true;
+        }
+        return false;
+    }
+
     private static String stripInjectedInstructions(String text) {
         if (text == null || text.length() == 0) return "";
         String[] parts = text.replace("\r", "").split("\n\n");
@@ -1028,6 +1085,8 @@ public class Agent {
         for (String p : parts) {
             String s = p.trim();
             if (s.length() == 0) continue;
+            // 内部指令整段剥掉（用户看到的应该是回执事实，而不是我们给模型的交代）
+            if (isInternalText(s)) continue;
             if (s.startsWith("回答要求：") || s.startsWith("要求：先说结论")
                     || s.startsWith("[实时数据：") || s.startsWith("禁止自己重算")
                     || s.startsWith("本轮不要再发任何以双尖括号")) continue;
@@ -1195,10 +1254,14 @@ public class Agent {
             if (stopRequested) break;
             if (i == steps) {
                 if (wrappingUp) break;
+                // 用户已经点了「停止」就别再补一句「步数用尽」：2027-01-01 实测
+                // 停掉正在跑的出图之后，界面还会蹦出「已达到最大工具调用步数（6）」，
+                // 看着像被停止搞坏了，其实是被自己那句收尾提示误导。
+                if (stopRequested) break;
                 wrappingUp = true;
                 forceAnswer = true;
-                history.add(new Msg("tool", "【步数用尽】工具调用次数已经用完，禁止再调用任何工具。"
-                        + "请立刻根据上面已有的结果直接给出最终答案；材料不足就写明缺什么，不要编。"));
+                addInternal("【步数用尽】工具调用次数已经用完，禁止再调用任何工具。"
+                        + "请立刻根据上面已有的结果直接给出最终答案；材料不足就写明缺什么，不要编。");
                 Listener lw = listener;
                 if (lw != null) lw.onNote("工具步数用尽（" + steps + " 步），要求模型收尾出答案");
             }
@@ -1211,8 +1274,8 @@ public class Agent {
                     Listener lr = listener;
                     if (lr != null) lr.onNote("这轮模型没有产出内容，正在重试一次");
                     App.append("debug_pipeline.txt", "[空输出] 第 " + emptyRetry + " 次重试");
-                    history.add(new Msg("tool", "【重试】上一步没有产出任何内容。请直接用中文回答上面那句话，"
-                            + "不要输出任何工具指令，也不要留空。"));
+                    addInternal("【重试】上一步没有产出任何内容。请直接用中文回答上面那句话，"
+                            + "不要输出任何工具指令，也不要留空。");
                     continue;
                 }
                 // 收尾轮还交白卷：不能既没答案又没材料。把已经拿到的材料原样摆出来，
@@ -1272,8 +1335,8 @@ public class Agent {
                     App.append("debug_pipeline.txt", "[闲聊] 剥掉工具指令，保留正文 " + vis.length() + " 字");
                 } else {
                     if (listener != null) listener.onAssistantDrop();
-                    history.add(new Msg("tool", "【本轮禁止工具】这是闲聊/短问，不要调用任何工具。"
-                            + "请直接用中文回答上面那句话。"));
+                    addInternal("【本轮禁止工具】这是闲聊/短问，不要调用任何工具。"
+                            + "请直接用中文回答上面那句话。");
                     continue;
                 }
             }
@@ -1283,9 +1346,9 @@ public class Agent {
                 echoed = true;
                 if (listener != null) listener.onAssistantDrop();
                 addAssistantMsg("(复述材料)");
-                history.add(new Msg("tool", "【不要复述材料】上面的内容是检索结果原文，不是回答。"
+                addInternal("【不要复述材料】上面的内容是检索结果原文，不是回答。"
                         + "现在请写正式答案：用自己的话总结，每条结论后写真实来源的数字编号，例如 [1]；"
-                        + "不要照抄任何引用占位符，也不要抄「检索式」「工具结果」这些字样。"));
+                        + "不要照抄任何引用占位符，也不要抄「检索式」「工具结果」这些字样。");
                 Listener le2 = listener;
                 if (le2 != null) le2.onNote("模型在复述材料，已要求它改成正式回答");
                 continue;
@@ -1297,8 +1360,8 @@ public class Agent {
                 garbageRetry = true;
                 if (listener != null) listener.onAssistantDrop();
                 addAssistantMsg(answer);
-                history.add(new Msg("tool", "【不要输出指令】上面那串不是答案，也不是合法的工具调用。"
-                        + "现在只用中文白话回答用户问的事，不要出现任何双尖括号指令，不要出现英文和代码。"));
+                addInternal("【不要输出指令】上面那串不是答案，也不是合法的工具调用。"
+                        + "现在只用中文白话回答用户问的事，不要出现任何双尖括号指令，不要出现英文和代码。");
                 Listener lg = listener;
                 if (lg != null) lg.onNote("模型输出了半截指令，已要求它改用中文白话回答");
                 continue;
@@ -1308,9 +1371,9 @@ public class Agent {
                     && answer.matches("(?s).*<<\\s*(RESEARCH|SEARCH|FETCH|RUN|READ|WRITE)[^>]{0,80}$")) {
                 if (listener != null) listener.onAssistantDrop();
                 addAssistantMsg(answer);
-                history.add(new Msg("tool", "【命令被截断】刚才那条工具命令没有写完（缺少结尾的 >>，"
+                addInternal("【命令被截断】刚才那条工具命令没有写完（缺少结尾的 >>，"
                         + "参数也不完整），没有执行。请只输出一条完整命令，例如 <<RESEARCH: llama.cpp android 编译步骤>>，"
-                        + "参数至少写完整的 2 个词。"));
+                        + "参数至少写完整的 2 个词。");
                 Listener lb = listener;
                 if (lb != null) lb.onNote("命令写残了，已要求按格式重写");
                 continue;
@@ -1321,9 +1384,9 @@ public class Agent {
                     parroted = true;
                     if (listener != null) listener.onAssistantDrop();
                     addAssistantMsg(answer);
-                    history.add(new Msg("tool", "【格式错误】刚才那句不是工具调用。调用工具必须严格写成："
+                    addInternal("【格式错误】刚才那句不是工具调用。调用工具必须严格写成："
                             + "<<SEARCH: 关键词>>、<<RESEARCH: 问题>>、<<FETCH: https://地址>>。"
-                            + "现在请直接输出一条正确的工具调用。"));
+                            + "现在请直接输出一条正确的工具调用。");
                     Listener lp = listener;
                     if (lp != null) lp.onNote("工具格式错误，已要求模型重发");
                     continue;
@@ -1340,8 +1403,8 @@ public class Agent {
                     repaired = true;
                     if (listener != null) listener.onAssistantDrop();
                     addAssistantMsg(answer);
-                    history.add(new Msg("tool", "【引用校验未通过】上面的回答没有任何数字引用，无法核对。"
-                            + "请只依据检索材料重新回答，每个结论后写 [1] 这种真实编号；材料没有的就写「资料中没有提到」。"));
+                    addInternal("【引用校验未通过】上面的回答没有任何数字引用，无法核对。"
+                            + "请只依据检索材料重新回答，每个结论后写 [1] 这种真实编号；材料没有的就写「资料中没有提到」。");
                     Listener ln = listener;
                     if (ln != null) ln.onNote("引用校验未通过，让模型带证据重答一次");
                     continue;
@@ -1355,8 +1418,8 @@ public class Agent {
                     factRetry = true;
                     if (listener != null) listener.onAssistantDrop();
                     addAssistantMsg(answer);
-                    history.add(new Msg("tool", "【必须联网核对】这个问题涉及具体版本、日期、最新动态或接口细节。"
-                            + "请先输出一条 <<RESEARCH: 用短而具体的关键词>>，不要凭记忆作答；拿到编号材料后再回答。"));
+                    addInternal("【必须联网核对】这个问题涉及具体版本、日期、最新动态或接口细节。"
+                            + "请先输出一条 <<RESEARCH: 用短而具体的关键词>>，不要凭记忆作答；拿到编号材料后再回答。");
                     Listener lf = listener;
                     if (lf != null) lf.onNote("事实型问题，要求先联网核对");
                     continue;
@@ -1392,12 +1455,12 @@ public class Agent {
                         listener.onNote("回答只有 " + answer.trim().length() + " 字，要求重写完整答案");
                     }
                     addAssistantMsg(answer);
-                    history.add(new Msg("tool", "【回答太短】你上一句只写了 " + answer.trim().length()
+                    addInternal("【回答太短】你上一句只写了 " + answer.trim().length()
                             + " 个字就结束了，用户看到的是一句话断掉，等于没回答。"
                             + "现在重写一份能直接看的完整回答：禁止输出任何指令（不要 <<…>>，也不要 [RESEARCH: …]）；"
                             + "用户问了几件事就分几点逐条答；关于金额、价格、金价这类数字，"
                             + "程序取回来的材料里没有就明确写「检索材料里没有这一项，需要换来源再查」，"
-                            + "绝对不要凭记忆补一个数字；整体不少于 80 字。"));
+                            + "绝对不要凭记忆补一个数字；整体不少于 80 字。");
                     continue;
                 }
                 String finalText = Research.verify(answer, evidence);
@@ -1420,9 +1483,9 @@ public class Agent {
                         listener.onNote("日期/版本在材料里找不到，要求模型据实重答");
                     }
                     addAssistantMsg(answer);
-                    history.add(new Msg("tool", "【数字未证实】你回答里的日期或版本号在检索材料里找不到。"
+                    addInternal("【数字未证实】你回答里的日期或版本号在检索材料里找不到。"
                             + "请只用材料里出现过的日期与版本重答；材料没写就写「资料中没有明确日期」，"
-                            + "不要用记忆补一个。"));
+                            + "不要用记忆补一个。");
                     continue;
                 }
                 Listener l = listener;
@@ -1473,8 +1536,8 @@ public class Agent {
                 // 连续重复两次就强制它收起工具、直接给最终答案。
                 if (repeat >= 2) {
                     forceAnswer = true;
-                    history.add(new Msg("tool", "【强制收尾】这条命令已经执行过两次，结果就在上面。"
-                            + "现在禁止再调用任何工具，请直接给出最终答案（可以基于已有结果说明）。"));
+                    addInternal("【强制收尾】这条命令已经执行过两次，结果就在上面。"
+                            + "现在禁止再调用任何工具，请直接给出最终答案（可以基于已有结果说明）。");
                     Listener lr = listener;
                     if (lr != null) lr.onNote("检测到重复命令，要求模型直接给答案");
                 }
@@ -3093,6 +3156,10 @@ public class Agent {
             asked = false;
             for (int i = size - 1; i >= histStart; i--) {
                 Msg m = history.get(i);
+                // 内部指令只在它自己那一轮里有效。跨轮必须剔除：2027-01-01 实测，上一轮直通塞进去的
+                // 「【本轮音乐已经真实生成过】…说明：这是真的生成了文件…不要另外编」被 0.8B 模型
+                // 当成正文原样复读，用户看到的是写给我们自己的话，还以为功能串台了。
+                if (m.internal && m.turn != turnNo) continue;
                 if (i == askIdx) {
                     keep.add(0, new String[]{"user", askText});
                     asked = true;
@@ -3155,6 +3222,7 @@ public class Agent {
         StringBuilder sb = new StringBuilder(1024);
         for (int i = chainHistSize; i < history.size(); i++) {
             Msg m = history.get(i);
+            if (m.internal && m.turn != turnNo) continue;
             String body = m.prompt != null ? m.prompt : (m.text == null ? "" : m.text);
             if (body.length() == 0) continue;
             String role = "user".equals(m.role) ? "user" : ("assistant".equals(m.role) ? "assistant" : "user");

@@ -28,6 +28,33 @@ public class MusicLocal {
     /** Stable Audio 3 Small 上限 2 分钟。 */
     public static final int MAX_SECONDS_SA3 = 120;
 
+    /**
+     * 当前正在跑的音乐引擎进程。
+     *
+     * <p>和出图同一个毛病：音乐也是提示词直通，不走模型那套取消，
+     * 点界面「停止」杀不掉引擎进程，只能等它跑完或杀 App。</p>
+     */
+    private static volatile Process current;
+
+    /** 上一轮是不是被用户点「停止」掐掉的。用来说明回执，别把它报成引擎故障。 */
+    private static volatile boolean cancelled;
+
+    /** 现在有没有在跑音乐引擎（界面判断要不要提示「已停止」用）。 */
+    public static boolean isRunning() {
+        return current != null;
+    }
+
+    /** 停掉正在跑的音乐引擎（没有在跑就什么都不做）。 */
+    public static void cancel() {
+        Process p = current;
+        if (p == null) return;
+        cancelled = true;
+        try {
+            p.destroyForcibly();
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 按文件名认家族：musicgen 走自回归 LM；stable-audio-3 走 8 步扩散。 */
     public static String familyOf(File f) {
         String n = f == null ? "" : f.getName().toLowerCase(Locale.US);
@@ -149,6 +176,7 @@ public class MusicLocal {
 
     /** 结果：ok / file / bytes / seconds / error / engine / elapsedMs */
     public static Result generate(Workspace ws, Prefs p, String prompt, int seconds) {
+        cancelled = false;
         Result r = new Result();
         r.engine = "audio.cpp";
         File bin = binary();
@@ -220,6 +248,7 @@ public class MusicLocal {
             pb.redirectErrorStream(true);
             pb.environment().put("LD_LIBRARY_PATH", new File(bin.getAbsolutePath()).getParent());
             proc = pb.start();
+            current = proc;
             try {
                 proc.getOutputStream().close();
             } catch (Throwable ignored) {
@@ -261,7 +290,10 @@ public class MusicLocal {
             int code = proc.exitValue();
             if (code != 0) {
                 out.delete();
-                r.error = "本地音乐引擎退出码 " + code + "。输出：\n" + tail(sb, 14);
+                // 被「停止」掐掉时退出码是 137，别报成引擎崩了
+                r.error = cancelled
+                        ? "已按你的要求停止：音乐引擎被终止，这一轮没有产出音频（再发一次就会重跑）。"
+                        : "本地音乐引擎退出码 " + code + "。输出：\n" + tail(sb, 14);
                 return r;
             }
             if (!out.isFile() || out.length() < 1024) {
@@ -290,6 +322,9 @@ public class MusicLocal {
             out.delete();
             r.error = "本地音乐生成失败：" + e;
             return r;
+        } finally {
+            // 同上：跑完、超时被杀、用户点停止，都要放掉进程引用
+            current = null;
         }
     }
 

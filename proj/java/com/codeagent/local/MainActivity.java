@@ -2323,6 +2323,10 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
      */
     @Override
     public void stopEverything() {
+        // 先探一下停止之前到底在跑什么：出图/音乐是提示词直通，界面上那行「正在真跑一遍…」
+        // 不主动收尾的话会一直挂着，看着像还在跑。实测 2027-01-01。
+        boolean wasImg = ImageLocal.isRunning();
+        boolean wasMusic = MusicLocal.isRunning();
         try {
             if (agent != null) agent.stop();
         } catch (Throwable ignored) {
@@ -2340,7 +2344,11 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             if (TaskService.isRunning()) TaskService.stop(this);
         } catch (Throwable ignored) {
         }
-        App.append("debug_pipeline.txt", "[停止] 已停：生成 / 联网研究 / 朗读 / 录音 / 前台服务");
+        if (wasImg || wasMusic) {
+            chat.note("⏹ 已按你的要求停止本地" + (wasImg ? "出图" : "音乐") + "：引擎进程已经结束，这一轮不会再有新文件");
+        }
+        App.append("debug_pipeline.txt", "[停止] 已停：生成 / 联网研究 / 朗读 / 录音 / 前台服务"
+                + (wasImg ? " / 出图进程" : "") + (wasMusic ? " / 音乐进程" : ""));
     }
 
     @Override
