@@ -746,6 +746,10 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                     String mm = prefs.mmprojPathAuto();
                     boolean mmFile = mm != null && mm.length() > 0 && exists(mm);
                     boolean mmLive = mmFile && engine != null && engine.hasVision();
+                    // 绑了投影器≠能看图：投影器必须和主模型同族同规模（mtmd 会直接报架构不匹配）。
+                    // 2027-01-01 实测：主模型是纯文本 Qwen3.5-0.8B，目录里躺着 Qwen2.5-VL-3B 的 mmproj，
+                    // 旧文案却写「点进来绑定后就能看图」——绑了也看不了，属于把不能用的说成能用。
+                    boolean mmFit = mmFile && Prefs.fitsModel(mm, mp);
                     String mmTxt;
                     if (!prefs.visionOn()) {
                         mmTxt = "视觉理解关着 · 到设置里勾上「视觉理解」再选 mmproj";
@@ -756,17 +760,27 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                             if (ModelDetect.slotOf(f) != ModelDetect.VISION) continue;
                             if (mmFound == null || f.length() > mmFound.length()) mmFound = f;
                         }
-                        mmTxt = mmFound != null
-                                ? "检测到视觉投影器（" + mmFound.getName() + "）· 点进来绑定后就能看图"
-                                : "缺配套 mmproj · 主模型 " + (mpOk ? new java.io.File(mp).getName() : "未选")
-                                + "，要放同族同规模的视觉投影器";
+                        if (mmFound == null) {
+                            mmTxt = "缺配套 mmproj · 主模型 " + (mpOk ? new java.io.File(mp).getName() : "未选")
+                                    + "，要放同族同规模的视觉投影器";
+                        } else if (Prefs.fitsModel(mmFound.getAbsolutePath(), mp)) {
+                            mmTxt = "检测到视觉投影器（" + mmFound.getName() + "）· 点进来绑定后就能看图";
+                        } else {
+                            mmTxt = "检测到视觉投影器（" + mmFound.getName() + "），但和主模型 "
+                                    + (mpOk ? new java.io.File(mp).getName() : "（未选）")
+                                    + " 不是同族同规模，绑上也挂不住；要真看图，先把主模型换成配套的视觉模型（同族的 VL 权重）";
+                        }
                     } else if (mmLive) {
                         mmTxt = "已挂载实测 · " + new java.io.File(mm).getName();
+                    } else if (!mmFit) {
+                        mmTxt = "已绑 " + new java.io.File(mm).getName() + "，但和主模型 "
+                                + (mpOk ? new java.io.File(mp).getName() : "（未选）")
+                                + " 不同族或不同规模，真看图会挂载失败；换配套的主模型或换投影器";
                     } else {
                         mmTxt = "已配对 · " + new java.io.File(mm).getName() + "（首次看图时挂载，失败会当场报原因）";
                     }
                     rows.add(new String[]{"🖼", "看懂图片（截图 / 照片 / 图表）", mmTxt,
-                            (mmFile && prefs.visionOn()) ? "1" : "0"});
+                            (mmFit && prefs.visionOn()) ? "1" : "0"});
                     acts.add(page(1));
 
                     // 引擎名必须按 prefs 现读：2026-12-31 实测，把引擎切成 Stack Overflow 后这张
