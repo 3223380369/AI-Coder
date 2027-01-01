@@ -102,6 +102,14 @@ public class Agent {
     private String preWrittenName = "";
     private int preWrittenChars = 0;
 
+    /**
+     * 本轮自动注入的知识库材料原文（含来源）。0.8B 级模型拿到 200 字材料也常常不用，
+     * 反而答「文件里没提供具体内容」甚至编别的东西（2027-01-01 实测：问 README 写了什么，
+     * 它答「该文件内容为『我的 README 里写了这个应用能干什么』」，前面还编了个「无脑贪心算法」）。
+     * 所以材料先存下来：模型没引用、或答成否定/没检索到时，把原文直接摆给用户，不让它把答案搞没。
+     */
+    private String kbQuote = "";
+
     private volatile Listener listener;
     private volatile boolean busy = false;
     private volatile boolean stopRequested = false;
@@ -322,6 +330,7 @@ public class Agent {
         // 短句/闲聊判定：这一轮禁止调工具。小模型最容易在这类句子上犯病——
         // 把「再说一句」「继续」当成联网研究任务，工具循环跑满六步后既没答案也没输出。
         noToolsThisTurn = isChitChat(userText);
+        kbQuote = "";
         promptSynced = false;
         if (noToolsThisTurn) App.append("debug_pipeline.txt", "[闲聊] 本轮禁止工具调用：" + userText.trim());
         researchCalls = 0;
@@ -955,9 +964,22 @@ public class Agent {
             if (s.startsWith("回答要求：") || s.startsWith("要求：先说结论")
                     || s.startsWith("[实时数据：") || s.startsWith("禁止自己重算")
                     || s.startsWith("本轮不要再发任何以双尖括号")) continue;
+            // 知识库材料块的壳子也不能进答案：2027-01-01 实测，模型把整块原样抄给用户，
+            // 界面上出现「【本地知识库 · workspace/README.md】[K1] 《…》 相关度 0.43」
+            // 和块尾那句「要求：用到上面内容时在句末写真实编号…」——那是给模型看的，不是答案。
+            if (s.startsWith("【本地知识库") || s.startsWith("要求：用到上面内容时")) continue;
+            if (s.matches("^\\[K\\d+\\][\\s\\S]*相关度\\s*[0-9.]+[\\s\\S]*$")) continue;
             sb.append(p).append("\n\n");
         }
         String out = sb.toString().trim();
+        // 知识库编号行/壳子行往往和正文挤在同一段里（只隔一个换行），段落级过滤抓不干净，
+        // 这里再按行剥一次：`[K1] 《文件》 相关度 0.43` 与 `【本地知识库 · …】` 都只该给模型看。
+        out = out.replaceAll("(?m)^\\s*\\[K\\d+\\]\\s*《[^》]*》\\s*相关度\\s*[0-9.]+\\s*$", "");
+        out = out.replaceAll("(?m)^\\s*【本地知识库[^】]*】\\s*$", "");
+        // 单方括号的伪工具指令（[RESEARCH: 关键词]）：工具语法是双尖括号，这种单方括号
+        // 是模型照抄材料里占位符留下的残渣，实测会被当正文显示给用户（2027-01-01）。
+        out = out.replaceAll("(?m)^\\s*\\[(RESEARCH|SEARCH|FETCH|WRITE|RUN|KB|LIST|READ|IMAGE|MUSIC|VIDEO)\\s*[:：][^\\]]*\\]\\s*$", "");
+        out = out.replaceAll("\\n{3,}", "\n\n").trim();
         return out.length() == 0 ? text.trim() : out;
     }
 
@@ -971,6 +993,29 @@ public class Agent {
         if (t.contains(preWrittenName)) return t;
         return t + "\n\n📄 文件已真写进工作区：`" + preWrittenName + "`（" + preWrittenChars
                 + " 字符），代码页里能直接打开。";
+    }
+
+    /**
+     * 知识库材料的兜底呈现：本轮真检索到材料，模型却没引用、或者答成「没检索到/无法获取」时，
+     * 把材料原文直接摆在答案前面（标明未经过模型改写），模型的话退到后面当补充。
+     *
+     * <p>为什么要有这一层：0.8B 级模型拿到 214 字 README 也常常不用，2027-01-01 实测两次——
+     * 一次答「该文件内容为『我的 README 里写了这个应用能干什么』，未提供具体功能描述」，
+     * 一次编出「该应用是一个无脑贪心算法」。用户问的是自己文档里写了什么，这种答案等于没答。
+     */
+    private String withKbQuote(String text) {
+        String q = kbQuote;
+        if (q == null || q.trim().length() == 0) return text;
+        String t = text == null ? "" : text;
+        boolean cited = t.contains("[K");
+        boolean deny = t.contains("没检索到") || t.contains("没有检索到") || t.contains("无法检索")
+                || t.contains("无法获取") || t.contains("未提供具体") || t.contains("没有提供")
+                || t.contains("资料中没有") || t.contains("没有提到");
+        if (cited && !deny) return t;
+        String head = "📚 你文档里的原文（程序自动摘录，未经过模型改写）：\n\n" + q;
+        // 模型这段被清洗成空（实测会出现：它整段都在复述材料外壳），就别留一个空标题。
+        if (t.trim().length() == 0) return head;
+        return head + "\n\n——以下是模型的补充（可忽略）——\n\n" + t;
     }
 
     /**
@@ -1270,6 +1315,7 @@ public class Agent {
                 String finalText = Research.verify(answer, evidence);
                 if (factsInjected) finalText = stripFabricatedMath(finalText);
                 finalText = stripInjectedInstructions(finalText);
+                finalText = withKbQuote(finalText);
                 finalText = withFactAnswer(finalText);
                 finalText = withArtifactNote(finalText);
                 finalText = withWriteNote(finalText);
@@ -1813,8 +1859,12 @@ public class Agent {
      */
     private int injectKnowledge(List<String> roles, List<String> contents, int room) {
         try {
-            if (room < 120) return 0;
-            if (!prefs.b(Prefs.K_KB_ON, true)) return 0;
+            // 每条提前返回都写日志：原来全是静默 return 0，真机上表现为「明明建了索引，
+            // 回答还是在瞎编」，查不到是哪个条件挡的（2027-01-01 就是被这一条坑住了）。
+            if (!prefs.b(Prefs.K_KB_ON, true)) {
+                App.append("debug_pipeline.txt", "[知识库] 跳过：设置里知识库开关是关的");
+                return 0;
+            }
             String q = null;
             for (int i = history.size() - 1; i >= 0; i--) {
                 Msg m = history.get(i);
@@ -1825,8 +1875,28 @@ public class Agent {
             }
             if (q == null || q.trim().length() == 0) return 0;
             // 闲聊不查知识库：命中的多半是无关文档片段，只会把短回答带跑
-            if (isChitChat(q)) return 0;
-            if (KnowledgeBase.count(ctx) == 0) return 0;
+            if (isChitChat(q)) {
+                App.append("debug_pipeline.txt", "[知识库] 跳过：判成闲聊");
+                return 0;
+            }
+            int cnt = KnowledgeBase.count(ctx);
+            if (cnt == 0) {
+                App.append("debug_pipeline.txt", "[知识库] 跳过：索引是空的（先重建索引）");
+                return 0;
+            }
+            // 问「我的文档/我的代码/这个应用」这类本地内容时，材料比旧对话重要：
+            // 预算再紧也留一个最低配额，不然模型手里空着就会编。
+            boolean localAsk = asksLocalDoc(q);
+            int need = localAsk ? 260 : 120;
+            if (room < need) {
+                if (!localAsk) {
+                    App.append("debug_pipeline.txt", "[知识库] 跳过：本轮输入预算只剩 " + room + " 字（<120）");
+                    return 0;
+                }
+                App.append("debug_pipeline.txt", "[知识库] 预算只剩 " + room
+                        + " 字，但这是问用户自己文档的问题，按最低配额 " + need + " 字强带");
+                room = need;
+            }
             // 条数完全按设置走：0 表示命中多少给多少，正数就是上限，不做二次夹取。
             // 但注入条数另有一道闸：自动带进来的最多 2 段，再多就让模型自己调 KB。
             int k = prefs.i(Prefs.K_KB_TOP, 4);
@@ -1838,15 +1908,10 @@ public class Agent {
             java.util.List<KnowledgeBase.Chunk> keep = new java.util.ArrayList<KnowledgeBase.Chunk>();
             java.util.List<String> qts = TextKit.terms(q);
             for (KnowledgeBase.Chunk ch : hits) {
-                if (kbLexicalHit(qts, ch)) keep.add(ch);
+                if (kbLexicalHit(qts, ch, q)) keep.add(ch);
                 if (keep.size() >= autoCap) break;
             }
             String cost = ((System.currentTimeMillis() - t0)) + "ms";
-            if (keep.isEmpty()) {
-                App.append("debug_pipeline.txt", "[知识库] 过滤无关命中 " + hits.size() + " 段（" + cost + "）");
-                return 0;
-            }
-            hits = keep;
             int at = -1;
             for (int i = contents.size() - 1; i >= 0; i--) {
                 if ("user".equals(roles.get(i))) {
@@ -1855,6 +1920,21 @@ public class Agent {
                 }
             }
             if (at < 0) return 0;
+            if (keep.isEmpty()) {
+                App.append("debug_pipeline.txt", "[知识库] 过滤无关命中 " + hits.size() + " 段（" + cost + "）");
+                // 问的是用户自己的文档却一段都没检索到：明确告诉模型「手里没材料」，
+                // 不给它编造的余地。实测小模型这时会编出目录列表、图片编号和代码。
+                if (localAsk) {
+                    contents.set(at, contents.get(at) + "\n\n【本地知识库 · 这段没检索到】"
+                            + "用户问的是他自己文档/代码里的内容，本轮一段相关材料都没检索到。"
+                            + "不许编造文件名、目录、清单、图片编号或代码；"
+                            + "直接说明「知识库里没检索到这段内容」，并给出下一步："
+                            + "在设置→知识库点「重建索引」，或在「代码」页直接打开对应文件。");
+                    App.append("debug_pipeline.txt", "[知识库] 已注入「没检索到」的诚实提示（问的是本地文档）");
+                }
+                return 0;
+            }
+            hits = keep;
             String blk = KnowledgeBase.block(hits);
             blk = Util.truncate(blk, Math.max(120, room));
             // 以前把资料作为一条 "tool" 消息插在用户问题后面。chatml 模板对 tool 角色的
@@ -1863,10 +1943,14 @@ public class Agent {
             // 和事实预取块一个做法，模型一定会读到。
             contents.set(at, contents.get(at) + "\n\n" + blk);
             StringBuilder src = new StringBuilder();
+            StringBuilder quote = new StringBuilder();
             for (KnowledgeBase.Chunk ch : hits) {
                 if (src.length() > 0) src.append("、");
                 src.append(ch.src).append("(K").append(ch.id).append(")");
+                if (quote.length() > 0) quote.append("\n\n");
+                quote.append("《").append(ch.src).append("》\n").append(ch.text == null ? "" : ch.text.trim());
             }
+            kbQuote = Util.truncate(quote.toString().trim(), 700);
             Listener l = listener;
             if (l != null) l.onNote("📚 知识库自动带 " + hits.size() + " 段（" + blk.length() + " 字）："
                     + Util.truncate(src.toString(), 70) + "；不够就调 KB 再查");
@@ -1879,10 +1963,32 @@ public class Agent {
         }
     }
 
-    /** 知识库字面门槛：至少命中 2 个检索词；代码/长英文命中 1 个且相似度高也放行。 */
-    private boolean kbLexicalHit(java.util.List<String> terms, KnowledgeBase.Chunk ch) {
+    /**
+     * 知识库字面门槛：至少命中 2 个检索词；代码/长英文命中 1 个且相似度高也放行。
+     *
+     * <p>2027-01-01 实测补上的两个缺口：
+     * 1) 原来只拿 ch.text 去比，不看来源文件名。用户问「我的 README 里写了什么」时，
+     *    README 的正文里通常不会出现 "README" 这三个字母，于是最相关的那段被当无关过滤掉，
+     *    模型手里没材料，就开始编目录列表和代码（实测它就编了「冷门项目列表 12 个图片」和一段 fib）。
+     *    文件名（含去掉后缀的主干）在问句里出现，就是强命中，直接放行。
+     * 2) 文件名也要算进 haystack，正文没写、文件名写了的段落同样能命中。
+     */
+    private boolean kbLexicalHit(java.util.List<String> terms, KnowledgeBase.Chunk ch, String q) {
         if (ch == null || ch.text == null) return false;
-        String hay = ch.text.toLowerCase(java.util.Locale.US);
+        String src = ch.src == null ? "" : ch.src.toLowerCase(java.util.Locale.US);
+        String low = q == null ? "" : q.toLowerCase(java.util.Locale.US);
+        if (src.length() > 0 && low.length() > 0) {
+            String base = src;
+            int sl = base.lastIndexOf('/');
+            if (sl >= 0) base = base.substring(sl + 1);
+            if (base.length() >= 3 && low.contains(base)) return true;
+            int dot = base.lastIndexOf('.');
+            if (dot > 0) {
+                String stem = base.substring(0, dot);
+                if (stem.length() >= 3 && low.contains(stem)) return true;
+            }
+        }
+        String hay = (ch.text + " " + src).toLowerCase(java.util.Locale.US);
         int hit = 0;
         for (String t : terms) {
             if (t == null || t.length() < 2) continue;
@@ -1890,6 +1996,25 @@ public class Agent {
             if (hit >= 2) return true;
         }
         return hit >= 1 && ch.score >= 0.55;
+    }
+
+    /**
+     * 这句话问的是不是「用户自己的东西」（文档、代码、工作区、这个应用、这个项目）。
+     *
+     * <p>这类问题必须优先给知识库材料：不给，小模型就会凭空编文件名、目录和代码
+     * （2027-01-01 实测：问「我的 README 里写了这个应用能干什么」，
+     * 它答出「冷门项目列表 · 12 个图片按热度排序 203,206,…」和一整段 fib，全是编的）。
+     */
+    private boolean asksLocalDoc(String q) {
+        if (q == null) return false;
+        String t = q.trim().toLowerCase(java.util.Locale.US);
+        if (t.length() == 0) return false;
+        String[] words = {"我的", "我写", "我建", "我自己", "我这份", "我这", "文档", "知识库",
+                "工作区", "这个应用", "这个项目", "这个软件", "这个 app", "本项目", "项目里",
+                "里面写", "里写", "里面说", "readme", "代码里", "源码"};
+        for (String w : words) if (t.contains(w)) return true;
+        java.util.regex.Matcher m = NAME_IN_TEXT.matcher(q);
+        return m.find();
     }
 
     /**
@@ -2193,7 +2318,12 @@ public class Agent {
         int ctxChars = (int) (Math.max(512, prefs.i(Prefs.K_CTX, Prefs.DEF_CTX)) * 1.6);
         int usedChars = 0;
         for (int i = 0; i < contents.size(); i++) usedChars += contents.get(i).length();
-        int injectRoom = Math.max(0, (int) (ctxChars * 0.5) - usedChars - 120);
+        // 系统提示本身是老固定开销（约 3900 字），它不该跟「对话内容」抢这半个窗口：
+        // 原来 usedChars 把系统提示也减掉，ctx 4096 时 injectRoom 直接算成负数，
+        // 知识库/记忆注入永远被静默跳过（2027-01-01 实测就是这条挡的）。
+        int sysChars = contents.isEmpty() ? 0 : contents.get(0).length();
+        int bodyChars = Math.max(0, usedChars - sysChars);
+        int injectRoom = Math.max(0, (int) (ctxChars * 0.5) - bodyChars - 120);
         int kbRoom = Math.min(400, (int) (injectRoom * 0.75));
         // 闲聊/短句轮不查知识库、不带记忆：这两块每轮内容都在变（记忆里还含上一轮回答原文），
         // 既让模型把「上次怎么答的」抄进本轮，也把提示词尾部改得接不上缓存。
