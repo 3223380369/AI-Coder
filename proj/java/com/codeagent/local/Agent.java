@@ -102,6 +102,18 @@ public class Agent {
     private String preWrittenName = "";
     private int preWrittenChars = 0;
 
+    /** 本轮是否已由程序真跑过用户点名的脚本（防止 autoRunIfAsked 再拿伪代码跑第二份）。 */
+    private boolean runDoneThisTurn = false;
+
+    /**
+     * 本轮真跑脚本的回执块（开头带不可见哨兵 \u2063）。
+     * 必须由程序追加进答案：runPreRun 若只把回执塞进历史让模型转述，
+     * 最终答案里就没有哨兵，MarkdownView 的护栏会把真结果标成「模型自己编的」
+     * （2027-01-01 实测：明明跑出 node v26.15.1 / Python 3.14.11，界面上却顶着一句
+     * 「这一轮没有 ⚙ 实际执行 回执，上面这句是模型自己写的」）。
+     */
+    private String runReceipt = "";
+
     /**
      * 本轮自动注入的知识库材料原文（含来源）。0.8B 级模型拿到 200 字材料也常常不用，
      * 反而答「文件里没提供具体内容」甚至编别的东西（2027-01-01 实测：问 README 写了什么，
@@ -331,6 +343,8 @@ public class Agent {
         // 把「再说一句」「继续」当成联网研究任务，工具循环跑满六步后既没答案也没输出。
         noToolsThisTurn = isChitChat(userText);
         kbQuote = "";
+        runDoneThisTurn = false;
+        runReceipt = "";
         promptSynced = false;
         if (noToolsThisTurn) App.append("debug_pipeline.txt", "[闲聊] 本轮禁止工具调用：" + userText.trim());
         researchCalls = 0;
@@ -920,6 +934,59 @@ public class Agent {
         }
     }
 
+    /**
+     * 「运行 X」直通：用户明确要求跑工作区里已有的脚本时，别等模型自己发 RUN。
+     *
+     * <p>2027-01-01 实测：发「运行 t.js 和 t.py」，模型一条 RUN 都没发，先答「基于当前知识库中关于
+     * 本地编程助手功能的设定…」，被程序判成复述材料后又转去联网研究，全程没跑一行代码。
+     * 小模型对「动作」这一类请求普遍不肯先动手，所以这里由程序直接执行，回执交给它转述。
+     */
+    private void runPreRun() {
+        try {
+            String q = lastUserText();
+            if (q == null) return;
+            String s = q.trim();
+            if (s.length() == 0 || s.length() > 300) return;
+            if (!hit(s, "运行", "执行", "跑一下", "跑起来", "跑一遍", "测试一下", "帮我跑")) return;
+            // 只是口头提到「运行」不算：必须点名工作区里真存在的脚本文件
+            java.util.regex.Matcher m = NAME_IN_TEXT.matcher(s.toLowerCase(Locale.US));
+            java.util.List<String> names = new java.util.ArrayList<String>();
+            while (m.find()) {
+                String nm = m.group();
+                if (ws.resolve(nm) != null && ws.resolve(nm).exists()) names.add(nm);
+                if (names.size() >= 3) break;
+            }
+            if (names.isEmpty()) return;
+            if (!prefs.allowWrite()) {
+                Listener l0 = listener;
+                if (l0 != null) l0.onNote("⛔ 允许动文件关着，代码没法真跑");
+                history.add(new Msg("tool", "【本轮没有真跑】允许 AI 动文件 这个开关是关的，代码没执行。"
+                        + "照实告诉用户去设置里打开它再试，不许说已经跑过、也不许编输出。"));
+                return;
+            }
+            StringBuilder out = new StringBuilder();
+            for (String nm : names) {
+                CodeRunner.Result rr = runner.run(nm, null);
+                String o = rr.output == null ? "" : rr.output.trim();
+                if (o.length() > 600) o = o.substring(0, 600) + "…";
+                out.append("▶ ").append(nm).append(rr.ok ? "（成功）" : "（失败）").append("\n")
+                        .append(o.length() == 0 ? "（无输出）" : o).append("\n\n");
+                Listener l = listener;
+                if (l != null) l.onNote((rr.ok ? "▶ 已真跑 " : "❌ 真跑失败 ") + nm);
+            }
+            runDoneThisTurn = true;
+            // 回执块由程序追加进最终答案（带哨兵），这样护栏认它是真回执，不再误标成模型编的
+            runReceipt = "\u2063⚙ 实际执行（不是模型猜的）\n```\n" + out.toString().trim() + "\n```";
+            history.add(new Msg("tool", "[工具结果 · RUN " + names + "]\n" + out.toString().trim()));
+            history.add(new Msg("tool", "【本轮代码已经真实运行过】上面那条是真跑回执，输出是机器给的。"
+                    + "只照实转述：跑了哪个文件、成功还是失败、真实输出是什么。"
+                    + "禁止再说「我来运行」，也不要自己编输出数字。"));
+            App.append("debug_pipeline.txt", "[运行直通] 已真跑 " + names + "\n" + out);
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[运行直通失败] " + t);
+        }
+    }
+
     /** 本轮最后一条用户消息是否命中其中任一说法（音乐直通等按关键词判意图用）。 */
     private static boolean hit(String t, String... words) {
         if (t == null) return false;
@@ -968,6 +1035,10 @@ public class Agent {
             // 界面上出现「【本地知识库 · workspace/README.md】[K1] 《…》 相关度 0.43」
             // 和块尾那句「要求：用到上面内容时在句末写真实编号…」——那是给模型看的，不是答案。
             if (s.startsWith("【本地知识库") || s.startsWith("要求：用到上面内容时")) continue;
+            // 模型把系统提示里的规则原文抄进答案：实测出现过整段「注意：根据规则第 12 条，
+            // 回答「我的文件…」等询问时，必须用本轮材料…」——这是给它自己看的，用户不该看到。
+            if (s.startsWith("注意：根据规则") || s.startsWith("根据规则第")
+                    || s.contains("根据规则第 12 条") || s.contains("根据规则第12条")) continue;
             if (s.matches("^\\[K\\d+\\][\\s\\S]*相关度\\s*[0-9.]+[\\s\\S]*$")) continue;
             sb.append(p).append("\n\n");
         }
@@ -987,6 +1058,21 @@ public class Agent {
      * 本轮直通真写过文件、模型却一个字没提文件名时，在答案末尾补一行真实回执。
      * 小模型常把写盘结果吞掉只答「已经帮您写好了」，用户不知道该去哪个文件看。
      */
+    /**
+     * 把本轮真跑脚本的回执块追加到答案末尾。
+     *
+     * <p>为什么一定要程序来加：回执只在历史里、让模型转述的话，最终答案就没有哨兵字符，
+     * MarkdownView 的护栏会把真结果误标成「这一轮没有 ⚙ 实际执行 回执，是模型自己写的」
+     * （2027-01-01 实测：真跑出 node v26.15.1 / Python 3.14.11，界面却这么说）。
+     */
+    private String withRunReceipt(String text) {
+        String r = runReceipt;
+        if (r == null || r.trim().length() == 0) return text;
+        String t = text == null ? "" : text;
+        if (t.indexOf('\u2063') >= 0) return t;          // 已经有真回执块，别重复
+        return t + "\n\n" + r;
+    }
+
     private String withWriteNote(String text) {
         if (preWrittenName == null || preWrittenName.length() == 0) return text;
         String t = text == null ? "" : text;
@@ -1102,6 +1188,8 @@ public class Agent {
         imagePreRun();
         // 用户这轮点名要新建一个文件：先把正文真写进去，模型只负责照回执转述
         writePreRun();
+        // 用户这轮点名要运行已有脚本：直接真跑，别指望小模型自己发 RUN
+        runPreRun();
         // 多留一步收尾：步数用完时不是只提示一句就结束，而是逼模型把已有结果写成答案
         for (int i = 0; i <= steps; i++) {
             if (stopRequested) break;
@@ -1319,6 +1407,7 @@ public class Agent {
                 finalText = withFactAnswer(finalText);
                 finalText = withArtifactNote(finalText);
                 finalText = withWriteNote(finalText);
+                finalText = withRunReceipt(finalText);
                 String auto = autoRunIfAsked(answer, lastUserText());
                 if (auto != null) finalText = finalText + "\n\n" + auto;
                 String autoWrite = autoWriteIfAsked(answer, lastUserText());
@@ -2009,6 +2098,13 @@ public class Agent {
         if (q == null) return false;
         String t = q.trim().toLowerCase(java.util.Locale.US);
         if (t.length() == 0) return false;
+        // 动作型请求不是「问文档内容」：说「运行 t.js 和 t.py」时句子里也有文件名，
+        // 但用户要的是跑代码。若判成提问，就会注入「知识库没检索到」的提示，
+        // 模型转头答「知识库里没检索到这段内容」而不发 RUN（2027-01-01 实测踩到）。
+        String[] action = {"运行", "执行", "跑一下", "跑起来", "编译", "打包", "安装", "下载",
+                "新建", "删除", "保存到", "写入", "改成", "重命名"};
+        for (String w : action) if (t.contains(w)) return false;
+        if (looksLikeFileTask(q)) return false;
         String[] words = {"我的", "我写", "我建", "我自己", "我这份", "我这", "文档", "知识库",
                 "工作区", "这个应用", "这个项目", "这个软件", "这个 app", "本项目", "项目里",
                 "里面写", "里写", "里面说", "readme", "代码里", "源码"};
@@ -3699,6 +3795,10 @@ public class Agent {
      */
     private String autoRunIfAsked(String answer, String userText) {
         if (answer == null || userText == null) return null;
+        // 本轮已经由程序真跑过用户点名的脚本，就不再拿模型回答里的代码块去另跑一份：
+        // 2027-01-01 实测，真跑 t.js/t.py 之后这里又触发了一次，把模型写的伪代码落成 main.py 并执行，
+        // 界面上同时出现「真跑 t.js」「▶ main.py 正在执行 t.js…」两种回执，用户根本分不清哪个是真的。
+        if (runDoneThisTurn) return null;
         String u = userText.toLowerCase(java.util.Locale.US);
         boolean wants = u.contains("运行") || u.contains("跑一下") || u.contains("执行")
                 || u.contains("测试") || u.contains("调试")
