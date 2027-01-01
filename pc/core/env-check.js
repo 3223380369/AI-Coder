@@ -47,18 +47,30 @@ function dirHasFiles(p) {
   } catch (_) { return false; }
 }
 
+// Windows 上有些命令（如 wsl.exe）输出 UTF-16LE，直接按 utf8 拼字符串会变成
+// 「\0 \0N\0A\0M\0E」这种乱码展示给用户。这里先攒字节，再按特征判编码。
+function decodeOut(buf) {
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf || ''));
+  if (!b.length) return '';
+  let zeros = 0;
+  const pairs = Math.floor(b.length / 2);
+  for (let i = 1; i < b.length; i += 2) if (b[i] === 0) zeros++;
+  if (pairs > 0 && zeros / pairs > 0.5) return b.toString('utf16le');
+  return b.toString('utf8');
+}
+
 function runQuick(cmd, args, timeoutMs) {
   return new Promise((resolve) => {
-    let out = '';
+    const chunks = [];
     let child;
     try {
       child = spawn(cmd, args || [], { windowsHide: true, shell: false });
     } catch (e) { return resolve({ ok: false, output: String(e && e.message || e) }); }
     const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (_) {} }, timeoutMs || 8000);
-    child.stdout.on('data', d => { out += String(d); });
-    child.stderr.on('data', d => { out += String(d); });
+    child.stdout.on('data', d => { chunks.push(Buffer.isBuffer(d) ? d : Buffer.from(String(d))); });
+    child.stderr.on('data', d => { chunks.push(Buffer.isBuffer(d) ? d : Buffer.from(String(d))); });
     child.on('error', e => { clearTimeout(timer); resolve({ ok: false, output: String(e && e.message || e) }); });
-    child.on('close', code => { clearTimeout(timer); resolve({ ok: code === 0, code, output: out.trim().slice(0, 400) }); });
+    child.on('close', code => { clearTimeout(timer); resolve({ ok: code === 0, code, output: decodeOut(Buffer.concat(chunks)).replace(/\0/g, '').trim().slice(0, 400) }); });
   });
 }
 
@@ -176,7 +188,12 @@ async function checkItem(it, roots) {
   if (it.kind === 'system') {
     for (const [cmd, args] of it.probes || []) {
       const r = await runQuick(cmd, args, 8000);
-      if (r.ok) return Object.assign(base, { ok: true, detail: String(r.output || '').split(/\r?\n/)[0].slice(0, 120) || '可用' });
+      if (r.ok) {
+        // wsl -l -v 的第一行是表头「NAME STATE VERSION」，拿它当结果等于没显示任何信息。
+        const lines = String(r.output || '').split(/\r?\n/).map(s => s.replace(/\0/g, '').trim())
+          .filter(s => s && !/^NAME\s+STATE/i.test(s));
+        return Object.assign(base, { ok: true, detail: (lines[0] || '可用').slice(0, 120) });
+      }
     }
     return Object.assign(base, { ok: false, detail: '没检测到' });
   }

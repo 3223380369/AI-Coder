@@ -16,6 +16,26 @@
       return 'file://' + location.pathname.replace(/[^/\\]+$/, 'browser-home.html');
     }
 
+    // 广告拦截状态必须是现查现显示：文案以前写死成「已开启」，
+    // 用户关掉开关后仍然说开启，规则数和拦截数也不出现，等于骗人。
+    function statusText(st) {
+      if (!st) return '就绪 · 广告拦截状态读取失败';
+      if (st.error) return '就绪 · 广告拦截状态读取失败：' + String(st.error).slice(0, 40);
+      if (!st.enabled) return '就绪 · 广告拦截已关闭';
+      return '就绪 · 广告拦截已开启（' + (Number(st.rules) || 0) + ' 条规则 · 已拦 ' + (Number(st.blocked) || 0) + ' 次）';
+    }
+
+    function refreshStatus() {
+      const el = $('#browserStatus');
+      if (!el) return;
+      if (!activeId) { el.textContent = '没有打开的标签页'; return; }
+      el.textContent = '就绪 · 正在读取广告拦截状态';
+      Promise.resolve()
+        .then(() => api.invoke('browser:stats'))
+        .then(st => { if (activeId && el.isConnected) el.textContent = statusText(st); })
+        .catch(e => { if (el.isConnected) el.textContent = '就绪 · 广告拦截状态读取失败：' + ((e && e.message) || e); });
+    }
+
     function normalize(q) {
       const text = String(q || '').trim();
       if (!text) return '';
@@ -50,7 +70,7 @@
       const t = tabs.find(x => x.id === id);
       if (!t) return;
       $('#bUrl').value = t.url || '';
-      $('#browserStatus').textContent = '就绪 · 广告拦截已开启';
+      refreshStatus();
       bindActions(t);
     }
 
@@ -114,6 +134,7 @@
 
     function ensure() {
       if (!tabs.length) create(homeUrl());
+      else refreshStatus();
     }
 
     function bind() {

@@ -282,6 +282,9 @@ function setupAdblock() {
     try {
       const u = details.url || '';
       if (details.resourceType === 'mainFrame') return cb({ cancel: false });
+      // 设置里的「网页广告拦截」开关必须真生效：以前这里不看设置，
+      // 关掉开关后请求照拦、按钮成了摆设，界面上却一直写「已开启」。
+      if (!store.getSettings().adblock) return cb({ cancel: false });
       ensureAdblock();
       let host = '';
       try { host = new URL(u).hostname.toLowerCase(); } catch (_) {}
@@ -590,7 +593,7 @@ function registerIpc() {
       version: app.getVersion(),
       data: d.data, workspace: store.workspace(), workspaceInfo: store.workspaceInfo(),
       hardware: models.hardware(), settings: store.getSettings(),
-      adblock: { rules: adblock.count, blocked: adblock.blocked },
+      adblock: { rules: ensureAdblock().count, blocked: adblock.blocked, enabled: !!store.getSettings().adblock },
       runtime: (resources.findRuntimeDir(store.getSettings()) || {}).path || models.RUNTIME_DIR,
       runtimeInfo: resources.manifest(store.getSettings()),
     };
@@ -1100,7 +1103,15 @@ function registerIpc() {
     finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {} }
   });
 
-  registerSystemIpc({ ipcMain, shell, clipboard, adblock });
+  registerSystemIpc({
+    ipcMain, shell, clipboard,
+    // 每次现取：compileAdblock() 会整体替换 adblock，闭包捕获旧引用会让统计恒为 0。
+    getAdblockStats: () => {
+      const a = ensureAdblock();
+      const s = store.getSettings();
+      return { rules: Number(a && a.count) || 0, blocked: Number(a && a.blocked) || 0, enabled: !!s.adblock };
+    },
+  });
   registerEnvIpc({ ipcMain, store, getWin: () => win });
   registerUpdateIpc({ ipcMain, getVersion: () => app.getVersion(), shell });
   registerPanelsIpc({ ipcMain, root: __dirname });

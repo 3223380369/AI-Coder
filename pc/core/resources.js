@@ -107,6 +107,19 @@ function assetRow(name, p, required) {
   return { name, path: p || '', ok, required: !!required, size: i.size, sizeText: sizeText(i.size) };
 }
 
+// 不同 llama.cpp 构建里核心动态库命名不一样：CPU 内置包是 libllama.dll，
+// 官方 Vulkan/CUDA 发行包是 llama.dll（外加 llama-server-impl.dll）。
+// 以前只认 libllama.dll，导致换成官方包后这里永远报"缺失"，属于写死的断言。
+const LLAMA_DEP_NAMES = ['llama.dll', 'libllama.dll', 'llama-server-impl.dll'];
+
+function llamaDep(settings) {
+  for (const name of LLAMA_DEP_NAMES) {
+    const a = findAsset(path.join('llama', name), settings);
+    if (a) return a.path;
+  }
+  return '';
+}
+
 function manifest(settings) {
   settings = settings || CURRENT;
   const root = findRuntimeDir(settings);
@@ -114,7 +127,7 @@ function manifest(settings) {
   const a = asrFiles(settings);
   const list = [
     assetRow('llama-server', llamaServer(settings), true),
-    assetRow('llama 依赖', findAsset(path.join('llama', 'libllama.dll'), settings) ? path.join(llamaDir(settings), 'libllama.dll') : '', true),
+    assetRow('llama 依赖', llamaDep(settings), true),
     assetRow('ffmpeg', f, true),
     assetRow('ASR 模型', a.model, true),
     assetRow('ASR 词表', a.tokens, true),
