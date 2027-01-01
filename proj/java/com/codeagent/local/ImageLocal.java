@@ -103,6 +103,17 @@ public class ImageLocal {
      * 最后只留 ASCII 字母、数字和逗号——宁可少几个词，也不能让汉字进 CLIP。
      */
     public static String promptToEnglish(String zh) {
+        return promptToEnglish(zh, null);
+    }
+
+    /**
+     * 同上，但把「词典里没有、因此被丢掉」的中文片段回填进 note。
+     *
+     * <p>为什么要有这个：以前没覆盖的词静默消失，实测「一只戴帽子的猫坐在窗台上」转出来是
+     * 「cat windowsill」——「戴帽子的」整句没了，用户看到的图和提示词不符，却不知道是转换丢词。
+     * 现在既补词（帽子/颜色/动作/服饰），也把真没覆盖到的词明说给用户。
+     */
+    public static String promptToEnglish(String zh, StringBuilder note) {
         if (zh == null) return "";
         String s = zh.trim();
         if (s.length() == 0) return "";
@@ -113,6 +124,39 @@ public class ImageLocal {
                 {"水彩画", "watercolor painting"}, {"油画", "oil painting"}, {"插画", "illustration"},
                 {"动漫风", "anime style"}, {"赛博朋克", "cyberpunk"}, {"中国风", "chinese style"},
                 {"水墨", "ink wash"}, {"素描", "pencil sketch"}, {"3d渲染", "3d render"},
+                // 服饰：以前完全没有，戴帽子这类描述会被整段丢掉
+                {"戴着帽子", "wearing a hat"}, {"戴帽子", "wearing a hat"}, {"带帽子", "wearing a hat"},
+                {"帽子", "hat"}, {"戴着围巾", "wearing a scarf"}, {"围巾", "scarf"},
+                {"戴着眼镜", "wearing glasses"}, {"眼镜", "glasses"}, {"连衣裙", "dress"},
+                {"裙子", "skirt"}, {"外套", "jacket"}, {"夹克", "jacket"}, {"手套", "gloves"},
+                {"皮鞋", "leather shoes"}, {"鞋子", "shoes"}, {"背包", "backpack"},
+                // 颜色
+                {"红色", "red"}, {"蓝色", "blue"}, {"绿色", "green"}, {"黄色", "yellow"},
+                {"白色", "white"}, {"黑色", "black"}, {"灰色", "gray"}, {"紫色", "purple"},
+                {"粉色", "pink"}, {"金色", "golden"}, {"棕色", "brown"}, {"咖啡色", "brown"},
+                {"橘色", "orange"}, {"彩色", "colorful"},
+                // 姿态与动作
+                {"坐在", "sitting on"}, {"站在", "standing on"}, {"躺在", "lying on"},
+                {"趴在", "lying on"}, {"坐着", "sitting"}, {"站着", "standing"}, {"躺着", "lying down"},
+                {"趴着", "lying on its front"}, {"奔跑", "running"}, {"跳跃", "jumping"},
+                {"飞行", "flying"}, {"回头看", "looking back"}, {"看向镜头", "looking at camera"},
+                {"看镜头", "looking at camera"}, {"微笑", "smiling"}, {"睡觉", "sleeping"},
+                {"吃东西", "eating"}, {"喝水", "drinking"},
+                // 形态与质感
+                {"毛茸茸", "fluffy"}, {"可爱", "cute"}, {"巨大", "huge"}, {"很小", "tiny"},
+                {"特写", "close-up"}, {"背景虚化", "shallow depth of field"}, {"复古", "vintage"},
+                {"极简", "minimalist"}, {"发光", "glowing"}, {"透明", "transparent"},
+                {"光滑", "smooth"}, {"粗糙", "rough"},
+                // 常见物件
+                {"纸箱", "cardboard box"}, {"箱子", "box"}, {"毛线球", "ball of yarn"},
+                {"牛奶", "milk"}, {"杯子", "cup"}, {"书本", "book"}, {"椅子", "chair"},
+                {"床", "bed"}, {"地毯", "carpet"}, {"窗帘", "curtain"}, {"花瓶", "vase"},
+                {"台灯", "lamp"}, {"键盘", "keyboard"}, {"手机", "phone"},
+                // 场景
+                {"阳台", "balcony"}, {"院子", "courtyard"}, {"公园", "park"},
+                {"街角", "street corner"}, {"咖啡馆", "cafe"}, {"书店", "bookstore"},
+                {"图书馆", "library"}, {"办公室", "office"}, {"卧室", "bedroom"},
+                {"教室", "classroom"}, {"地铁", "subway"},
                 {"橘猫", "orange tabby cat"}, {"窗台", "windowsill"}, {"暖光", "warm light"},
                 {"沙发", "sofa"}, {"桌子", "table"}, {"窗户", "window"}, {"桥", "bridge"},
                 {"小船", "small boat"}, {"烟花", "fireworks"}, {"灯笼", "lantern"},
@@ -142,9 +186,12 @@ public class ImageLocal {
                 {"汽车", "car"}, {"摩托车", "motorcycle"}, {"火车", "train"}, {"飞机", "airplane"},
                 {"咖啡杯", "coffee cup"}, {"一本书", "a book"}, {"花束", "bouquet"},
                 {"苹果", "apple"}, {"红苹果", "red apple"}, {"蛋糕", "cake"}, {"面包", "bread"},
-                {"生成", ""}, {"帮我", ""}, {"给我", ""}, {"画一", ""}, {"画个", ""}, {"绘制", ""},
-                {"一张", ""}, {"一幅", ""}, {"一个", ""}, {"图片", ""}, {"照片", ""}, {"图像", ""},
-                {"的", " "}, {"请", ""}, {"想要", ""}, {"来", ""}, {"看看", ""}
+                {"生成", ""}, {"帮我", ""}, {"给我", ""}, {"画一只", ""}, {"画一", ""}, {"画个", ""},
+                {"绘制", ""}, {"一张", ""}, {"一幅", ""}, {"一个", ""}, {"一只", ""}, {"图片", ""},
+                {"照片", ""}, {"图像", ""}, {"的", " "}, {"请", ""}, {"想要", ""}, {"来", ""},
+                {"看看", ""}, {"在", " "}, {"上", " "}, {"里", " "}, {"着", " "}, {"了", " "},
+                // 单字兜底：留着会变成丢词提示里那些莫名其妙的「只」「坐」
+                {"只", " "}, {"坐", "sitting"}, {"站", "standing"}, {"躺", "lying"}
         };
         String low = s.toLowerCase(Locale.US);
         // 分两遍：先把两字以上的词换掉，再换单字。
@@ -153,20 +200,47 @@ public class ImageLocal {
             for (String[] kv : dict) {
                 boolean single = kv[0].length() == 1;
                 if ((pass == 0) == single) continue;
+                // 用空格拼接，不要插逗号：插了会把「sitting on」「windowsill」「red」「scarf」
+                // 这类本来该连读的短语切断（实测出来是「sitting on , windowsill , red , scarf」）。
                 if (low.contains(kv[0])) low = low.replace(kv[0], " " + kv[1] + " ");
             }
         }
         // 剩下没被词典覆盖的汉字、全角标点、emoji 一律丢掉，别让它们进 CLIP。
         // 这里手写逐字符过滤，不用带 unicode 转义的正则——源码里那种写法会被预处理器吃掉。
+        // 丢的时候把连续汉字片段记下来，最后如实告诉用户哪些词没转过去。
         StringBuilder sb = new StringBuilder();
+        StringBuilder cn = new StringBuilder();
+        java.util.List<String> dropped = new java.util.ArrayList<String>();
         for (int i = 0; i < low.length(); i++) {
             char c = low.charAt(i);
+            boolean cjk = c >= '\u4e00' && c <= '\u9fff';
+            if (cjk) {
+                cn.append(c);
+                continue;
+            }
+            if (cn.length() > 0) {
+                String w = cn.toString();
+                if (!dropped.contains(w)) dropped.add(w);
+                cn.setLength(0);
+            }
             boolean keep = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
                     || c == ',' || c == ' ' || c == '-';
             sb.append(keep ? c : ' ');
         }
+        if (cn.length() > 0) {
+            String w = cn.toString();
+            if (!dropped.contains(w)) dropped.add(w);
+        }
         String out = sb.toString().replaceAll("\\s+", " ").trim();
         out = out.replaceAll("(^\\s*,+)|(,+\\s*$)", "").replaceAll("(,\\s*){2,}", ", ").trim();
+        if (note != null && dropped.size() > 0) {
+            note.append("提示词里这些词没有英文对照、喂给 CLIP 会被丢掉：");
+            for (int i = 0; i < dropped.size(); i++) {
+                if (i > 0) note.append("、");
+                note.append(dropped.get(i));
+            }
+            note.append("。要它们真出现在画面里，请直接写英文（例如 wearing a hat / red dress），或换个说法。");
+        }
         if (!out.matches(".*[a-z].*")) return "";
         return out;
     }
@@ -272,7 +346,8 @@ public class ImageLocal {
         // 中文「生成一张森林晨雾的图片」出来是一屏扭曲的假字。所以这里先做中→英转换。
         String ptSd = pt;
         if (hasCjk(pt)) {
-            ptSd = promptToEnglish(pt);
+            StringBuilder lost = new StringBuilder();
+            ptSd = promptToEnglish(pt, lost);
             if (ptSd.length() == 0) {
                 ptSd = "a beautiful detailed scene, natural light, high quality";
                 r.note = "这个扩散模型的文本编码器只认英文，中文没法直接转成画面词，"
@@ -281,7 +356,12 @@ public class ImageLocal {
             } else {
                 r.note = "提示词已按词典转成英文再喂扩散模型（CLIP 不认中文）：" + ptSd;
             }
-            App.append("debug_pipeline.txt", "[出图] 中文提示词转英文：" + ptSd);
+            if (lost.length() > 0) {
+                // 丢词必须让用户看见：以前「戴帽子的」整段消失，图和描述不符却没人知道为什么
+                r.note = (r.note == null ? "" : r.note + "\n") + "⚠️ " + lost.toString();
+            }
+            App.append("debug_pipeline.txt", "[出图] 中文提示词转英文：" + ptSd
+                    + (lost.length() > 0 ? " | 丢词：" + lost : ""));
         }
         int w = align(p.i(Prefs.K_IMAGE_W, defaultSize()), 512);
         int h = align(p.i(Prefs.K_IMAGE_H, defaultSize()), 512);
