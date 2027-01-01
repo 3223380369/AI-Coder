@@ -56,6 +56,8 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     private static final int REQ_BK_IMPORT = 3102;
     /** 相册选图（选完直接当附件进对话）。 */
     private static final int REQ_GALLERY = 3103;
+    /** 相册选择器没交回图片时，是否已经自动回落过一次文件选择器（防止来回弹）。 */
+    private boolean galleryFellBack = false;
     /** 拍照（输出写进本应用自己的缓存文件，再由附件链路读进来）。 */
     private static final int REQ_CAMERA = 3104;
     /** 拍照取字入库：拍完不走对话，直接取字落成文档再重建索引。 */
@@ -1250,6 +1252,7 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
     /** 从相册选一张图：13 以上用系统相册选择器（快、不用给整盘权限），老系统退回文件选择器。 */
     @Override
     public void pickGallery() {
+        galleryFellBack = false;
         try {
             Intent i;
             if (Build.VERSION.SDK_INT >= 33) {
@@ -1691,9 +1694,29 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
             if (u != null) importAudioMmproj(u);
             return;
         }
-        if (requestCode == REQ_GALLERY && resultCode == RESULT_OK && data != null) {
-            Uri u = data.getData();
-            if (u != null) attachFile(u);
+        if (requestCode == REQ_GALLERY) {
+            // 相册这条路上以前是静默返回：2027-01-01 实测点了相册里的照片，回到对话里
+            // 一个附件都没挂上，界面上也没有任何提示，用户只能猜「是不是没点到」。
+            // 现在无论成功失败都留一条痕迹，失败还把原因写进对话。
+            Uri u = (data != null) ? data.getData() : null;
+            App.append("debug_pipeline.txt", "[相册] 选择器返回 resultCode=" + resultCode
+                    + " uri=" + (u == null ? "null" : u.toString()));
+            if (resultCode == RESULT_OK && u != null) {
+                attachFile(u);
+                return;
+            }
+            // 半屏相册选择器（部分机型 / 模拟器）上，点一下图片只是预览，不点底部的「添加」
+            // 就直接返回 RESULT_CANCELED。这不是用户没选，是那条路走不通：
+            // 自动换成系统文件选择器（图片过滤）再给一次机会，别让「从相册选」变成死按钮。
+            if (!galleryFellBack) {
+                galleryFellBack = true;
+                chat.note("⚠️ 系统相册选择器这次没把图片交回来（" + (resultCode == RESULT_OK ? "拿到的是空地址" : "返回了取消")
+                        + "），已经换成文件选择器再选一次图片");
+                startPicker(REQ_ATTACH, new String[]{"image/*"});
+            } else {
+                galleryFellBack = false;
+                chat.note("⚠️ 这次没有选到图片，可以点回形针用「选文件」直接挑图片");
+            }
             return;
         }
         if (requestCode == REQ_CAMERA) {

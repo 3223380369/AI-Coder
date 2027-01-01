@@ -73,10 +73,18 @@ public class Agent {
         void onStatus(String status);
     }
 
-    private static final Pattern CMD = Pattern.compile("<<\\s*([A-Za-z_]+)\\s*(?::\\s*([^\\n]*?))?\\s*>>");
-    /** 残缺命令（缺收尾 >>）的兜底识别：<<RESEARCH: 一行查询 */
+    /**
+     * 命令识别。2027-01-01 实测：LFM3-Omni 2B 带图轮把命令写成了**一层**尖括号
+     * （<SEARCH: 图上的字、数字、标题>），这里原来只认两层，于是既不执行也不报错，
+     * 全文当正文往外吐，模型还接着一句句往下写同样的命令，一路撞到 max_tokens。
+     * 用户看到的就是「答案被截断」+ 满屏英文尖括号。现在一层两层都认。
+     * 名字必须出现在登记表里（isKnownCmd）才当命令，避免把 HTML 标签当工具调用。
+     */
+    private static final Pattern CMD =
+            Pattern.compile("<{1,2}\\s*([A-Za-z_]{2,})\\s*(?::\\s*([^\\n]*?))?\\s*>{1,2}");
+    /** 残缺命令（缺收尾 >）的兜底识别：<<RESEARCH: 一行查询 */
     private static final Pattern TRUNC_CMD =
-            Pattern.compile("<<\\s*([A-Za-z_]+)\\s*:\\s*([^\\n]+)$");
+            Pattern.compile("<{1,2}\\s*([A-Za-z_]{2,})\\s*:\\s*([^\\n]+)$");
 
     private final Context ctx;
     private final Prefs prefs;
@@ -360,6 +368,18 @@ public class Agent {
 
     /** 这一轮要带的图片路径（手机上的绝对文件，App 私有缓存目录里那份）。 */
     private volatile String turnImage = null;
+    /**
+     * 这一轮图片是不是真的送进了模型（投影器挂上、图进了提示词）。
+     * 2027-01-01 实测：带图轮模型读到图里的数字后反手发 <<RESEARCH>> 去查这些数字，
+     * 联网占了引擎，主生成被判「没有产出内容」。带图轮里图上的字就是答案，
+     * 所以这里留一个标记，执行 RESEARCH/SEARCH/FETCH 前直接拦下。
+     */
+    private volatile boolean imgTurn = false;
+
+    /** 本轮是不是带了图（还没等模型加载，先用登记值判断：注入阶段要用）。 */
+    private boolean hasImgTurn() {
+        return turnImage != null && turnImage.length() > 0;
+    }
     /** 这一轮要带的音频文件（只有“原生音频理解”开着且模型支持时才真的送进去）。 */
     private volatile String turnAudio = null;
     /** 本轮音频的 PCM 缓存：解码一次反复用，工具调用后再问模型时不用重复解码。 */
@@ -695,6 +715,7 @@ public class Agent {
         // 早先在 UI 线程判断会把「第一轮就发图」直接判成视觉不可用）。所以这里只登记，runLocal 里再落实。
         turnImage = imagePath != null && imagePath.length() > 0 ? imagePath : null;
         turnAudio = audioPath != null && audioPath.length() > 0 ? audioPath : null;
+        imgTurn = false;   // 新的一问：上一问的「图真送进去了」标记作废，等 runLocal 里真挂上再置位
         turnPcm = null;   // 新的一问：上一问的 PCM 缓存作废
         userTextForHistory = userText.trim();
         // 同一问题短时间内又问一遍：把「上次是什么时候答的」明确告诉模型，禁止直接复述旧答案
@@ -800,7 +821,11 @@ public class Agent {
         StringBuilder sb = new StringBuilder(answer.length());
         int prev = 0;
         for (Cmd c : cmds) {
-            if (c.start <= prev) continue;
+            // 2027-01-01 实测出来的真 bug：命令正好从第 0 个字开始时（模型经常张口就是
+            // 「<<RESEARCH: X>>」），c.start==prev==0 会命中 `<=` 被 continue 掉，
+            // 结果整条命令一个都没剥，原样当答案展示给用户（界面满屏 <<…>>）。
+            // 这里只跳过真正重叠/落在已剥区**内部**的命令。
+            if (c.start < prev) continue;
             sb.append(answer, prev, Math.min(c.start, answer.length()));
             prev = Math.max(prev, c.end);
         }
@@ -1147,15 +1172,19 @@ public class Agent {
             "【本轮代码已经真实运行过】", "【本轮没有真跑】", "【本轮禁止工具】", "【材料已过期】",
             "【步数用尽】", "【重试】", "【不要复述材料】", "【不要输出指令】", "【命令被截断】",
             "【格式错误】", "【引用校验未通过】", "【必须联网核对】", "【回答太短】",
-            "【数字未证实】", "【强制收尾】", "【重复提问】", "【本轮子模型已经真跑过】"};
+            "【数字未证实】", "【强制收尾】", "【重复提问】", "【本轮子模型已经真跑过】",
+            "【关于这位用户的记忆", "【上面这些是背景", "【上面这段是系统给你", "【本地知识库"};
 
     /** 这段文本是不是程序写给模型的内部指令（旧会话兼容与答案清洗共用）。 */
     private static boolean isInternalText(String text) {
         if (text == null) return false;
         String s = text.trim();
         if (s.length() == 0) return false;
+        // 模型抄壳子时经常把【】写成 []：2027-01-01 看图那一轮，界面上的答案就是
+        // 「[本地知识库 · 这段没检索到]」——原文是【…】，判定按【】写，于是漏掉了。
+        String norm = s.replace('[', '【').replace(']', '】');
         for (String m : INTERNAL_MARKS) {
-            if (s.startsWith(m)) return true;
+            if (s.startsWith(m) || norm.startsWith(m)) return true;
         }
         return false;
     }
@@ -1171,6 +1200,8 @@ public class Agent {
             // 「**【本地知识库 · 来自你自己的文档】**」这种带星号的开头，
             // 之前按「【本地知识库」判前缀就漏了。判定前先剥掉这些装饰。
             String bare = s.replace("*", "").replace("#", "").trim();
+            // 与 isInternalText 同一口径：模型会把【】抄成 []，判定前先归一
+            String bareN = bare.replace('[', '【').replace(']', '】');
             // 内部指令整段剥掉（用户看到的应该是回执事实，而不是我们给模型的交代）
             if (isInternalText(bare)) continue;
             if (s.startsWith("回答要求：") || s.startsWith("要求：先说结论")
@@ -1180,6 +1211,12 @@ public class Agent {
             // 界面上出现「【本地知识库 · workspace/README.md】[K1] 《…》 相关度 0.43」
             // 和块尾那句「要求：用到上面内容时在句末写真实编号…」——那是给模型看的，不是答案。
             if (bare.startsWith("【本地知识库") || bare.startsWith("要求：用到上面内容时")) continue;
+            // 记忆注入块的壳子与逐条行：同样只给模型看
+            if (bareN.startsWith("【关于这位用户的记忆")) continue;
+            if (bareN.startsWith("【本地知识库") || bareN.startsWith("【关于这位用户的记忆")) continue;
+            if (bareN.startsWith("【上面这些是背景") || bareN.startsWith("【上面这段是系统给你")) continue;
+            if (bareN.startsWith("【系统事实：")) continue;
+            if (s.matches("^\\[M\\d+\\]\\s*(长期|最近)\\s*·[\\s\\S]*$")) continue;
             // 「当前时间：…（涉及时效的问题按这个时间判断）」也是注入给模型的时间锚点，
             // 2027-01-01 实测被整句抄进答案，删掉。
             if (s.startsWith("当前时间：") && s.contains("按这个时间判断")) continue;
@@ -1194,12 +1231,16 @@ public class Agent {
         // 知识库编号行/壳子行往往和正文挤在同一段里（只隔一个换行），段落级过滤抓不干净，
         // 这里再按行剥一次：`[K1] 《文件》 相关度 0.43` 与 `【本地知识库 · …】` 都只该给模型看。
         out = out.replaceAll("(?m)^\\s*\\[K\\d+\\]\\s*《[^》]*》\\s*相关度\\s*[0-9.]+\\s*$", "");
-        out = out.replaceAll("(?m)^\\s*【本地知识库[^】]*】\\s*$", "");
+        out = out.replaceAll("(?m)^\\s*[【\\[]本地知识库[^】\\]]*[】\\]]\\s*$", "");
+        out = out.replaceAll("(?m)^\\s*[【\\[]关于这位用户的记忆[^】\\]]*[】\\]]\\s*$", "");
         // 单方括号的伪工具指令（[RESEARCH: 关键词]）：工具语法是双尖括号，这种单方括号
         // 是模型照抄材料里占位符留下的残渣，实测会被当正文显示给用户（2027-01-01）。
         out = out.replaceAll("(?m)^\\s*\\[(RESEARCH|SEARCH|FETCH|WRITE|RUN|KB|LIST|READ|IMAGE|MUSIC|VIDEO)\\s*[:：][^\\]]*\\]\\s*$", "");
         out = out.replaceAll("\\n{3,}", "\n\n").trim();
-        return out.length() == 0 ? text.trim() : out;
+        // 以前这里兜底返回原文：模型整段只复读内部注入块时，剥完是空，兜底又把那些壳子
+        // 原样还给用户看（2027-01-01 看图那一轮，界面上就是一行「【关于这位用户的记忆 ·…】」）。
+        // 剥完为空就说明这一轮模型没有任何面向用户的内容，交给调用方按「空答案」处理。
+        return out;
     }
 
     /**
@@ -1323,6 +1364,9 @@ public class Agent {
         boolean garbageRetry = false;
         boolean shortRetry = false;
         int emptyRetry = 0;
+        // 带图轮里模型反复发联网指令的次数：2027-01-01 实测它连着两轮都把图里的字
+        // 当成检索题材，每轮都被拦下又不肯改口，白等到 1024 token 触顶。
+        int imgBlocked = 0;
         boolean wrappingUp = false;
         // 用户这轮要一段音乐、手机里也有真模型：先真跑，模型只负责如实转述
         preRan.clear();
@@ -1415,6 +1459,47 @@ public class Agent {
             }
 
             List<Cmd> cmds = findCommands(answer);
+            // 带图轮：模型读完图就去联网查图上的字。execute() 里虽然已经拦了，但它会换个
+            // 检索词接着发第二条（实测「图上的字、数字、标题」→「/no_think」...），
+            // 一路写到 1024 token 触顶，用户看到的是满屏尖括号 + 答案被截断。
+            // 这里在派发之前就整体剥掉：一次剥、二次直接把它按到「只能直接回答」。
+            if (imgTurn && !forceAnswer && !cmds.isEmpty()) {
+                boolean allNet = true;
+                for (Cmd c : cmds) {
+                    if (!("RESEARCH".equals(c.name) || "SEARCH".equals(c.name) || "FETCH".equals(c.name))) {
+                        allNet = false;
+                        break;
+                    }
+                }
+                if (allNet) {
+                    imgBlocked++;
+                    String keep0 = stripCmds(answer, cmds).trim();
+                    App.append("debug_pipeline.txt", "[带图轮] 第 " + imgBlocked
+                            + " 次收到联网指令，已整条剥掉（命令 " + cmds.size()
+                            + " 条，剩正文 " + keep0.length() + " 字）");
+                    if (imgBlocked >= 2) {
+                        forceAnswer = true;
+                        if (listener != null) listener.onAssistantDrop();
+                        addAssistantMsg(keep0.length() > 0 ? keep0 : "(又发联网指令)");
+                        addInternal("【看图轮禁止联网】这一轮你只能看着图回答，联网工具已经彻底停用，"
+                                + "再写也不会执行。现在直接把图上的内容说出来：用中文，把话说完，"
+                                + "不要出现任何尖括号包围的东西。");
+                        Listener li2 = listener;
+                        if (li2 != null) li2.onNote("模型连续两次想联网查图里的字，已强制它直接看图回答");
+                        continue;
+                    }
+                    cmds = new ArrayList<Cmd>();
+                    if (keep0.length() == 0) {
+                        // 整条输出就是一条联网指令：这不是答案，别展示给用户，重问一次
+                        if (listener != null) listener.onAssistantDrop();
+                        addAssistantMsg(answer);
+                        addInternal("【看图轮禁止联网】图上的字就是答案。上一句里只有一条联网指令，"
+                                + "没有内容。现在直接抄写/描述图上的内容，用中文回答。");
+                        continue;
+                    }
+                    answer = keep0;
+                }
+            }
             // 闲聊轮：就算模型自己吐出工具指令也不执行，直接当答案交给用户。
             // 否则小模型会在这里无限调工具，最后交白卷。
             if (noToolsThisTurn && !cmds.isEmpty()) {
@@ -1504,7 +1589,7 @@ public class Agent {
                 // 事实型问题却直接作答（没查、没引用）：给它一次“必须联网核对”的机会。
                 // 程序已经把实时数字取回来并写进提示时不再走这一步：那一轮不需要模型自己去发检索指令，
                 // 再逼它发 <<RESEARCH>> 只会把已经取到的答案丢掉（小模型还会把指令吐成乱码）。
-                if (!forceAnswer && !factRetry && !factsInjected && needsFacts(lastUserText())
+                if (!imgTurn && !forceAnswer && !factRetry && !factsInjected && needsFacts(lastUserText())
                         && (!Research.hasCitation(answer) || evidence.isEmpty())
                         && answer.indexOf("```") < 0) {
                     factRetry = true;
@@ -1517,7 +1602,7 @@ public class Agent {
                     continue;
                 }
                 // 模型仍不肯发 RESEARCH（小模型常见）：App 直接代它检索一轮，绝不让它凭记忆答版本/日期。
-                if (!forceAnswer && factRetry && !factForced && !factsInjected && needsFacts(lastUserText())
+                if (!imgTurn && !forceAnswer && factRetry && !factForced && !factsInjected && needsFacts(lastUserText())
                         && (evidence.isEmpty() || !Research.hasCitation(answer))
                         && answer.indexOf("```") < 0) {
                     factForced = true;
@@ -1558,6 +1643,17 @@ public class Agent {
                 String finalText = Research.verify(answer, evidence);
                 if (factsInjected) finalText = stripFabricatedMath(finalText);
                 finalText = stripInjectedInstructions(finalText);
+                // 剥完是空：这一轮模型只把喂给它的内部说明抄了一遍，没有任何面向用户的内容。
+                // 以前会把原文还给用户，界面上就出现一行内部壳子，用户以为程序坏了。
+                // 现在按「没答上来」如实说，并把原因（只复读了内部说明）写进日志。
+                boolean onlyEcho = finalText.trim().length() == 0 && answer.trim().length() > 0;
+                if (onlyEcho) {
+                    App.append("debug_pipeline.txt", "[内部复读] 模型整段只复读了内部注入块，本轮无有效答案");
+                    Listener le = listener;
+                    if (le != null) le.onNote("⚠ 这一轮模型只重复了喂给它的背景说明，没回答你的问题（已拦下，没当成答案）");
+                    finalText = "这一轮模型没有正面回答你的问题（它只把内部背景说明抄了一遍）。"
+                            + "再发一次，或把问题说得更具体一点就行。";
+                }
                 // 子智能体回执兜底：0.8B 主模型实测经常不把子模型写的代码贴出来，
                 // 只回一句「已确认、已派活」，用户白等一次派活。回执里有代码而答案里没有，
                 // 就把回执正文原样接在后面——代码是子模型真写的，程序负责送到用户眼前。
@@ -1637,12 +1733,17 @@ public class Agent {
             if (repeat >= 1) {
                 // 同一条命令重复出现：别再执行第二遍，把已有结果告诉它继续，
                 // 连续重复两次就强制它收起工具、直接给最终答案。
+                // 2027-01-01 补：以前 repeat==1 时只 continue、不给任何反馈，
+                // 模型面对一模一样的上下文又原样重发，白烧一轮（实测能空转到 max_tokens）。
                 if (repeat >= 2) {
                     forceAnswer = true;
                     addInternal("【强制收尾】这条命令已经执行过两次，结果就在上面。"
                             + "现在禁止再调用任何工具，请直接给出最终答案（可以基于已有结果说明）。");
                     Listener lr = listener;
                     if (lr != null) lr.onNote("检测到重复命令，要求模型直接给答案");
+                } else {
+                    addInternal("【重复命令】这条命令刚才已经执行过，结果就在上面的工具回执里。"
+                            + "不要再发同一条命令，直接用中文把结果讲给用户。");
                 }
                 continue;
             }
@@ -2180,11 +2281,13 @@ public class Agent {
                 // 问的是用户自己的文档却一段都没检索到：明确告诉模型「手里没材料」，
                 // 不给它编造的余地。实测小模型这时会编出目录列表、图片编号和代码。
                 if (localAsk) {
-                    contents.set(at, contents.get(at) + "\n\n【本地知识库 · 这段没检索到】"
+                    contents.set(at, "【本地知识库 · 这段没检索到】"
                             + "用户问的是他自己文档/代码里的内容，本轮一段相关材料都没检索到。"
                             + "不许编造文件名、目录、清单、图片编号或代码；"
                             + "直接说明「知识库里没检索到这段内容」，并给出下一步："
-                            + "在设置→知识库点「重建索引」，或在「代码」页直接打开对应文件。");
+                            + "在设置→知识库点「重建索引」，或在「代码」页直接打开对应文件。"
+                            + "\n\n【上面这段是系统给你的交代，不是用户说的话。用户这次真正问的是】\n"
+                            + contents.get(at));
                     App.append("debug_pipeline.txt", "[知识库] 已注入「没检索到」的诚实提示（问的是本地文档）");
                 }
                 return 0;
@@ -2194,9 +2297,12 @@ public class Agent {
             blk = Util.truncate(blk, Math.max(120, room));
             // 以前把资料作为一条 "tool" 消息插在用户问题后面。chatml 模板对 tool 角色的
             // 处理各家不一样（Qwen 系要求 tool_call_id 配对），实测 3B 模型会把整段落忽略、
-            // 直接回「资料中没有提到」。改成直接拼进用户这条消息里，位置在问题之后，
-            // 和事实预取块一个做法，模型一定会读到。
-            contents.set(at, contents.get(at) + "\n\n" + blk);
+            // 直接回「资料中没有提到」。后来改成拼进用户这条消息里、位置在问题之后，
+            // 又踩了新坑：排在问题之后就是排在生成位置之前，2027-01-01 实测模型直接顺着
+            // 材料块往下写，把「【本地知识库 · workspace/README.md】[K1] …」当成答案抄给用户。
+            // 现在统一压在问题「前面」：提示词结尾永远是用户问的那句话。
+            contents.set(at, blk + "\n\n【上面这些是背景材料，不是用户说的话。用户这次真正问的是】\n"
+                    + contents.get(at));
             StringBuilder src = new StringBuilder();
             StringBuilder quote = new StringBuilder();
             for (KnowledgeBase.Chunk ch : hits) {
@@ -2317,9 +2423,15 @@ public class Agent {
             }
             if (at < 0) return 0;
             String blk = Util.truncate(Memory.block(hits), room);
-            roles.add(at + 1, "tool");
-            contents.add(at + 1, blk);
-            App.append("debug_pipeline.txt", "[记忆] 注入 1 条 / " + blk.length() + " 字（配额 " + room + "）");
+            // 以前把记忆块作为一条 tool 消息插在用户问题「后面」，也就是紧挨着 assistant 生成位置。
+            // 2027-01-01 实测：LFM3-Omni 看图那一轮，模型直接把这块的标题原样当成答案吐了出来
+            // （答案全文就是「【关于这位用户的记忆 · 不是联网结果，也不是他的文档】」），
+            // 用户看到的是一行内部壳子。根因就是它排在本轮最后——模型只会顺着最后一段往下写。
+            // 改成压在用户这句问题的「前面」：提示词结尾永远是用户真正问的话，模型才会正面回答。
+            contents.set(at, blk + "\n\n【上面这些是背景，不是用户说的话。用户这次真正问的是】\n"
+                    + contents.get(at));
+            App.append("debug_pipeline.txt", "[记忆] 注入 1 条 / " + blk.length() + " 字（配额 " + room
+                    + "），压在问题之前");
             return blk.length();
         } catch (Throwable t) {
             App.append("debug_pipeline.txt", "[记忆] 跳过：" + t);
@@ -2589,9 +2701,17 @@ public class Agent {
         int kbRoom = Math.min(400, (int) (injectRoom * 0.75));
         // 闲聊/短句轮不查知识库、不带记忆：这两块每轮内容都在变（记忆里还含上一轮回答原文），
         // 既让模型把「上次怎么答的」抄进本轮，也把提示词尾部改得接不上缓存。
-        int usedKb = noToolsThisTurn ? 0 : injectKnowledge(roles, contents, kbRoom);
-        if (!noToolsThisTurn) {
+        int usedKb = (noToolsThisTurn || hasImgTurn()) ? 0 : injectKnowledge(roles, contents, kbRoom);
+        if (hasImgTurn()) {
+            // 带图轮不查知识库：2027-01-01 实测「这张图里写的是什么」被判成「问用户自己的文档」，
+            // 于是注入了一段「【本地知识库 · 这段没检索到】…不许编造…」，小模型直接把这段壳子
+            // 当成答案抄了出来（界面上一行「[本地知识库 · 这段没检索到]」）。图上的字才是材料。
+            App.append("debug_pipeline.txt", "[知识库] 跳过：本轮是看图轮，图上的字就是材料");
+        }
+        if (!noToolsThisTurn && !hasImgTurn()) {
             injectMemory(roles, contents, Math.min(120, Math.max(0, injectRoom - usedKb)));
+        } else if (hasImgTurn()) {
+            App.append("debug_pipeline.txt", "[记忆] 跳过：本轮是看图轮，提示词越短模型越能看住图");
         }
 
         // 事实类问题（日期 / 金价 / 汇率 / 天气）：先把真实数字取回来，模型只负责用中文说清楚。
@@ -2645,9 +2765,22 @@ public class Agent {
                 }
                 if (at >= 0) {
                     imgSent = true;
+                    imgTurn = true;
+                    // 2027-01-01 实测：LFM3-Omni 2B 真读到了图里的「24 层 · KV 2 头 · 原生上限 262144」
+                    // 这些数字（说明视觉通路是通的），但它把这些字当成「要去查证的题材」，
+                    // 反手就发了一条 <<RESEARCH: 模型结构：24层…>>，联网研究了 59 秒，
+                    // 结果这一轮既没抄图上的标题，还因为研究占了引擎、主生成被判「没有产出内容」。
+                    // 带图的轮次里，图上的字就是答案本身，不是检索题材：这里把话说死。
+                    // 注意：这段里**故意不写出工具标签的字面**（以前写「禁止发 <<RESEARCH>>」，
+                    // 实测 2B 模型直接把标签抄进正文，然后一句一句重复到撞 max_tokens）。
+                    // 否定式提到标签 = 把标签塞进上下文，小模型只会照着复读。
+                    contents.set(at, "[系统事实：这一轮你确实看到了用户发来的图片。"
+                            + "这一轮没有联网工具可用，也不要去查任何资料。"
+                            + "图上的字、数字、标题就是用户要的答案：直接用中文照抄或描述，"
+                            + "把话说完整，不要输出任何尖括号包裹的指令。]\n\n" + contents.get(at));
                     Listener ln = listener;
                     if (ln != null) ln.onNote("🖼 这张图已进本轮提示词（" + engine.visionInfo() + "）");
-                    App.append("debug_pipeline.txt", "[图片] " + pic + " 已插入本轮用户消息");
+                    App.append("debug_pipeline.txt", "[图片] " + pic + " 已插入本轮用户消息，并钉死「不许拿图内容去检索」");
                 }
             } else {
                 picUnseen = true;
@@ -2762,7 +2895,7 @@ public class Agent {
                     if (audSent) pre.append(mk).append("\n");
                     contents.set(i, pre + c0);
                     App.append("debug_pipeline.txt", "[媒体marker] 图=" + imgSent + " 音=" + audSent
-                            + " 数量=" + (imgSent ? 1 : 0) + (audSent ? 1 : 0));
+                            + " 数量=" + ((imgSent ? 1 : 0) + (audSent ? 1 : 0)));
                     break;
                 }
             }
@@ -2790,6 +2923,12 @@ public class Agent {
             // 闲聊连工作区清单都不给：实测清单里的 quick_sort.py 会把「你好」带成一篇快速排序讲解。
             // 清单是给任务轮用的，闲聊只需要一句回答。
             if (hint.length() > 0) block = "";
+            // 看图轮也不挂工作区清单：实测带图轮的提示词已经 4600 字，2B 模型在这么长的前缀
+            // 里根本抓不住「照抄图上这行字」这种小事，反而跑去抄清单和注入块。清单对看图没用。
+            if (block.length() > 0 && hasImgTurn()) {
+                block = "";
+                App.append("debug_pipeline.txt", "[清单] 跳过：本轮是看图轮，清单对看图没用，缩短前缀");
+            }
             for (int i = contents.size() - 1; i >= 0; i--) {
                 if (!"user".equals(roles.get(i))) continue;
                 String c0 = contents.get(i) == null ? "" : contents.get(i);
@@ -2947,7 +3086,9 @@ public class Agent {
         } catch (Throwable ignored) {
         }
 
-        final int maxTok = Math.max(64, prefs.i(Prefs.K_MAXTOK, 768));
+        // 兜底默认值必须与 Prefs 里的默认值（2048）一致：以前这里写的是 768，
+        // 键一旦缺失，同一台手机就会出现「设置页显示 2048、实际只用 768」的截断。
+        final int maxTok = Math.max(64, prefs.i(Prefs.K_MAXTOK, 2048));
         float temp = prefs.f(Prefs.K_TEMP, 0.7f);
         float topP = prefs.f(Prefs.K_TOPP, 0.8f);
         float rep = prefs.f(Prefs.K_REPEAT, 1.1f);
@@ -3075,10 +3216,17 @@ public class Agent {
         String lm = "<|im_start|>assistant\n";
         int la = prompt.lastIndexOf(lm);
         chainScaffold = la >= 0 ? prompt.substring(la + lm.length()) : "";
-        // 速度/缓存复用情况显示在状态栏，方便你判断这台机器还能不能上更大的模型
+        // 速度/缓存复用情况显示在状态栏，方便你判断这台机器还能不能上更大的模型。
+        // 2027-01-01 实测：stats 末尾那段「ids 65722[模型] 30172[结构] …」是逐 token 的调试表，
+        // 整段塞进标题栏后界面只显示成一串乱码（用户看到「18[码] 1820[匝 263[ݠ12720[>>]」），
+        // 这里只留正常人能读的前半段。
         String st = engine.stats();
         long wall = System.currentTimeMillis() - tStart;
-        setStatus("就绪 · " + (st.length() > 0 ? st : (wall + " ms")));
+        String stShow = st.length() > 0 ? st : (wall + " ms");
+        int idsAt = stShow.indexOf("ids ");
+        if (idsAt > 0) stShow = stShow.substring(0, idsAt).trim();
+        if (stShow.length() > 96) stShow = stShow.substring(0, 96) + "…";
+        setStatus("就绪 · " + stShow);
         // 真被 max_tokens 掐断时当场说破：以前只能靠“感觉没写完”猜，用户会以为是程序在截断回答。
         // 这里只发一条旁注，不改 out 本身——answer 要原样留着给下一轮续写（前缀缓存靠它）。
         if (st.contains("输出触顶")) {
@@ -3101,7 +3249,53 @@ public class Agent {
             if (l3 != null) l3.onError("模型没有产生输出。" + engine.getLastError());
             return null;
         }
-        return stripThink(out);
+        String cleaned = stripThink(out);
+        String trimmed = trimRepeatTail(cleaned);
+        if (trimmed.length() < cleaned.length() - 20) {
+            // 2027-01-01 实测：带图轮模型从某个位置开始，把同一句
+            // 「这是对模型自定 ChatGPT（7816 字符），按它提示示意：」连着复读了上百遍，
+            // 一路写到 1024 token 触顶。这种循环里没有新信息，全吐给用户只会看到一屏废字。
+            // 保留循环之前那段完整内容，把复读部分停掉并如实说明。
+            App.append("debug_pipeline.txt", "[复读] 模型陷入同一句循环，已截到 " + trimmed.length()
+                    + " 字（原文 " + cleaned.length() + " 字）");
+            final Listener l4 = listener;
+            if (l4 != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                    public void run() {
+                        l4.onNote("模型后面陷入了同一句话的循环复读，已经停掉重复的部分，"
+                                + "只保留前面完整的内容（不是程序截断，是它自己在绕圈）");
+                    }
+                }, 1100);
+            }
+        }
+        return trimmed;
+    }
+
+    /**
+     * 掐掉结尾的「同一句重复循环」。
+     * 只动长度超过 800 字的输出：短回答里出现重复多半是有意的排比，不该动。
+     * 判据用「周期自相似」而不是「整块相等」：模型被 max_tokens 砍断时，最后一个周期常常是半句，
+     * 按整块比对会漏判；这里从尾部往前逐字比对 s[i] 与 s[i-period]，连续自相似 ≥2 个周期才算。
+     */
+    private static String trimRepeatTail(String s) {
+        if (s == null || s.length() < 800) return s;
+        int end = s.length();
+        while (end > 0 && Character.isWhitespace(s.charAt(end - 1))) end--;
+        for (int period = 12; period <= 160; period++) {
+            int run = 0;
+            for (int i = end - 1; i - period >= 0; i--) {
+                if (s.charAt(i) == s.charAt(i - period)) run++;
+                else break;
+            }
+            if (run >= period * 2) {
+                int cut = end - run;
+                String head = s.substring(0, Math.max(0, cut)).trim();
+                // 整段都是循环（前面没有内容）时不能返回空：退回原文，交给上层其它清洗判空。
+                if (head.length() >= 2) return head;
+                return s;
+            }
+        }
+        return s;
     }
 
     /** 万一模型还是输出了思考块，去掉它只留最终答案。清洗规则统一放在 TextKit，界面和接口共用一套。 */
@@ -3601,6 +3795,15 @@ public class Agent {
 
     private String execute(Cmd c, String fullAnswer) {
         Listener l = listener;
+        // 带图轮里图上的字就是答案：模型读完图又去联网查这些字，等于把「看图」变成「查资料」，
+        // 既多等一分钟，还会因为研究占了引擎让主生成被判空。这里不给它这条路。
+        if (imgTurn && ("RESEARCH".equals(c.name) || "SEARCH".equals(c.name) || "FETCH".equals(c.name))) {
+            App.append("debug_pipeline.txt", "[带图轮] 拦下 " + c.name + "：图上的字是答案，不需要联网查");
+            return "[工具结果 · " + c.name + " 本轮不可用]\n"
+                    + "这一轮用户发了一张图，图片已经真进你的上下文了。图上写着的字、数字、标题"
+                    + "就是用户要的答案：直接用中文照抄或描述给用户，不要联网检索。"
+                    + "看不清的地方如实说看不清，不要编。";
+        }
         // 内置的写文件指令不在登记表里，单独过同一道闸门，免得关掉设置还能被它写盘。
         if ("WRITE".equals(c.name) && !prefs.toolWriteOn()) {
             return "[工具结果 · WRITE 已被设置拒绝]\n"
