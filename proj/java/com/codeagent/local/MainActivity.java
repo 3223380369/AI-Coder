@@ -2874,6 +2874,15 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                         } else {
                             AudioDecode.Result r = AudioDecode.decodeUri(MainActivity.this, uri, 0);
                             String lang = prefs.asrLang();
+                            final String an = name;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    // 转写 large 模型在手机上要几十秒到几分钟，界面必须先说一声在干活，
+                                    // 否则用户看到的就是「选了音频，界面一点反应都没有」（实测就是这样）。
+                                    chat.note("🎧 正在本地转写「" + an + "」…（首次要加载 whisper 模型，可能几十秒）");
+                                }
+                            });
                             voice = asr.transcribe(r.pcm16k, "auto".equalsIgnoreCase(lang) ? "" : lang,
                                     false, new Tuning(MainActivity.this).asrThreads());
                             if (r.note.length() > 0) App.append("debug_audio.txt", "[音频] " + r.note);
@@ -2915,7 +2924,12 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                             }
                             if (voice.trim().length() == 0) {
                                 voice = null;
-                                err = "没识别出文字：" + asr.lastError();
+                                String why = asr.lastError();
+                                // 以前这里拼成「没识别出文字：」+空字符串，Toast 一闪就没，对话里什么也不留，
+                                // 用户只看到「点了没反应」。现在给出可执行的具体原因。
+                                err = (why == null || why.trim().length() == 0)
+                                        ? "这段音频里没听出人声（转写结果是空的）。确认录音里确实有人说话、声音不太小，或换一段再试"
+                                        : ("没识别出文字：" + why);
                             }
                         }
                     } else if (mime.contains("pdf")) {
@@ -2968,6 +2982,9 @@ public class MainActivity extends Activity implements ChatView.Host, EditorView.
                     @Override
                     public void run() {
                         if (errf.length() > 0) {
+                            // 不能只弹一个 3.5 秒的 Toast：走开一会儿就永远看不到。
+                            // 失败原因同时写进对话，事后还能回看。
+                            chat.note("⚠️ 附件「" + name + "」读取失败：" + errf);
                             Toast.makeText(MainActivity.this, "附件读取失败：" + errf, Toast.LENGTH_LONG).show();
                             return;
                         }
