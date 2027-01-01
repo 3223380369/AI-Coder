@@ -191,12 +191,12 @@ public final class ModelCatalog {
                     "sd_xl_turbo_1.0.q8_0.gguf"
             },
             {
-                    "⑥出图·2026主流 Z-Image-Turbo 扩散主干 Q4_K_M（3.59G，8 步出 1MP；必须再配下面同组的文本编码器 + VAE 三件套）",
+                    "⑥出图·大内存档 Z-Image-Turbo 扩散主干 Q4_K_M（3.59G，8 步出 1MP；三件套合计 9.15G，16G 手机装不下也别硬上，要 24G 或放电脑侧；必须再配下面同组的文本编码器 + VAE）",
                     MIRROR + "unsloth/Z-Image-Turbo-GGUF/resolve/main/z-image-turbo-Q4_K_M.gguf",
                     "z-image-turbo-Q4_K_M.gguf"
             },
             {
-                    "⑥出图·Z-Image 文本编码器 Qwen3-4B fp8（5.25G，配上面主干；不装这条主干跑不起来）",
+                    "⑥出图·Z-Image 文本编码器 Qwen3-4B fp8（5.25G，配上面主干；不装这条主干跑不起来；它比主干还大，16G 手机光这一条就吃满内存）",
                     MIRROR + "Comfy-Org/Z-Image-Turbo/resolve/main/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors",
                     "qwen_3_4b_fp8_mixed.safetensors"
             },
@@ -224,11 +224,9 @@ public final class ModelCatalog {
             },
 
             // ==================== ⑦ 子模型分工 ====================
-            {
-                    "⑦子模型·工具调用 Spark-X2.6-4B Q4_K_M（3.30G，官方：思考三档 none/low/high，吃内存；需引擎认 spark2_5）",
-                    MIRROR + "XHToken/Spark-X2.6-4B-GGUF/resolve/main/Spark-X2.6-4B-Q4_K_M.gguf",
-                    "Spark-X2.6-4B-Q4_K_M-sub.gguf"
-            },
+            // ⑦ 不再单列 Spark-X2.6-4B：它与 ① 里那条是同一个权重（同一 URL、
+            // 同一 3543441312 字节），只是换个文件名再下一次，白占 3.30G。
+            // 要用它当子模型，把子模型槽直接指向 ① 已下好的那份文件即可。
             {
                     "⑦子模型·代码 MiniCPM5-2B Q4_K_M（1.45G，2.5B 打 4B 级，代码与工具调用强）",
                     MIRROR + "openbmb/MiniCPM5-2B-GGUF/resolve/main/MiniCPM5-2B-Q4_K_M.gguf",
@@ -319,7 +317,9 @@ public final class ModelCatalog {
      */
     public static String evidenceNote() {
         return "口径说明：括号里的体积是 2026-12-28 对每条下载地址实测的字节数（Range 请求读 Content-Range，"
-                + "MiB 按 1024 进制）；48 条全部 206 通过，没有一条是照抄仓库页面。"
+                + "MiB 按 1024 进制），当时 48 条全部 206 通过，没有一条是照抄仓库页面；"
+                + "现在 47 条——去掉了一条与 ① 完全重复的 Spark 子模型项（同 URL、同 3543441312 字节，"
+                + "换个文件名再下一次只白占 3.30G），要用它做子模型把槽指向 ① 那份即可。"
                 + "①②③④⑤⑥⑦⑧ 对应功能：①主模型（对话/代码）②视觉投影器与口袋多模态（看图/视频抽帧）"
                 + "（②里 MiniCPM-V 4.6 是 OpenBMB 官方端侧版：Q4_K_M 505M + mmproj 1057M，成对才可用，"
                 + "官方宣称 iOS/Android/HarmonyOS 三端可跑，需支持 SigLIP2 的新版 mtmd）"
@@ -327,6 +327,9 @@ public final class ModelCatalog {
                 + "⑧ 的三条都是 audio.cpp 引擎能直接加载的 GGUF：Small Music q8_0 在本机（16G 骁龙）真跑过——"
                 + "8 秒曲 28 秒、30 秒曲 35 秒、60 秒曲 80 秒，输出 44.1kHz 立体声；"
                 + "Medium 要 24G 以上或放电脑侧，16G 手机会被系统杀掉，别硬上。"
+                + "⑥ 的 Z-Image 三件套按实测字节合计 9817428935 字节＝9.14 GiB"
+                + "（主干 3850130496 + 文本编码器 5631994051 + VAE 335304388），"
+                + "16G 手机放不下，只标给 24G 机型或电脑侧；手机出图仍用 SD1.5 Q8_0（1763578176 字节）。"
                 + "档位是按权重+投影器+KV+计算缓冲估的，KV 按各模型真实层结构算；"
                 + "「稳/更快/更强」属主观描述，未跑基准，真实好坏以你自己机器上的速度与效果为准"
                 + "（设置页「适配评估」会用本机实测数字复核）。"
