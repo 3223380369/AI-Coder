@@ -95,6 +95,13 @@ public class Agent {
     /** 本轮程序取回的实时事实原文（日期/金价/汇率/天气）。模型说不全时用它兜底直答。 */
     private String factText = "";
 
+    /** 本轮盘上是否真写过文件（模型自己发 WRITE 还是 App 兜底），用于避免重复落盘。 */
+    private boolean wroteThisTurn = false;
+
+    /** 本轮写文件直通已经落盘的文件名与字符数，用来在回答末尾补一行真实回执。 */
+    private String preWrittenName = "";
+    private int preWrittenChars = 0;
+
     private volatile Listener listener;
     private volatile boolean busy = false;
     private volatile boolean stopRequested = false;
@@ -844,6 +851,66 @@ public class Agent {
         }
     }
 
+    /**
+     * 写文件请求直通：用户点名了文件名、并说「新建 / 写入」，就先把正文真写进工作区，
+     * 再把写盘回执塞进历史交给模型转述。
+     *
+     * <p>为什么不交给模型自己发 WRITE：2027-01-01 实测，0.8B 主模型面对
+     * 「在工作区新建 note.txt，写三行今天要做的事」一条 WRITE 都不发——第一遍答
+     * 「确认工作区中已存在 note.txt 文件」，把「确认文件存在」当成了任务；补完提示词之后
+     * 又去发 {@code [RESEARCH: 关键词]} 想查「当前时间」。写盘是本地动作，不该靠模型自由发挥：
+     * 正文由一次独立短生成产出，落不落盘由程序说了算，界面才敢说「真写了」。</p>
+     */
+    private void writePreRun() {
+        try {
+            if (!prefs.allowWrite()) return;
+            String q = lastUserText();
+            if (q == null) return;
+            String s = q.trim();
+            if (s.length() == 0 || s.length() > 300) return;
+            if (!looksLikeFileTask(s)) return;
+            java.util.regex.Matcher m = NAME_IN_TEXT.matcher(s.toLowerCase(Locale.US));
+            if (!m.find()) return;
+            // 只抢「新建一份」；改已有文件、删文件这类得先读原内容，交给模型走 READ/EDIT/WRITE
+            if (hit(s, "改一下", "修改", "替换", "删除", "删掉", "追加", "重命名", "改名", "在这个文件")) return;
+            String name = m.group();
+            Listener l = listener;
+            if (l != null) l.onNote("📝 先真写文件（这一步不走模型猜，正文现生成后直接落盘）…");
+            String body = genFileBody(name, s);
+            if (body == null) return;    // 拿不到正文就退回常规流程 + 末尾兜底
+            String finalName = name;
+            if (ws.resolve(finalName) != null && ws.resolve(finalName).exists()) {
+                String base = name, ext = "";
+                int dot = name.lastIndexOf('.');
+                if (dot > 0) {
+                    base = name.substring(0, dot);
+                    ext = name.substring(dot);
+                }
+                int seq = 2;
+                String cand = base + "_" + seq + ext;
+                while (ws.resolve(cand) != null && ws.resolve(cand).exists() && seq < 999) {
+                    seq++;
+                    cand = base + "_" + seq + ext;
+                }
+                finalName = cand;
+            }
+            if (!ws.writeText(finalName, body)) return;
+            wroteThisTurn = true;
+            preWrittenName = finalName;
+            preWrittenChars = body.length();
+            if (l != null) l.onNote("📄 已真写进工作区：" + finalName + "（" + body.length() + " 字符）");
+            history.add(new Msg("tool", "[工具结果 · WRITE " + finalName + "]\n已保存成功，共 "
+                    + body.length() + " 字符，文件在工作区根目录。"));
+            history.add(new Msg("tool", "【本轮文件已经真实写过】上面那条是写盘回执，文件名和字符数都是真的。"
+                    + "你只需照实转述：写进了哪个文件、多少字、内容是什么。"
+                    + "禁止再说「我来写」「确认文件已存在」这种还没做/没意义的流程话，"
+                    + "禁止另外编一个文件名，也不要再发一次 WRITE。"));
+            App.append("debug_pipeline.txt", "[写文件直通] 已预写 " + finalName + "，" + body.length() + " 字符");
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[写文件直通失败] " + t);
+        }
+    }
+
     /** 本轮最后一条用户消息是否命中其中任一说法（音乐直通等按关键词判意图用）。 */
     private static boolean hit(String t, String... words) {
         if (t == null) return false;
@@ -871,6 +938,39 @@ public class Agent {
         if (t.contains("AI码匠")) return t;
         return t + "\n\n📁 产物已另存到手机可见目录：" + artifactPath
                 + "（文件管理器里能直接看到，系统相册/音乐 App 也会自动收录）";
+    }
+
+    /**
+     * 模型把「只该给它看的内部要求」原样抄进回答：2027-01-01 实测，问深圳天气那一轮，
+     * 答案开头是一整段「回答要求：先说结论…禁止自己重算：不要写「×汇率÷31.1」…金价必须说清…」。
+     * 这些字只该出现在提示词里，落在答案里等于把内部脚手架摊给用户看，整段删掉。
+     */
+    private static String stripInjectedInstructions(String text) {
+        if (text == null || text.length() == 0) return "";
+        String[] parts = text.replace("\r", "").split("\n\n");
+        StringBuilder sb = new StringBuilder(text.length());
+        for (String p : parts) {
+            String s = p.trim();
+            if (s.length() == 0) continue;
+            if (s.startsWith("回答要求：") || s.startsWith("要求：先说结论")
+                    || s.startsWith("[实时数据：") || s.startsWith("禁止自己重算")
+                    || s.startsWith("本轮不要再发任何以双尖括号")) continue;
+            sb.append(p).append("\n\n");
+        }
+        String out = sb.toString().trim();
+        return out.length() == 0 ? text.trim() : out;
+    }
+
+    /**
+     * 本轮直通真写过文件、模型却一个字没提文件名时，在答案末尾补一行真实回执。
+     * 小模型常把写盘结果吞掉只答「已经帮您写好了」，用户不知道该去哪个文件看。
+     */
+    private String withWriteNote(String text) {
+        if (preWrittenName == null || preWrittenName.length() == 0) return text;
+        String t = text == null ? "" : text;
+        if (t.contains(preWrittenName)) return t;
+        return t + "\n\n📄 文件已真写进工作区：`" + preWrittenName + "`（" + preWrittenChars
+                + " 字符），代码页里能直接打开。";
     }
 
     /**
@@ -949,9 +1049,14 @@ public class Agent {
         preRan.clear();
         artifactPath = "";
         factText = "";
+        wroteThisTurn = false;
+        preWrittenName = "";
+        preWrittenChars = 0;
         musicPreRun();
         // 用户这轮要一张图、手机里也能跑本地扩散：同样先真跑，别让模型只说一句「我来生成」
         imagePreRun();
+        // 用户这轮点名要新建一个文件：先把正文真写进去，模型只负责照回执转述
+        writePreRun();
         // 多留一步收尾：步数用完时不是只提示一句就结束，而是逼模型把已有结果写成答案
         for (int i = 0; i <= steps; i++) {
             if (stopRequested) break;
@@ -1164,10 +1269,14 @@ public class Agent {
                 }
                 String finalText = Research.verify(answer, evidence);
                 if (factsInjected) finalText = stripFabricatedMath(finalText);
+                finalText = stripInjectedInstructions(finalText);
                 finalText = withFactAnswer(finalText);
                 finalText = withArtifactNote(finalText);
+                finalText = withWriteNote(finalText);
                 String auto = autoRunIfAsked(answer, lastUserText());
                 if (auto != null) finalText = finalText + "\n\n" + auto;
+                String autoWrite = autoWriteIfAsked(answer, lastUserText());
+                if (autoWrite != null) finalText = finalText + "\n\n" + autoWrite;
                 // 日期/版本在材料里找不到：不要只是加个警告，直接按材料重答一次
                 if (!numRetry && Research.lastBadNum > 0 && answer.indexOf("```") < 0) {
                     numRetry = true;
@@ -2894,25 +3003,82 @@ public class Agent {
     }
 
     /**
+     * 明确要动手机里的文件（新建/写入/保存/改名/删除）：这类请求该直接动手，不该先上网研究。
+     *
+     * 2027-01-01 实测：「在工作区新建 note.txt，写三行今天要做的事」被 needsFacts 里的「今天」
+     * 判成事实型问题，App 强制联网研究 64 秒，抓回智联招聘/BOSS直聘三段材料，最后答成
+     * 「关于金额和价格信息，检索材料中没有提到」，note.txt 一个字节都没写。
+     * 所以文件类请求必须在事实判定之前排除掉。
+     */
+    private boolean looksLikeFileTask(String q) {
+        if (q == null || q.length() == 0) return false;
+        String s = q.toLowerCase(Locale.US);
+        String[] verbs = {"新建", "创建", "写入", "写到", "写进", "写个文件", "保存到", "存到", "建个",
+                "建一个", "追加", "改成", "改名", "重命名", "删除", "删掉", "导出到", "整理成文件",
+                "create", "write to", "save to", "rename", "delete"};
+        boolean hasVerb = false;
+        for (String v : verbs) {
+            if (s.contains(v)) {
+                hasVerb = true;
+                break;
+            }
+        }
+        if (!hasVerb) return false;
+        if (NAME_IN_TEXT.matcher(s).find()) return true;   // 带后缀的文件名：note.txt / main.py
+        return s.contains("文件") || s.contains("工作区") || s.contains("文件夹") || s.contains("目录");
+    }
+
+    /** 用户消息里点名的带后缀文件名（只认常见文本/代码类型，避免把 3.14 之类当文件名）。 */
+    private static final java.util.regex.Pattern NAME_IN_TEXT = java.util.regex.Pattern.compile(
+            "[a-z0-9_\\-]+\\.(txt|md|markdown|py|js|json|csv|log|java|kt|sh|html|xml|yml|yaml)\\b");
+
+    /**
      * 判断一个问题是否必须靠外部事实作答：只认「时效性」和「明确的实时数据」。
      *
      * 以前把"文档""支持""配置""安装""api""报错"也算进来，正常问题捎带这些词就被强制联网，
      * 既慢又容易被检索结果带偏。现在只留真会随时间变化的东西，其余交给模型自己判断要不要搜。
+     *
+     * 「今天 / 目前 / 当前 / 今年」这类时间词单独出现不算事实型：2027-01-01 实测「写三行今天
+     * 要做的事」就是被「今天」误判成事实型，跑完 64 秒联网研究后答案跟问题完全无关。
+     * 时间词只有在句子本身是提问形态（问号、多少、几点、怎么样…）时才算事实型线索。
      */
     private boolean needsFacts(String q) {
         if (q == null || q.length() == 0) return false;
         if (looksLikeCodeTask(q)) return false;
+        if (looksLikeFileTask(q)) return false;
         String s = q.toLowerCase(Locale.US);
-        String[] keys = {"最新", "最近发布", "刚刚发布", "今天", "今日", "昨天", "本周", "这周", "本月", "今年",
-                "现在几点", "当前时间", "截至目前", "实时", "目前", "当前", "截止", "价格", "多少钱", "报价",
+        String[] keys = {"最新", "最近发布", "刚刚发布", "实时", "价格", "多少钱", "报价",
                 "股价", "汇率", "利率", "天气", "新闻", "发布了吗", "版本号", "更新日志", "官网",
-                "latest", "release note", "changelog", "today", "price", "weather", "news"};
+                "latest", "release note", "changelog", "price", "weather", "news"};
         for (String k : keys) {
             if (s.contains(k)) return true;
         }
         // 年份不能只认 2025–2027 这三年：写死集合等于「2028 年的问题不算时效问题」。
         // 只认带「年」的写法（2025 年 / 2025年），裸数字会大量出现在文件名和版本号里。
-        return java.util.regex.Pattern.compile("(19|20)\\d{2}\\s*年").matcher(s).find();
+        if (java.util.regex.Pattern.compile("(19|20)\\d{2}\\s*年").matcher(s).find()) return true;
+        String[] weak = {"今天", "今日", "昨天", "本周", "这周", "本月", "今年", "目前", "当前",
+                "截止", "截至目前", "现在几点", "当前时间", "today"};
+        boolean hasWeak = false;
+        for (String k : weak) {
+            if (s.contains(k)) {
+                hasWeak = true;
+                break;
+            }
+        }
+        if (!hasWeak) return false;
+        return isQuestionShape(q);
+    }
+
+    /** 句子是不是在提问（决定「今天」这类时间词要不要当事实型线索）。 */
+    private boolean isQuestionShape(String q) {
+        if (q == null) return false;
+        if (q.indexOf('?') >= 0 || q.indexOf('？') >= 0) return true;
+        String[] ask = {"多少", "几点", "几号", "多久", "什么", "怎么", "怎样", "如何", "哪", "是否",
+                "是不是", "有没有", "能不能", "吗", "呢", "何时", "涨", "跌", "报多少"};
+        for (String k : ask) {
+            if (q.contains(k)) return true;
+        }
+        return false;
     }
 
     /** 把解析到的命令还原成规范语法，用于回写历史。 */
@@ -3364,7 +3530,11 @@ public class Agent {
             // 同样保留目录结构：模型让写 src/a.py 就真写到 src/a.py，而不是压成根目录的 a.py
             String raw = c.arg == null ? "" : c.arg.trim().replace('\\', '/');
             String name = raw.length() == 0 ? "" : raw;
-            if (!prefs.allowWrite()) {
+            // 直通阶段已经写过同一个文件：不许再写一遍，免得工作区多出一个 note_2.txt
+            if (wroteThisTurn && preWrittenName.length() > 0 && preWrittenName.equals(name)) {
+                result = "[工具结果 · WRITE " + name + "]\n这一轮在你开口之前就已经真写过这个文件（"
+                        + preWrittenChars + " 字符），不要重复写，直接用上面那条回执回答用户。";
+            } else if (!prefs.allowWrite()) {
                 result = "[工具结果 · WRITE]\n（用户关闭了 AI 写文件权限）";
                 if (l != null) l.onNote("⛔ 已拦截写文件：" + name);
             } else {
@@ -3375,6 +3545,7 @@ public class Agent {
                     result = "[工具结果 · WRITE]\n（没有找到代码块，请把文件内容放在 ``` 里）";
                 } else {
                     boolean ok = ws.writeText(name, code);
+                    if (ok) wroteThisTurn = true;
                     if (l != null) l.onNote((ok ? "💾 已写入 " : "❌ 写入失败 ") + name
                             + "（" + code.length() + " 字符）");
                     result = ok ? "[工具结果 · WRITE " + name + "]\n已保存成功，共 "
@@ -3471,6 +3642,151 @@ public class Agent {
         // 「⚙ 实际执行」也复制不到这个字符，MarkdownView 靠它分辨真假回执。
         return "\u2063⚙ 实际执行（不是模型猜的）\n```\n▶ " + name + "\n"
                 + (out.length() == 0 ? "（无输出）" : out) + "\n```";
+    }
+
+    /**
+     * 兜底落盘：用户点名了文件名、明确说「新建 / 写入」，模型却没发 &lt;&lt;WRITE&gt;&gt; 时，把答案正文写进文件。
+     *
+     * 2027-01-01 实测：「在工作区新建 note.txt，写三行今天要做的事」这轮模型一条工具指令都没发，
+     * 只答了一段跟问题无关的「关于金额和价格信息，检索材料中没有提到」，note.txt 从未创建。
+     * 这里补一条真实回执：真写了就报路径和字符数（开头不可见哨兵模型复制不到）；
+     * 拿不到可落盘内容就明说没写，绝不让界面看起来像写成功了。
+     */
+    private String autoWriteIfAsked(String answer, String userText) {
+        if (answer == null || userText == null) return null;
+        if (wroteThisTurn) return null;
+        if (!looksLikeFileTask(userText)) return null;
+        java.util.regex.Matcher m = NAME_IN_TEXT.matcher(userText.toLowerCase(Locale.US));
+        if (!m.find()) return null;
+        String name = m.group();
+        if (!prefs.allowWrite()) {
+            Listener l1 = listener;
+            if (l1 != null) l1.onNote("⛔ 写文件权限关着，没落盘：" + name);
+            return "⛔ **这一次没有真写**：写文件权限关着（设置 → 生成与媒体 → 允许 AI 动文件）。\n"
+                    + "`" + name + "` 没有落盘。要真写，先把「允许 AI 动文件」打开，再问一次。";
+        }
+        // 2027-01-01 实测：0.8B 主模型这一轮只答「确认工作区中已存在 note.txt 文件」，
+        // 把「确认文件存在」当成了任务。所以这里先单独让它只产正文（一句短要求），
+        // 拿不到再退回答案正文；两样都拿不到才明说没写。
+        Listener l0 = listener;
+        if (l0 != null) l0.onNote("📝 模型这一轮没发写文件指令，单独让它写 " + name + " 的正文");
+        String body = genFileBody(name, userText);
+        if (body == null) body = fileBodyFrom(answer);
+        if (body == null || body.trim().length() < 4) {
+            Listener l00 = listener;
+            if (l00 != null) l00.onNote("⚠ 这轮没有真写文件：模型没给出可落盘的内容");
+            return "⚠ **这一次没有真写文件**：你要的是 `" + name + "`，但模型这一轮没发写文件指令，"
+                    + "单独让它写正文也没给出可用内容，所以盘上什么都没变。\n"
+                    + "再说一次要写什么（例如「新建 " + name + "，第一行写…」），或把内容直接贴给我。";
+        }
+        String finalName = name;
+        if (ws.resolve(finalName) != null && ws.resolve(finalName).exists()) {
+            String base = name, ext = "";
+            int dot = name.lastIndexOf('.');
+            if (dot > 0) {
+                base = name.substring(0, dot);
+                ext = name.substring(dot);
+            }
+            int seq = 2;
+            String cand = base + "_" + seq + ext;
+            while (ws.resolve(cand) != null && ws.resolve(cand).exists() && seq < 999) {
+                seq++;
+                cand = base + "_" + seq + ext;
+            }
+            finalName = cand;
+        }
+        if (!ws.writeText(finalName, body)) {
+            Listener l2 = listener;
+            if (l2 != null) l2.onNote("❌ 兜底落盘失败：" + finalName);
+            return "❌ 想把内容写进 `" + finalName + "`，但写入失败（磁盘/权限问题），文件没有生成。";
+        }
+        wroteThisTurn = true;
+        Listener l3 = listener;
+        if (l3 != null) l3.onNote("📄 模型没发写文件指令，已按你的要求把这段内容落盘：" + finalName
+                + "（" + body.length() + " 字符）");
+        // 开头 \u2063 是不可见哨兵：只有本方法真写完才会带上它
+        return "\u2063📄 已真写进工作区（不是模型说的）\n```\n▶ " + finalName + "\n"
+                + body.length() + " 字符\n```\n"
+                + "（模型这一轮没发写文件指令，所以是单独让它写正文再落盘的；文件在工作区 → " + finalName
+                + "，代码页能打开）";
+    }
+
+    /**
+     * 单独要一份文件正文：一句独立短要求，不带历史、不带工具说明，模型的注意力只在「写这几行」上。
+     * 返回 null 表示这次没拿到能用的正文（超时/跑题/空），调用方据此决定是否明说没写。
+     */
+    private String genFileBody(String name, String userText) {
+        // 2027-01-01 实测：只写「写文件 X 的内容」时，0.8B 模型只回一句「今天要做的事」（6 字），
+        // 等于拿标题当正文。把「要给具体条目、几行就几行」写进要求后才产出可用的三行。
+        String ask = "按下面这条要求，写出文件 " + name + " 的正文。\n"
+                + "用户的要求：「" + userText + "」\n"
+                + "规则：\n"
+                + "1. 只输出正文本身：不要解释、不要寒暄、不要 ``` 围栏、不要写出文件名。\n"
+                + "2. 必须给具体内容，不能只写一个标题或一句概括。\n"
+                + "3. 用户要几行就写几行，每行一条，用 1. 2. 3. 编号。\n";
+        String out = quickAnswerOnce(ask, null, 360);
+        String body = cleanBody(out);
+        App.append("debug_pipeline.txt", "[写文件] 单独生成正文 " + (body == null ? "失败" : body.length() + " 字"));
+        return body;
+    }
+
+    /** 把一次生成结果理成可直接落盘的正文；跑题或空就返回 null。 */
+    private static String cleanBody(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        if (t.indexOf("```") >= 0) {
+            String code = extractCodeAfter(t, 0);
+            if (code != null && code.trim().length() > 0) t = code.trim();
+        }
+        // 「好的，以下是内容：」这种开头不是文件内容
+        t = t.replaceAll("(?m)^(好的|当然|以下是|下面是|内容如下)[^\\n]{0,20}[：:]\\s*$", "").trim();
+        t = t.replaceAll("^```[a-zA-Z]*\\n?", "").replaceAll("\\n?```$", "").trim();
+        if (t.length() == 0) return null;
+        String[] offtopic = {"检索材料", "资料中没有提到", "无法直接给出", "需要换来源再查",
+                "我已停止生成指令", "严格按照检索记录"};
+        for (String k : offtopic) {
+            if (t.contains(k)) return null;
+        }
+        if (t.length() < 4) return null;
+        return t;
+    }
+
+    /**
+     * 从回答里抽可落盘的文件正文：优先取代码块；否则取正文去掉引用编号、来源段和客套话。
+     * 答非所问（满篇「检索材料中没有提到」「无法直接给出」）时返回 null，不拿垃圾内容占用户文件。
+     */
+    private String fileBodyFrom(String answer) {
+        int f = answer.indexOf("```");
+        if (f >= 0) {
+            String code = extractCodeAfter(answer, 0);
+            if (code != null && code.trim().length() >= 4) return code.trim();
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String raw : answer.split("\n")) {
+            String line = raw.trim();
+            if (line.length() == 0) {
+                if (sb.length() > 0) sb.append("\n");
+                continue;
+            }
+            if (line.startsWith("来源") || line.startsWith("**来源") || line.startsWith("• [")
+                    || line.matches("^\\[\\d+\\].*https?://.*")) continue;
+            sb.append(stripCitation(line)).append("\n");
+        }
+        String body = sb.toString().trim();
+        if (body.length() == 0) return null;
+        String[] offtopic = {"检索材料", "资料中没有提到", "无法直接给出", "材料里没有", "需要换来源再查",
+                "我已停止生成指令", "根据您要求，我将严格按照检索记录"};
+        for (String k : offtopic) {
+            if (body.contains(k)) return null;
+        }
+        if (body.length() < 6) return null;
+        return body;
+    }
+
+    /** 去掉正文里的 [1] / [2][3] 引用编号，文件里不该带检索角标。 */
+    private static String stripCitation(String s) {
+        if (s == null) return "";
+        return s.replaceAll("\\[\\s*\\d+\\s*\\]", "").trim();
     }
 
     /** 取命令之后第一个围栏代码块的内容。 */

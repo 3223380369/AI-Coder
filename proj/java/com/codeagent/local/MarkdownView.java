@@ -52,6 +52,14 @@ public class MarkdownView extends LinearLayout {
     private static final String RUN_SENTINEL = "\u2063";
     private static final String RUN_TAG = "[工具结果 · RUN";
 
+    /**
+     * 模型自己造的回执标记。2027-01-01 实测：让它写 note.txt 的那一轮，回答正文里冒出一整行
+     * 「【工具结果 · RUN note.txt】」，下面还声明「已读取文件内容为：第 1 行…第 3 行…」——
+     * 它压根没发过 RUN，那些行是编的。这类方括号标记只该由程序生成，正文里出现一律标出来。
+     */
+    private static final Pattern FAKE_TAG = Pattern.compile(
+            "^【\\s*(工具结果[^】]*|附件[^】]*|语音转写[^】]*|检索结果[^】]*|知识库[^】]*)】");
+
     private LinkHandler linkHandler;
 
     public MarkdownView(Context c) {
@@ -66,6 +74,7 @@ public class MarkdownView extends LinearLayout {
     public void render(String md) {
         removeAllViews();
         if (md == null || md.trim().length() == 0) return;
+        md = guardFakeTags(md);
         md = guardRunClaims(md);
         String[] lines = md.replace("\r", "").split("\n", -1);
         StringBuilder para = new StringBuilder();
@@ -124,6 +133,36 @@ public class MarkdownView extends LinearLayout {
         tv.setText(inline(s));
         tv.setMovementMethod(LinkMovementMethod.getInstance());
         addView(tv);
+    }
+
+    /**
+     * 正文里出现程序专用的方括号标记（【工具结果 …】【附件：…】【语音转写：…】）时，
+     * 把标记本身替换成一句明示，后面的文字照常显示——不让用户把它当成真回执。
+     * 有真实哨兵（这轮程序真跑过）时整段不动。
+     */
+    private static String guardFakeTags(String md) {
+        if (md.contains(RUN_SENTINEL)) return md;
+        StringBuilder sb = new StringBuilder(md.length() + 128);
+        boolean fence = false;
+        for (String line : md.replace("\r", "").split("\n", -1)) {
+            String t = line.trim();
+            if (t.startsWith("```")) fence = !fence;
+            if (fence) {
+                sb.append(line).append('\n');
+                continue;
+            }
+            Matcher m = FAKE_TAG.matcher(t);
+            if (m.find()) {
+                String rest = t.substring(m.end()).trim();
+                sb.append("（⚠️ 这里的「").append(m.group(1).trim())
+                        .append("」是模型自己写的标记，不是程序回执）");
+                if (rest.length() > 0) sb.append(' ').append(rest);
+                sb.append('\n');
+                continue;
+            }
+            sb.append(line).append('\n');
+        }
+        return sb.toString();
     }
 
     /**
