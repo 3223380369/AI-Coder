@@ -174,7 +174,7 @@ final class SettingsEnvPage {
                 et.setTextColor(ctx.getResources().getColor(R.color.text));
                 et.setHintTextColor(ctx.getResources().getColor(R.color.sub));
                 et.setSingleLine(true);
-                et.setText(prefs.str(Prefs.K_SB_BASE_URL, BaseRoot.URL_DEFAULT));
+                et.setText(prefs.str(Prefs.K_SB_BASE_URL, BaseRoot.defaultUrl()));
                 new AlertDialog.Builder(ctx)
                         .setTitle("完整底座下载地址")
                         .setView(et)
@@ -182,7 +182,7 @@ final class SettingsEnvPage {
                             @Override
                             public void onClick(android.content.DialogInterface d, int w) {
                                 String u = et.getText().toString().trim();
-                                prefs.setStr(Prefs.K_SB_BASE_URL, u.length() == 0 ? BaseRoot.URL_DEFAULT : u);
+                                prefs.setStr(Prefs.K_SB_BASE_URL, u.length() == 0 ? BaseRoot.defaultUrl() : u);
                                 baseView.setText(baseLine() + "\n地址已保存。");
                             }
                         })
@@ -279,7 +279,8 @@ final class SettingsEnvPage {
         }
     }
 
-    private String baseLine() {        String now = "ubuntu".equals(new Sandbox(ctx).activeBase())
+    private String baseLine() {
+        String now = "ubuntu".equals(new Sandbox(ctx).activeBase())
                 ? "完整底座（Ubuntu）" : "精简版（Alpine）";
         return "完整底座：" + BaseRoot.state(ctx) + "\n当前生效：" + now;
     }
@@ -306,10 +307,18 @@ final class SettingsEnvPage {
                                 }
                             });
                         }
-                    }, prefs.str(Prefs.K_SB_BASE_URL, BaseRoot.URL_DEFAULT));
+                    // 默认必须按本机 ABI 选（BaseRoot.defaultUrl），不能回落到写死的 arm64 地址：
+                    // 2027-01-01 实测，x86_64 模拟器上就是这么下到了 arm64 的底座，
+                    // 解压后 sh 的 ELF machine 是 0xb7，proot 一启动就 signal 4（退 132）。
+                    }, BaseRoot.harmonize(prefs.str(Prefs.K_SB_BASE_URL, BaseRoot.defaultUrl())));
                     post(new Runnable() {
                         public void run() {
-                            out.setText(baseLine() + "\n装好了。要用它，点上面的「切到完整底座」。");
+                            // 已经生效了就别再让用户去点「切到完整底座」（实测踩过：状态行写着
+                            // 「当前生效：完整底座（Ubuntu）」，尾巴却提示「点上面的切到完整底座」）。
+                            boolean live = "ubuntu".equals(new Sandbox(ctx).activeBase());
+                            out.setText(baseLine() + (live
+                                    ? "\n装好了，现在就在用它。下面点「🔍 实测当前底座能不能装东西」可以确认 apt 真能用。"
+                                    : "\n装好了。要用它，点上面的「⚡ 切到完整底座」。"));
                         }
                     });
                 } catch (final Throwable t) {
@@ -341,7 +350,18 @@ final class SettingsEnvPage {
                                 + "echo '---'; "
                                 + "if command -v curl >/dev/null; then curl -s -m 10 -o /dev/null -w '%{http_code}' http://ports.ubuntu.com/; "
                                 + "else echo '没装 curl'; fi", 60000);
-                        r = (x == null ? "无输出" : x[0]) + "\n退出码 " + (x == null ? "-" : x[1]);
+                        String rr = (x == null ? "无输出" : x[0]) + "\n退出码 " + (x == null ? "-" : x[1]);
+                        // proot 跑不动时它只会甩一句英文（实测：proot info: vpid 1: terminated with
+                        // signal 4 / 退出码 132）。这里给出中文原因和下一步，别让用户对着英文猜。
+                        if (rr.contains("signal 4") || rr.contains("退出码 132")) {
+                            rr = rr + "\n\n这多半是「底座架构和手机 CPU 不匹配」：底座里的程序一启动就被判非法指令。"
+                                    + "本机需要的架构是 " + (BaseRoot.defaultUrl().contains("amd64") ? "amd64（x86_64）" : "arm64（aarch64）")
+                                    + "。可以到上面「换下载地址」核一下链接里的架构，或者点「删除完整底座」后用默认地址重下一次。";
+                        } else if (rr.contains("signal 11") || rr.contains("退出码 139")) {
+                            rr = rr + "\n\n这是底座里的程序一启动就崩溃（段错误），常见于 rootfs 解压不完整。"
+                                    + "点「删除完整底座」后按默认地址重下一次最省事。";
+                        }
+                        r = rr;
                     }
                 } catch (Throwable t) {
                     post(new Runnable() {

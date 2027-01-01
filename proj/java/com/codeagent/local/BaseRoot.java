@@ -42,6 +42,25 @@ public class BaseRoot {
         return URL_DEFAULT;
     }
 
+    /**
+     * 把留下的下载地址纠正到本机架构。
+     *
+     * <p>2027-01-01 实测：x86_64 模拟器下到 arm64 的底座，解压后 bin/sh 的 ELF machine 是 0xb7，
+     * proot 一启动就 signal 4（退出码 132），而界面上只甩出这句英文。地址里写的是哪个架构一眼能看出来，
+     * 就别放着让它跑到错的一边。
+     */
+    public static String harmonize(String url) {
+        String def = defaultUrl();
+        if (url == null || url.trim().length() == 0) return def;
+        String u = url.trim().toLowerCase(java.util.Locale.US);
+        boolean wantAmd = def.toLowerCase(java.util.Locale.US).contains("amd64");
+        boolean hasArm = u.contains("arm64") || u.contains("aarch64");
+        boolean hasAmd = u.contains("amd64") || u.contains("x86_64");
+        if (wantAmd && hasArm && !hasAmd) return def;
+        if (!wantAmd && hasAmd && !hasArm) return def;
+        return url.trim();
+    }
+
     public interface Progress {
         /** stage：给用户看的中文阶段说明；total<=0 表示未知总长。 */
         void on(String stage, long done, long total);
