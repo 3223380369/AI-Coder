@@ -76,6 +76,7 @@ public class SettingsModelPage {
     /** OCR 槽位：状态一行（权重 / 投影器各缺哪一半都写清楚） */
     private TextView ocrView;
     private CheckBox ocrOnCb;
+    private EditText ocrTokEt;
 
     public SettingsModelPage(Context ctx, UiKit ui, Prefs prefs, Host host) {
         this.ctx = ctx;
@@ -142,6 +143,8 @@ public class SettingsModelPage {
         refreshTrans();
         refreshTransCandidates();
         if (ocrOnCb != null) prefs.setB(Prefs.K_OCR_ON, ocrOnCb.isChecked());
+        // OCR 视觉 token：脑图慢就调它，改完下一次识别立刻按新值走
+        if (ocrTokEt != null) prefs.setI(Prefs.K_OCR_VTOK, SettingRule.in(raw(ocrTokEt), 1024, 64, 4096));
         refreshOcr();
     }
 
@@ -804,6 +807,13 @@ public class SettingsModelPage {
             }
         }));
         body.addView(ocrRow2);
+        // 识别速度的旋钮：视觉 token 越多越细（表格/小字），越少越快。手机 CPU 上 384 比 1024
+        // 大约快一倍多；模拟器/无 GPU 后端时建议 384 以下。
+        ocrTokEt = ui.fieldGroup(body, "OCR 一张图最多编多少视觉 token（越小越快；默认 1024，手机 CPU 建议 384）",
+                String.valueOf(prefs.i(Prefs.K_OCR_VTOK, 1024)), InputType.TYPE_CLASS_NUMBER);
+        body.addView(ui.hint("识别超时按「单步最大输出 tokens × 1 秒」自动给（最少 300 秒），"
+                + "超过就报「识别超时」并把已出的字留着。真机上把这里调到 384 一般 1 分钟内出结果；"
+                + "要把表格/小字认全再往大调。"));
         refreshOcr();
 
         body.addView(ui.groupLabel("视频理解（本地）"));

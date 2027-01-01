@@ -189,7 +189,7 @@ public final class OcrLocal {
         int ctx = Math.max(4096, maxTok + 2048);
         int vtok = 1024;
         try {
-            vtok = p.i("ocr_vision_tokens", 1024);
+            vtok = Math.max(64, p.i(Prefs.K_OCR_VTOK, 1024));
         } catch (Throwable ignored) {
         }
         if (!eng.isLoaded()) {
@@ -217,10 +217,13 @@ public final class OcrLocal {
             lastError = "这个投影器没有给出可用的视觉能力：" + eng.visionInfo();
             return "";
         }
-        // 官方用法就是「元素级前缀 + 图片占位符」这一个字符串，不加对话模板、不加系统提示
-        String prompt = PROMPTS[kind] + eng.visionMarker();
+        // 官方用法就是「元素级前缀 + 图片占位符」这一个字符串，不加对话模板、不加系统提示。
+        // 占位符必须放在前缀前面：引擎照 llama.cpp mtmd-cli 的口径，图在前、指令在后
+        // （mtmd-cli.cpp: "most models require the marker before each image" → marker + prompt）。
+        // 放到后面能分词成功但模型会瞎编（实测输出成串 "i=000…"），所以顺序不能反。
+        String prompt = eng.visionMarker() + PROMPTS[kind];
         String out = "";
-        long cap = Math.max(120000L, (long) maxTok * 500L);
+        long cap = Math.max(300000L, (long) maxTok * 1000L);
         try {
             long t1 = System.currentTimeMillis();
             // 温度 0：识别要的是可复现的结果，不是创作

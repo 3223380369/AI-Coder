@@ -423,6 +423,8 @@ public class Prefs {
     public static final String K_OCR_ON = "ocr_on";
     /** 单张图最多出多少 token：表格/公式比正文长，给得太小会被截在半句上。 */
     public static final String K_OCR_MAXTOK = "ocr_max_tokens";
+    /** OCR 一张图最多编多少视觉 token：越小越快、越容易在手机 CPU 上跑完（默认 1024）。 */
+    public static final String K_OCR_VTOK = "ocr_vision_tokens";
 
     /** OCR 权重：绑定且文件真在才返回路径，否则空串。 */
     public String ocrModel() {
