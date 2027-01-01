@@ -153,6 +153,9 @@ public class Agent {
     private volatile Listener listener;
     private volatile boolean busy = false;
     private volatile boolean stopRequested = false;
+
+    /** 本轮子智能体回执（有代码块时用于兜底接进答案，不让模型把代码吞掉）。 */
+    private String subReceipt = "";
     private volatile String status = "就绪";
     // 上一次本地生成的原始输出（含模型自己吐的思考标记）。
     // 历史必须写回原始输出：剥离后的文本少了一个思考标记，
@@ -913,6 +916,85 @@ public class Agent {
     }
 
     /**
+     * 派活直通：用户明确说「派 coder 子智能体写个 Java 函数」这类话时，程序自己把活交给子模型。
+     *
+     * <p>为什么不交给主模型发 SUBAGENT：2027-01-01 实测 0.8B 主模型面对
+     * 「派 coder 子智能体写一个 Java 函数，把秒数格式化成 mm:ss」，debug 里
+     * grep SUBAGENT 一条都没有——它压根不发这个工具，而是自己硬答（还顺带复读了
+     * 上一轮注入的内部指令）。子智能体池配了四个角色却只能靠「子智能体自检」跑通，
+     * 等于摆设。派活和出图、写文件一样，是本地动作，程序按句式认出来就直接派。</p>
+     */
+    private void subagentPreRun() {
+        // 这一层以前不留痕：派活没派出去时只能靠猜卡在哪一步。判定过程直接写日志，
+        // 每个 return 之前都留一句原因（2027-01-01 实测需要）。
+        String q0 = lastUserText();
+        App.append("debug_pipeline.txt", "[子智能体直通] 判定开始："
+                + (q0 == null ? "null" : (q0.length() > 60 ? q0.substring(0, 60) : q0)));
+        try {
+            if (!prefs.b(Prefs.K_SUBAGENT_ON, false)) {
+                App.append("debug_pipeline.txt", "[子智能体直通] 跳过：开关是关的");
+                return;
+            }
+            String q = lastUserText();
+            if (q == null) return;
+            String s = q.trim();
+            if (s.length() == 0 || s.length() > 400) return;
+            if (!hit(s, "子智能体", "子模型", "子 agent", "subagent")) {
+                App.append("debug_pipeline.txt", "[子智能体直通] 跳过：句子里没提子智能体");
+                return;
+            }
+            // 问「怎么配」「开了吗」这类是咨询，不是派活
+            if (hit(s, "怎么", "如何", "为什么", "开了吗", "有没有开", "配置", "设置里", "是什么",
+                    "能不能装", "支持吗", "自检")) {
+                App.append("debug_pipeline.txt", "[子智能体直通] 跳过：这是咨询不是派活");
+                return;
+            }
+            String role = "";
+            if (hit(s, "coder", "写代码", "改代码", "代码")) role = "coder";
+            else if (hit(s, "reader", "读材料", "提炼", "总结")) role = "reader";
+            else if (hit(s, "planner", "规划", "拆步骤", "计划")) role = "planner";
+            else if (hit(s, "vision", "看图", "画面", "截图")) role = "vision";
+            if (role.length() == 0) {
+                App.append("debug_pipeline.txt", "[子智能体直通] 跳过：认不出角色");
+                return;
+            }
+            if ("vision".equals(role)) return;   // 看图必须带图片路径，交给模型按工具写法走
+            // 任务说明：把「派 coder 子智能体」这层壳去掉，剩下的就是活
+            String task = s;
+            String[] shells = {"派", "让", "叫", "找"};
+            for (String w : shells) {
+                int i = task.indexOf(w);
+                if (i >= 0 && i < 12) { task = task.substring(i + w.length()).trim(); break; }
+            }
+            String[] cuts = {"子智能体", "子模型", "子 agent", "subagent", "SUBAGENT"};
+            for (String w : cuts) {
+                int i = task.toLowerCase(Locale.US).indexOf(w.toLowerCase(Locale.US));
+                if (i >= 0) task = task.substring(i + w.length()).trim();
+            }
+            task = task.replaceFirst("^(coder|reader|planner|vision)\\s*[:：]?\\s*", "");
+            if (task.length() < 4) {
+                App.append("debug_pipeline.txt", "[子智能体直通] 跳过：剥掉壳后任务太短「" + task + "」");
+                return;
+            }
+            App.append("debug_pipeline.txt", "[子智能体直通] 派 " + role + " → " + task);
+            Listener l = listener;
+            if (l != null) l.onNote("🤖 先把这段活交给 " + role + " 子模型跑（这一步不走主模型猜）…");
+            ToolCtx tc = new ToolCtx(ctx, ws, prefs, browser, runner, l);
+            String r = new com.codeagent.local.tool.ToolSubAgent().run(tc, role + " | " + task, null);
+            if (r == null || r.trim().length() == 0) return;
+            history.add(new Msg("tool", r));
+            subReceipt = r;
+            addInternal("【本轮子模型已经真跑过】上一条 tool 回执就是 " + role + " 子模型的真实输出，"
+                    + "里面的代码/结论可以直接用。请把回执里的代码块原样贴出来回答用户，"
+                    + "并说明这是 " + role + " 子模型写的；不要再调用 SUBAGENT。");
+            App.append("debug_pipeline.txt", "[子智能体直通] 已派 " + role + "，" + r.length() + " 字回执");
+            preRan.add("SUBAGENT");
+        } catch (Throwable t) {
+            App.append("debug_pipeline.txt", "[子智能体直通失败] " + t);
+        }
+    }
+
+    /**
      * 写文件请求直通：用户点名了文件名、并说「新建 / 写入」，就先把正文真写进工作区，
      * 再把写盘回执塞进历史交给模型转述。
      *
@@ -1065,7 +1147,7 @@ public class Agent {
             "【本轮代码已经真实运行过】", "【本轮没有真跑】", "【本轮禁止工具】", "【材料已过期】",
             "【步数用尽】", "【重试】", "【不要复述材料】", "【不要输出指令】", "【命令被截断】",
             "【格式错误】", "【引用校验未通过】", "【必须联网核对】", "【回答太短】",
-            "【数字未证实】", "【强制收尾】", "【重复提问】"};
+            "【数字未证实】", "【强制收尾】", "【重复提问】", "【本轮子模型已经真跑过】"};
 
     /** 这段文本是不是程序写给模型的内部指令（旧会话兼容与答案清洗共用）。 */
     private static boolean isInternalText(String text) {
@@ -1085,15 +1167,22 @@ public class Agent {
         for (String p : parts) {
             String s = p.trim();
             if (s.length() == 0) continue;
+            // 模型经常把内部块的壳子加上 markdown 强调再抄出来：实测出现过
+            // 「**【本地知识库 · 来自你自己的文档】**」这种带星号的开头，
+            // 之前按「【本地知识库」判前缀就漏了。判定前先剥掉这些装饰。
+            String bare = s.replace("*", "").replace("#", "").trim();
             // 内部指令整段剥掉（用户看到的应该是回执事实，而不是我们给模型的交代）
-            if (isInternalText(s)) continue;
+            if (isInternalText(bare)) continue;
             if (s.startsWith("回答要求：") || s.startsWith("要求：先说结论")
                     || s.startsWith("[实时数据：") || s.startsWith("禁止自己重算")
                     || s.startsWith("本轮不要再发任何以双尖括号")) continue;
             // 知识库材料块的壳子也不能进答案：2027-01-01 实测，模型把整块原样抄给用户，
             // 界面上出现「【本地知识库 · workspace/README.md】[K1] 《…》 相关度 0.43」
             // 和块尾那句「要求：用到上面内容时在句末写真实编号…」——那是给模型看的，不是答案。
-            if (s.startsWith("【本地知识库") || s.startsWith("要求：用到上面内容时")) continue;
+            if (bare.startsWith("【本地知识库") || bare.startsWith("要求：用到上面内容时")) continue;
+            // 「当前时间：…（涉及时效的问题按这个时间判断）」也是注入给模型的时间锚点，
+            // 2027-01-01 实测被整句抄进答案，删掉。
+            if (s.startsWith("当前时间：") && s.contains("按这个时间判断")) continue;
             // 模型把系统提示里的规则原文抄进答案：实测出现过整段「注意：根据规则第 12 条，
             // 回答「我的文件…」等询问时，必须用本轮材料…」——这是给它自己看的，用户不该看到。
             if (s.startsWith("注意：根据规则") || s.startsWith("根据规则第")
@@ -1238,6 +1327,7 @@ public class Agent {
         // 用户这轮要一段音乐、手机里也有真模型：先真跑，模型只负责如实转述
         preRan.clear();
         artifactPath = "";
+        subReceipt = "";
         factText = "";
         wroteThisTurn = false;
         preWrittenName = "";
@@ -1245,6 +1335,8 @@ public class Agent {
         musicPreRun();
         // 用户这轮要一张图、手机里也能跑本地扩散：同样先真跑，别让模型只说一句「我来生成」
         imagePreRun();
+        // 用户点名「派 coder 子智能体做啥」：同样程序直接派，不指望小模型自愿发 SUBAGENT
+        subagentPreRun();
         // 用户这轮点名要新建一个文件：先把正文真写进去，模型只负责照回执转述
         writePreRun();
         // 用户这轮点名要运行已有脚本：直接真跑，别指望小模型自己发 RUN
@@ -1466,6 +1558,17 @@ public class Agent {
                 String finalText = Research.verify(answer, evidence);
                 if (factsInjected) finalText = stripFabricatedMath(finalText);
                 finalText = stripInjectedInstructions(finalText);
+                // 子智能体回执兜底：0.8B 主模型实测经常不把子模型写的代码贴出来，
+                // 只回一句「已确认、已派活」，用户白等一次派活。回执里有代码而答案里没有，
+                // 就把回执正文原样接在后面——代码是子模型真写的，程序负责送到用户眼前。
+                if (subReceipt != null && subReceipt.length() > 0
+                        && subReceipt.indexOf("```") >= 0 && finalText.indexOf("```") < 0) {
+                    String body = subReceipt;
+                    int hi = body.indexOf("[工具结果 · SUBAGENT]");
+                    if (hi >= 0) body = body.substring(hi + "[工具结果 · SUBAGENT]".length()).trim();
+                    finalText = (finalText.trim().length() > 0 ? finalText + "\n\n---\n\n" : "") + body;
+                    App.append("debug_pipeline.txt", "[子智能体兜底] 模型没贴代码，直接把回执接进答案");
+                }
                 finalText = withKbQuote(finalText);
                 finalText = withFactAnswer(finalText);
                 finalText = withArtifactNote(finalText);
